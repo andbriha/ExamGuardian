@@ -80,6 +80,8 @@ Add `-Questions 100` to exercise a longer exam. The runner accepts 1–500 quest
 
 In a separate one-minute run with **5 participants × 100 questions**, all 500 answers and 20 MP4 clips matched after retrieval. The 95th percentile was 419 ms for frame analysis, 154 ms for audio, 216 ms for saving answers and 354 ms for the 19 initial uploads. The delayed clip was verified separately.
 
+With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
+
 Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
 
 ## Repository map

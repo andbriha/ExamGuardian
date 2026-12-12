@@ -103,6 +103,56 @@ class CoreContracts(unittest.TestCase):
             CAPABILITIES[self.students[student][1]] = {"X-Session-Token": result["attemptToken"], "X-Evidence-Token": result["evidenceToken"]}
         return status, result
 
+    def execute_fixture_sql(self, statement):
+        subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"],
+                        "psql", "-U", "tester", "-d", "examguardian_test", "-c", statement],
+                       check=True, capture_output=True, timeout=10)
+
+    def analysis_session(self, attempt, index=0):
+        return request(f"/api/internal/sessions/{attempt['id']}?studentId={self.students[index][0]}",
+                       extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key",
+                                      "X-Session-Token": attempt["attemptToken"]})
+
+    def test_partial_legacy_policy_keeps_live_fallbacks(self):
+        _, attempt = self.start()
+        self.execute_fixture_sql(f"""UPDATE "Sessions"
+            SET "ExamSnapshotJson"='{{"AllowSpeech":true}}' WHERE "Id"={int(attempt['id'])}""")
+        for movement in (True, False):
+            self.execute_fixture_sql(f"""UPDATE "Exams" SET "FlagHeadMovement"={movement}
+                WHERE "Id"={int(self.exam['id'])}""")
+            status, data = self.analysis_session(attempt)
+            self.assertEqual(status, 200, data)
+            self.assertTrue(data["allowSpeech"])
+            self.assertEqual(data["flagHeadMovement"], movement)
+
+    def test_analysis_policy_is_frozen_but_attempt_access_is_live(self):
+        def policy(attempt, index=0):
+            status, data = self.analysis_session(attempt, index)
+            self.assertEqual(status, 200, data)
+            self.assertNotIn("questions", data)
+            return data["allowSpeech"], data["flagHeadMovement"], data["allowedObjects"]
+
+        _, first = self.start()
+        self.assertEqual(policy(first), (False, True, []))
+        exam_id = int(self.exam["id"])
+        self.execute_fixture_sql(f"""UPDATE "Exams" SET "AllowSpeech"=true, "FlagHeadMovement"=false,
+                "AllowedObjectsJson"='["book"]' WHERE "Id"={exam_id}""")
+        _, second = self.start(1)
+        self.assertEqual(policy(second, 1), (True, False, ["book"]))
+        self.assertEqual(policy(first), (False, True, []))
+        self.assertEqual(self.analysis_session(first, 1)[0], 404)
+        _, resumed = self.start()
+        self.assertEqual(self.analysis_session(first)[0], 403)
+        self.assertEqual(policy(resumed), (False, True, []))
+        self.execute_fixture_sql(f"""UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds'
+                WHERE "Id"={int(first['id'])}""")
+        self.assertEqual(self.analysis_session(resumed)[0], 404)
+        self.assertEqual(policy(second, 1), (True, False, ["book"]))
+        status, _ = request(f"/api/Exams/{exam_id}/submit", "POST",
+                            {"sessionId": second["id"], "answers": {}}, self.students[1][1])
+        self.assertEqual(status, 200)
+        self.assertEqual(self.analysis_session(second, 1)[0], 404)
+
     def test_analysis_receipts_are_scoped_to_active_attempt_and_channel(self):
         status, attempt = self.start()
         self.assertEqual(status, 200)

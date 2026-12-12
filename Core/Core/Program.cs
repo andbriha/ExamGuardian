@@ -130,6 +130,7 @@ public class Program
         builder.Services.AddSingleton<Core.Security.AttemptTokens>();
         builder.Services.AddHostedService<Core.Services.DeadlineWorker>();
         builder.Services.AddSingleton<Core.Services.VideoInspector>();
+        builder.Services.AddSingleton<Core.Services.AttemptPolicyCache>();
         builder.Services.AddScoped<Core.Services.RetentionMaintenance>();
 
         builder.Services.AddAuthentication(options =>
