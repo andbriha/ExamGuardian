@@ -90,6 +90,26 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(data["savedAnswers"], answers[i])
 
         stop = threading.Event()
+        cooldown = int(os.environ.get("EXAMGUARDIAN_TEST_COOLDOWN", "0"))
+        self.assertIn(cooldown, range(601))
+        def dashboard(active):
+            status, cards = core.request("/api/Exams/active-summary", token=fixture.teacher)
+            self.assertEqual(status, 200, cards)
+            matches = [card for card in cards if card["id"] == fixture.exam["id"]]
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0]["activeAttempts"], active)
+            self.assertEqual(matches[0]["totalAttempts"], count)
+
+        live_path = f"/api/Exams/{fixture.exam['id']}/live-attempts"
+        def participants():
+            status, rows = core.request(live_path, token=fixture.teacher)
+            self.assertEqual(status, 200, rows)
+            self.assertCountEqual([row["id"] for row in rows], ids)
+            for row in rows:
+                self.assertFalse(row["isFinished"])
+                self.assertIsNone(row.get("score"))
+                self.assertNotIn("savedAnswers", row)
+
         def sample():
             names = [os.environ["EXAMGUARDIAN_TEST_" + service + "_CONTAINER"]
                      for service in ("AI", "API", "DB")]
@@ -103,7 +123,7 @@ class ConcurrentStudents(unittest.TestCase):
         begin = time.monotonic()
         monitor = pool.submit(sample)
         self.addCleanup(stop.set)
-        audio_times, saves, uploads = [], [], []
+        audio_times, saves, uploads, polls, roster_times = [], [], [], [], []
         def timed(fn, timings, *args):
             start = time.monotonic()
             fn(*args)
@@ -114,7 +134,10 @@ class ConcurrentStudents(unittest.TestCase):
             video = [pool.submit(analyze, i, "frame", tick) for i in range(count)]
             audio = [pool.submit(analyze, i, "audio", tick) for i in range(count) if tick % (i%2+1) == 0]
             jobs = []
+            if tick % 8 == 0:
+                jobs.append(pool.submit(timed, participants, roster_times))
             if tick % 10 == 0:
+                jobs.append(pool.submit(timed, dashboard, polls, count))
                 jobs.extend(pool.submit(timed, save, saves, i) for i in range(count))
             if tick in (0, duration):
                 jobs.extend(pool.submit(timed, upload, uploads, i, stream, 1 + tick//duration)
@@ -124,10 +147,10 @@ class ConcurrentStudents(unittest.TestCase):
                 job.result()
             audio_times.extend(job.result() for job in audio)
             latencies.extend(job.result() for job in video)
-        stop.set()
         print("elapsed", round(time.monotonic()-begin, 2), flush=True)
         print("frames >= 1000 ms", sum(t >= 1000 for t in latencies), flush=True)
-        for name, values in (("frame", latencies), ("audio", audio_times), ("save", saves), ("upload", uploads)):
+        for name, values in (("frame", latencies), ("audio", audio_times), ("save", saves),
+                             ("upload", uploads), ("dashboard", polls), ("participants", roster_times)):
             print(name, "ms count/min/p95/max", len(values), min(values),
                   sorted(values)[math.ceil(.95*len(values))-1], max(values), flush=True)
 
@@ -146,6 +169,20 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(result["score"], 100 if i % 2 == 0 else 0)
 
         list(pool.map(submit, range(count)))
+        dashboard(0)
+        attempts = read(live_path)
+        full = read(f"/api/ExamSessions/by-exam/{fixture.exam['id']}")
+        def size(rows):
+            return len(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode())
+        print("roster JSON bytes full/live", size(full), size(attempts), flush=True)
+        self.assertCountEqual([row["id"] for row in attempts], ids)
+        self.assertLess(size(attempts), size(full))
+        for row in attempts:
+            detail = next(s for s in full if s["id"] == row["id"])
+            self.assertTrue(row["isFinished"])
+            for key in ("examId", "studentId", "studentName", "score", "violationCount",
+                        "pendingObservationCount", "confirmedObservationCount", "evidenceStatus"):
+                self.assertEqual(row[key], detail[key], key)
         previews = []
         for i, sid in enumerate(ids):
             session = read(f"/api/ExamSessions/{sid}")
@@ -180,7 +217,6 @@ class ConcurrentStudents(unittest.TestCase):
                     status, actual = core.request(chunk["url"])
                     self.assertEqual(status, 200)
                     self.assertTrue(actual == clips[i, stream, chunk["chunkIndex"]], "Wrong clip contents")
-        monitor.result()
         for _ in range(25):
             health = call("/health/ready")[1]
             if not health["delivery"]["pending"]:
@@ -188,6 +224,11 @@ class ConcurrentStudents(unittest.TestCase):
             time.sleep(.2)
         self.assertEqual(health["delivery"], {"pending":0, "failed":0})
         self.assertEqual(health["capacity"]["analysis"]["rejected"], 0)
+        if cooldown:
+            print("cooldown starts", round(time.monotonic()-begin, 2), flush=True)
+            time.sleep(cooldown)
+        stop.set()
+        monitor.result()
 
 
 if __name__ == "__main__":

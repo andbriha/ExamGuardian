@@ -40,6 +40,15 @@ export interface ExamDto {
   questions?: QuestionDto[];
 }
 
+export interface ActiveExamSummary {
+  id: number;
+  title: string;
+  allowedGroup: string | null;
+  durationMinutes: number;
+  activeAttempts: number;
+  totalAttempts: number;
+}
+
 export interface CreateExamDto {
   title: string;
   description?: string;
@@ -79,6 +88,10 @@ export class ExamService {
   private apiUrl = `${environment.apiUrl}/Exams`;
 
   constructor(private http: HttpClient) {}
+
+  getActiveSummary(): Observable<ActiveExamSummary[]> {
+    return this.http.get<ActiveExamSummary[]>(`${this.apiUrl}/active-summary`);
+  }
 
   getAll(): Observable<ExamDto[]> {
     return this.http.get<ExamDto[]>(this.apiUrl);

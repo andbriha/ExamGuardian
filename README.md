@@ -82,6 +82,20 @@ In a separate one-minute run with **5 participants × 100 questions**, all 500 a
 
 With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
 
+### Live monitoring under load
+
+The teacher dashboard refreshes active exam counts with one request every ten seconds. Opening an exam fetches a compact participant list every eight seconds. Saved answers and review history stay out of both responses.
+
+For five submitted attempts with 500 questions each, the participant list was **92% smaller** than the full session list (1,875 vs. 24,190 bytes of compact UTF-8 JSON before compression). The test compared scores, participant identities, observation counts and recording status across both endpoints.
+
+In a three-minute test with five simulated participants, 500 questions each and the dashboard counts refreshing, **all 900 frames finished in under one second**. Frame latency was 442 ms at p95. The test also processed 720 audio packets and verified 20 video clips. The AI container held about 1.02 GiB through the final minute and the 35-second observation period after submission. This short run cannot establish long-term memory stability.
+
+To repeat the workload with both dashboard and participant polling enabled, run the following command with the same prerequisites and thread setting as above.
+
+```powershell
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -Questions 500 -ChunkSeconds 90 -CooldownSeconds 35
+```
+
 Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
 
 ## Repository map

@@ -9,7 +9,7 @@ import { ExamService, ExamDto } from '../../../services/exam.service';
 import { StudentService, StudentDto } from '../../../services/student.service';
 import { ViolationService, ViolationAlertDto, VideoChunkDto } from '../../../services/violation.service';
 import { Subject, takeUntil } from 'rxjs';
-import { SessionService, ExamSessionDto } from '../../../services/session.service';
+import { SessionService } from '../../../services/session.service';
 
 export interface StudentSessionView {
   sessionId: number;
@@ -145,7 +145,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   private loadSessions(examIdNum: number) {
     if (this.sessionsPending) return;
     this.sessionsPending = true;
-    this.sessionService.getByExam(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
+    this.sessionService.getLiveAttempts(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
       next: (sessions) => {
         this.sessionsPending = false;
         const relevant = examIdNum > 0 ? sessions.filter(s => s.examId === examIdNum) : sessions;
@@ -154,12 +154,12 @@ export class MonitorComponent implements OnInit, OnDestroy {
             sessionId: s.id, studentId: s.studentId,
             name: s.studentName || `Студент #${s.studentId.substring(0, 8)}`,
             progress: s.isFinished ? 'Завершено' : 'Складання',
-            status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : (s.pendingObservationCount ?? s.violationCount)+(s.confirmedObservationCount ?? 0) > 0 ? 'warn' : 'ok',
+            status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : s.pendingObservationCount + s.confirmedObservationCount > 0 ? 'warn' : 'ok',
             violationCount: s.violationCount,
             analysisStatus: s.isFinished && s.lastAnalysisAt ? "Кадри надходили; перевірте записи" : s.lastAnalysisAt && Date.now()-Date.parse(s.lastAnalysisAt) < 30000 ? "Камера аналізується" : "Аналіз камери не підтверджено",
             evidenceStatus: s.evidenceStatus,
             audioStatus: s.isFinished && s.lastAudioAt ? "Аудіо надходило; перевірте записи" : s.lastAudioAt && Date.now()-Date.parse(s.lastAudioAt) < 30000 ? "Аудіо аналізується" : "Аудіоаналіз не підтверджено",
-            score: s.scoreCalculated===false ? undefined : s.score
+            score: s.score ?? undefined
           }));
           if (this.selectedSession) {
             this.selectedSession = this.students.find(s => s.sessionId === this.selectedSession!.sessionId) || null;

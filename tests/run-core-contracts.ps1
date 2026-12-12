@@ -1,9 +1,9 @@
 param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
       [switch]$TwoStudents, [ValidateRange(2,10)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
-      [ValidateRange(1,500)][int]$Questions=1)
+      [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0)
 $ErrorActionPreference='Stop'
 if ($Students) { $TwoStudents = $true } else { $Students = 2 }
-if ($Questions -gt 1 -and !$TwoStudents) { throw 'Use -Questions with -Students or -TwoStudents.' }
+if (($Questions -gt 1 -or $CooldownSeconds) -and !$TwoStudents) { throw 'Use -Questions or -CooldownSeconds with -Students or -TwoStudents.' }
 $root=Split-Path $PSScriptRoot -Parent
 $suffix=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $network="examguardian-contract-$suffix"
@@ -74,6 +74,7 @@ try {
         $env:EXAMGUARDIAN_TEST_AI_URL='http://127.0.0.1:55112'
         $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"
         $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
+        $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"
         $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
         $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
         & $PythonExecutable (Join-Path $PSScriptRoot 'test_two_students.py')

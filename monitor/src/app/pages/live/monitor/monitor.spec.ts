@@ -6,7 +6,7 @@ describe('Monitor session integrity', () => {
     const students=jasmine.createSpyObj('students',['getAll']);
     const component=new MonitorComponent({} as never,{getById: () => of({id:5,title:'Exam',durationMinutes:60})} as never,students,
       {getUnreviewed: () => of([{id:1,examSessionId:999,violationType:'test',confidence:1,relativeTimestampSeconds:0,timestamp:'2026-10-14T12:00:00Z'}])} as never,
-      {getByExam: () => of([])} as never,{detectChanges: () => {}} as never);
+      {getLiveAttempts: () => of([])} as never,{detectChanges: () => {}} as never);
     component.examId='5'; component.loadData();
     expect(component.students).toEqual([]); expect(component.alerts).toEqual([]); expect(students.getAll).not.toHaveBeenCalled();
   });
