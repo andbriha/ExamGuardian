@@ -1,0 +1,185 @@
+"""Run with run-core-contracts.ps1 -Students 5 -ChunkSeconds 30."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import os
+import math
+import json
+import threading
+import subprocess
+import time
+import unittest
+
+import test_core_contract as core
+from test_ai_http_contract import AI, call, file_body
+
+
+def media(source, *options):
+    return subprocess.check_output([
+        "docker", "exec", os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"],
+        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", source, *options, "pipe:1"
+    ], timeout=30)
+
+
+@unittest.skipUnless(core.URL == "http://127.0.0.1:55111" and core.KEY and
+                     AI == "http://127.0.0.1:55112", "Requires disposable API and AI")
+class ConcurrentStudents(unittest.TestCase):
+    def test_parallel_attempts(self):
+        core.CoreContracts.setUpClass()
+        fixture = core.CoreContracts()
+        count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
+        self.assertIn(count, range(2, 11))
+        fixture.student_count = count
+        fixture.setUp()
+        streams = ("camera", "screen")
+        tokens = [student[1] for student in fixture.students]
+        frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={i*360/count}",
+                        "-frames:v", "1", "-f", "mjpeg") for i in range(count)]
+        duration = int(os.environ.get("EXAMGUARDIAN_TEST_CHUNK_SECONDS", "15"))
+        clips = {}
+        for i in range(count):
+            for stream in streams:
+                for n in (1, 2):
+                    hue = 90 * len(clips) / count
+                    clips[i, stream, n] = media(
+                        f"testsrc2=size=320x180:rate=10:duration={duration},hue=h={hue}",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
+                        "frag_keyframe+empty_moov", "-f", "mp4")
+        self.assertEqual(len(set(clips.values())), 4 * count)
+        pool = ThreadPoolExecutor(5 * count + 1)
+        self.addCleanup(pool.shutdown)
+        starts = list(pool.map(fixture.start, range(count)))
+        self.assertEqual([s for s, _ in starts], [200] * count)
+        ids = [attempt["id"] for _, attempt in starts]
+        self.assertEqual(len(set(ids)), count)
+        question = str(fixture.exam["questions"][0]["id"])
+
+        def analyze(i, channel, tick):
+            body, mime = file_body(frames[i], "camera.jpg") if channel == "frame" else file_body(
+                bytes(32000 * (i % 2 + 1)), "audio.pcm")
+            start = time.monotonic()
+            status, data = call(f"/analyze/{channel}?session_id={ids[i]}&relative_ts={tick}",
+                                tokens[i], starts[i][1]["attemptToken"], body, mime)
+            self.assertEqual(status, 200, data)
+            if channel == "frame":
+                self.assertFalse(data["has_face"])
+            else:
+                self.assertEqual(data["window_end"], tick + i % 2 + 1)
+                self.assertEqual(data["window_start"], max(0, tick + i % 2 + 1 - 10))
+                self.assertFalse(data["speech_detected"])
+            return round((time.monotonic() - start) * 1000)
+
+        def upload(i, stream, n):
+            content = clips[i, stream, n]
+            status, ack = core.upload_video(ids[i], n, tokens[i], stream, content, duration, (n-1)*duration)
+            self.assertEqual(status, 200, ack)
+            self.assertEqual(ack["sha256"].lower(), hashlib.sha256(content).hexdigest())
+
+        def save(i):
+            status, data = core.request(f"/api/ExamSessions/{ids[i]}/answers", "PUT",
+                                        {question: i % 2}, tokens[i])
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["savedAnswers"], {question: i % 2})
+
+        stop = threading.Event()
+        def sample():
+            names = [os.environ["EXAMGUARDIAN_TEST_" + service + "_CONTAINER"]
+                     for service in ("AI", "API", "DB")]
+            while not stop.is_set():
+                stats = subprocess.check_output(["docker", "stats", "--no-stream", "--format",
+                    "{{.Name}} {{.MemUsage}} {{.CPUPerc}}", *names], text=True, timeout=15)
+                health = call("/health/ready")[1]
+                print("sample", round(time.monotonic()-begin), stats.strip().replace("\n", " | "),
+                      json.dumps(health["delivery"]), flush=True)
+                stop.wait(5)
+        begin = time.monotonic()
+        monitor = pool.submit(sample)
+        self.addCleanup(stop.set)
+        audio_times, saves, uploads = [], [], []
+        def timed(fn, timings, *args):
+            start = time.monotonic()
+            fn(*args)
+            timings.append(round((time.monotonic()-start)*1000))
+        latencies = []
+        for tick in range(2 * duration):
+            time.sleep(max(0, begin + tick - time.monotonic()))
+            video = [pool.submit(analyze, i, "frame", tick) for i in range(count)]
+            audio = [pool.submit(analyze, i, "audio", tick) for i in range(count) if tick % (i%2+1) == 0]
+            jobs = []
+            if tick % 10 == 0:
+                jobs.extend(pool.submit(timed, save, saves, i) for i in range(count))
+            if tick in (0, duration):
+                jobs.extend(pool.submit(timed, upload, uploads, i, stream, 1 + tick//duration)
+                            for i in range(count) for stream in streams
+                            if (tick, i, stream) != (duration, 1, "screen"))
+            for job in jobs:
+                job.result()
+            audio_times.extend(job.result() for job in audio)
+            latencies.extend(job.result() for job in video)
+        stop.set()
+        print("elapsed", round(time.monotonic()-begin, 2), flush=True)
+        print("frames >= 1000 ms", sum(t >= 1000 for t in latencies), flush=True)
+        for name, values in (("frame", latencies), ("audio", audio_times), ("save", saves), ("upload", uploads)):
+            print(name, "ms count/min/p95/max", len(values), min(values),
+                  sorted(values)[math.ceil(.95*len(values))-1], max(values), flush=True)
+
+        upload(0, "camera", 1)
+        self.assertEqual(core.upload_video(ids[0], 1, tokens[1], content=clips[1,"camera",1], duration=duration)[0], 404)
+        self.assertEqual(core.upload_video(ids[0], 1, tokens[0], content=clips[1,"camera",1], duration=duration)[0], 409)
+        def read(path):
+            status, data = core.request(path, token=fixture.teacher)
+            self.assertEqual(status, 200)
+            return data
+
+        def submit(i):
+            status, result = core.request(f"/api/Exams/{fixture.exam['id']}/submit", "POST",
+                                          {"sessionId": ids[i], "answers": {question: i % 2}}, tokens[i])
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], 100 if i % 2 == 0 else 0)
+
+        list(pool.map(submit, range(count)))
+        previews = []
+        for i, sid in enumerate(ids):
+            session = read(f"/api/ExamSessions/{sid}")
+            self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
+            self.assertEqual(session["savedAnswers"], {question: i % 2})
+            preview = read(f"/api/ExamSessions/{sid}/preview")
+            previews.append(preview)
+            for _ in range(20):
+                events = read(f"/api/Violations/by-session/{sid}")
+                missing = [e for e in events if e["violationType"] == "face_missing"]
+                if missing:
+                    break
+                time.sleep(.2)
+            self.assertEqual(len(missing), 1, events)
+            self.assertEqual(read(missing[0]["evidenceUrl"]), preview)
+            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 404)
+        self.assertEqual(len(set(previews)), count)
+
+        def finalize(i):
+            status, data = core.request(f"/api/video/{ids[i]}/finalize", "POST",
+                                        {"camera":2, "screen":2}, tokens[i])
+            self.assertEqual(status, 200, data)
+            return data["status"]
+        self.assertEqual(list(pool.map(finalize, range(count))), ["Delivered", "Partial"] + ["Delivered"] * (count - 2))
+        upload(1, "screen", 2)
+        self.assertEqual(finalize(1), "Delivered")
+        for i, sid in enumerate(ids):
+            for stream in streams:
+                chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
+                self.assertEqual([c["chunkIndex"] for c in chunks], [1, 2])
+                for chunk in chunks:
+                    status, actual = core.request(chunk["url"])
+                    self.assertEqual(status, 200)
+                    self.assertTrue(actual == clips[i, stream, chunk["chunkIndex"]], "Wrong clip contents")
+        monitor.result()
+        for _ in range(25):
+            health = call("/health/ready")[1]
+            if not health["delivery"]["pending"]:
+                break
+            time.sleep(.2)
+        self.assertEqual(health["delivery"], {"pending":0, "failed":0})
+        self.assertEqual(health["capacity"]["analysis"]["rejected"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

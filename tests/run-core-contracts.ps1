@@ -1,10 +1,14 @@
-param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python")
+param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
+      [switch]$TwoStudents, [ValidateRange(2,10)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache")
 $ErrorActionPreference='Stop'
+if ($Students) { $TwoStudents = $true } else { $Students = 2 }
 $root=Split-Path $PSScriptRoot -Parent
 $suffix=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $network="examguardian-contract-$suffix"
 $db="examguardian-contract-db-$suffix"
 $api="examguardian-contract-api-$suffix"
+$ai="examguardian-contract-ai-$suffix"
+$images="examguardian-contract-images-$suffix"
 $media=Join-Path ([IO.Path]::GetTempPath()) "examguardian-contract-$suffix"
 New-Item -ItemType Directory -Path $media | Out-Null
 function Check-Exit([string]$operation) { if ($LASTEXITCODE -ne 0) { throw "$operation failed." } }
@@ -24,7 +28,12 @@ try {
         docker run --rm --network $network @apiSettings examguardian-core-contract:local --migrate
         Check-Exit 'Explicit production migration'
     }
-    docker run -d --name $api --network $network -p 127.0.0.1:55111:8080 @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
+    if ($TwoStudents) {
+        docker volume inspect $WeightsVolume | Out-Null
+        Check-Exit 'Existing DeepFace model cache'
+        $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
+    }
+    docker run -d --name $api --network $network --network-alias api -p 127.0.0.1:55111:8080 @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
     $ready=$false
     for ($i=0;$i -lt 45;$i++) { try { $response=Invoke-WebRequest http://127.0.0.1:55111/health/ready -UseBasicParsing -TimeoutSec 1; if ($response.StatusCode -eq 200) {$ready=$true;break} } catch {}; Start-Sleep -Seconds 1 }
     if (!$ready) {docker logs $api; throw 'Test API not ready.'}
@@ -39,11 +48,45 @@ try {
     $env:EXAMGUARDIAN_TEST_DB_CONTAINER=$db
     $env:EXAMGUARDIAN_TEST_API_CONTAINER=$api
     $env:EXAMGUARDIAN_TEST_VIDEO=Join-Path $media 'contract.mp4'
+    if ($TwoStudents) {
+        $source = Join-Path $root 'Inference'
+        $mounts = @()
+        foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
+            $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
+        }
+        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts -e INFERENCE_CPU_THREADS `
+            -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
+            -e INFERENCE_IMAGES_PATH=/app/images -e AI_API_KEY=examguardian-integration-test-ai-key `
+            -e JWT__ISSUER=ExamGuardianTest -e JWT__AUDIENCE=ExamGuardianTestClient $AiImage | Out-Null
+        Check-Exit 'Test Inference'
+        $ready=$false
+        for ($i=0;$i -lt 120;$i++) {
+            if ((docker inspect -f '{{.State.Running}}' $ai) -ne 'true') { break }
+            try {
+                $health = Invoke-RestMethod http://127.0.0.1:55112/health/ready -TimeoutSec 2
+                if ($health.ready) { $ready=$true; break }
+            } catch {}
+            Start-Sleep -Seconds 1
+        }
+        if (!$ready) { docker logs --tail 35 $ai; throw 'Test Inference not ready.' }
+        $env:EXAMGUARDIAN_TEST_AI_URL='http://127.0.0.1:55112'
+        $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"
+        $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
+        $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
+        & $PythonExecutable (Join-Path $PSScriptRoot 'test_two_students.py')
+        Check-Exit 'Concurrent students'
+        return
+    }
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_core_contract.py'); Check-Exit 'Core contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_group_workflow.py'); Check-Exit 'Group workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_security_workflow.py'); Check-Exit 'Security workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_retention_contract.py'); Check-Exit 'Retention contract'
     if ($InferencePython) { & $InferencePython (Join-Path $PSScriptRoot 'inference_core_auth_contract.py'); Check-Exit 'Real Inference/Core authentication' }
 } finally {
-    if (!$KeepEnvironment) { docker rm --force $api $db 2>$null | Out-Null; docker network rm $network 2>$null | Out-Null }
+    if (!$KeepEnvironment) {
+        if ($TwoStudents) { docker rm --force $ai 2>$null | Out-Null }
+        docker rm --force $api $db 2>$null | Out-Null
+        if ($TwoStudents) { docker volume rm $images 2>$null | Out-Null }
+        docker network rm $network 2>$null | Out-Null
+    } else { Write-Output "Retained test resources: $network $db $api $ai $images" }
 }

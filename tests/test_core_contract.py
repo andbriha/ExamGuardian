@@ -56,10 +56,10 @@ def request(path, method="GET", data=None, token=None, content_type="application
         except ValueError: pass
         return response.code, raw
 
-def upload_video(sid, index, token, stream="camera", content=None):
+def upload_video(sid, index, token, stream="camera", content=None, duration=1, offset=0):
     if content is None: content=Path(os.environ["EXAMGUARDIAN_TEST_VIDEO"]).read_bytes()
     boundary="examguardian-contract"
-    fields={"sessionId":sid,"chunkIndex":index,"stream":stream,"startOffsetSeconds":0,"durationSeconds":1}
+    fields={"sessionId":sid,"chunkIndex":index,"stream":stream,"startOffsetSeconds":offset,"durationSeconds":duration}
     body=b"".join((f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n').encode() for key,value in fields.items())
     body+=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode()+content+f"\r\n--{boundary}--\r\n".encode()
     return request("/api/video/upload-chunk","POST",body,token,f"multipart/form-data; boundary={boundary}")
@@ -74,7 +74,7 @@ class CoreContracts(unittest.TestCase):
 
     def setUp(self):
         self.students = []
-        for _ in range(2):
+        for _ in range(getattr(self, "student_count", 2)):
             login = "test_" + uuid4().hex
             password = "Integration-Test-Password-2026!"
             status, student = request("/api/Students", "POST", {"fullName": "Contract participant", "login": login, "password": password, "group": "TEST", "role": "Student"}, self.teacher)
@@ -99,6 +99,24 @@ class CoreContracts(unittest.TestCase):
         if status == 200:
             CAPABILITIES[self.students[student][1]] = {"X-Session-Token": result["attemptToken"], "X-Evidence-Token": result["evidenceToken"]}
         return status, result
+
+    def test_analysis_receipts_are_scoped_to_active_attempt_and_channel(self):
+        status, attempt = self.start()
+        self.assertEqual(status, 200)
+        path = f"/api/internal/sessions/{attempt['id']}/observed"
+        def receipt(channel, index=0):
+            return request(path, "POST", {"studentId": self.students[index][0], "channel": channel},
+                           extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"})[0]
+        self.assertEqual(receipt("camera", 1), 404)
+        self.assertEqual(receipt("other"), 400)
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(receipt, ["camera", "audio"])), [204, 204])
+        session_path = f"/api/ExamSessions/{attempt['id']}"
+        status, current = request(session_path, token=self.teacher)
+        self.assertEqual(status, 200)
+        self.assertTrue(current["lastAnalysisAt"] and current["lastAudioAt"])
+        self.assertEqual(request(session_path + "/terminate", "POST", token=self.teacher)[0], 200)
+        self.assertEqual(receipt("audio"), 404)
 
     def test_group_credentials_are_scoped_and_reset_only_after_confirmation(self):
         group = 'ACCESS_' + uuid4().hex
