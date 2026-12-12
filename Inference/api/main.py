@@ -33,6 +33,14 @@ async def lifespan(app: FastAPI):
     for _ in range(3):
         liveness.analyze_continuous(warmup)
         detector.detect(warmup)
+    # Apply after model setup, which can override native thread counts.
+    if os.environ.get("INFERENCE_CPU_THREADS"):
+        import torch
+        threads = int(os.environ["INFERENCE_CPU_THREADS"])
+        if not 1 <= threads <= 64:
+            raise ValueError("INFERENCE_CPU_THREADS must be between 1 and 64")
+        torch.set_num_threads(threads)
+        cv2.setNumThreads(1)
     app.state.model_hashes=verify_weights(require_all=True)
     worker = asyncio.create_task(delivery_loop())
     try:

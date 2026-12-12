@@ -3,7 +3,9 @@ from deepface import DeepFace
 import numpy as np
 import cv2
 import logging
-from functools import lru_cache
+from collections import OrderedDict
+from hashlib import sha256
+from threading import Lock
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +14,8 @@ class IdentityAnalyzer:
     def __init__(self, model_name: str = "Facenet512", threshold: float = 0.40):
         self.model_name = model_name
         self.threshold  = threshold
+        self._references = OrderedDict()
+        self._reference_lock = Lock()
         self._warmup()
         DeepFace.build_model(model_name="Fasnet", task="spoofing")
 
@@ -28,9 +32,9 @@ class IdentityAnalyzer:
         except Exception:
             pass
 
-    def compare(self, reference_bytes: bytes, current_bytes: bytes, check_spoof: bool = True) -> dict:
+    def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
         try:
-            cur_img = self._decode(current_bytes)
+            cur_img = current_bytes if isinstance(current_bytes, np.ndarray) else self._decode(current_bytes)
             ref_rep = self._reference(reference_bytes)
 
             cur_rep = DeepFace.represent(
@@ -83,12 +87,23 @@ class IdentityAnalyzer:
             logger.exception("Identity inference failed")
             return {"match": False, "distance": None, "threshold": self.threshold, "reason": "identity_unavailable"}
 
-    @lru_cache(maxsize=64)
     def _reference(self, reference_bytes):
-        # Content-keyed: replacing an enrollment photo invalidates its embedding.
-        return DeepFace.represent(img_path=self._decode(reference_bytes),
-                                  model_name=self.model_name,
-                                  detector_backend="opencv", enforce_detection=True)
+        # Cache only the digest and representation. Never retain JPEGs as keys.
+        key = sha256(reference_bytes).digest()
+        with self._reference_lock:
+            if key in self._references:
+                self._references.move_to_end(key)
+                return self._references[key]
+        # Allow other sessions to read the cache during a slow model call.
+        result = DeepFace.represent(img_path=self._decode(reference_bytes),
+                                    model_name=self.model_name,
+                                    detector_backend="opencv", enforce_detection=True)
+        with self._reference_lock:
+            self._references[key] = result
+            self._references.move_to_end(key)
+            if len(self._references) > 64:
+                self._references.popitem(last=False)
+        return result
 
     def _decode(self, img_bytes: bytes) -> np.ndarray:
         arr = np.frombuffer(img_bytes, np.uint8)

@@ -9,9 +9,15 @@ def quality_reason(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     if float(np.median(gray)) < 40:
         return "too_dark"
-    if float(np.mean(gray > 245)) > .45:
+    if cv2.countNonZero(cv2.compare(gray, 245, cv2.CMP_GT)) / gray.size > .45:
         return "too_bright"
-    if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 12:
+    # The default four-neighbour kernel on uint8 has range [-1020, 1020].
+    edges = cv2.Laplacian(gray, cv2.CV_16S)
+    deviation = cv2.meanStdDev(edges)[1][0, 0]
+    variance = deviation * deviation
+    if abs(variance - 12) < 1e-9:
+        variance = edges.var()  # preserve the original decision at the threshold
+    if variance < 12:
         return "too_blurry"
     return None
 

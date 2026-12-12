@@ -4,6 +4,10 @@ ExamGuardian helps educational institutions run remote exams, check who is takin
 
 Students take exams in a desktop application. Teachers prepare and review them in a web panel. The institution can host the system on its own servers and manage access to exam materials.
 
+**10 simultaneous test participants · 600 frames analysed · 40 video clips verified byte for byte**
+
+[See the test results](#tested-with-concurrent-exams) · [Explore the repository](#repository-map) · [Read the teacher guide](web-site/src/pages/guide/index.mdx)
+
 ## What it solves
 
 A test score shows how many answers were correct, but says little about who completed the work or whether they received outside help. Watching a whole group over a video call also makes it difficult to follow each participant and find relevant moments afterwards.
@@ -44,6 +48,47 @@ AI analysis highlights moments that may need attention. Exam management keeps th
 5. **Review and share results.** The teacher examines relevant recordings, explains their decision and prepares a group report or exports approved grades for import into Moodle.
 
 An automated flag asks the teacher to look more closely. The teacher decides whether a rule was broken. The score for answers stays separate from that decision, and missing recordings are shown as incomplete information.
+
+## Tested with concurrent exams
+
+What happens if one student's screen recording arrives late while the rest of the class submits their answers? In our ten-participant test, **nine attempts showed complete recordings immediately**. The remaining attempt stayed marked as incomplete until the missing clip arrived. All 40 camera and screen clips matched the originals byte for byte after download.
+
+The same automated test checks each participant's saved answers, score, camera preview and AI observation. It also checks that one student cannot read another student's evidence or overwrite a recording with different content.
+
+| Concurrent participants | Camera frames | Audio packets | Verified MP4 clips | Recording delivery after retry |
+|---:|---:|---:|---:|---:|
+| 2 | 60 | 45 | 8 | 2 of 2 complete |
+| 5 | 300 | 240 | 20 | 5 of 5 complete |
+| 10 | 600 | 450 | 40 | 10 of 10 complete |
+
+**597 of 600 frame requests finished in under one second** in the latest ten-participant run. The 95th percentile was 829 ms. The highest sampled AI container memory usage was 1.37 GiB, up from 1.21 GiB in the previous run with the same thread settings.
+
+These short tests ran against the real API, PostgreSQL and AI services using simulated HTTP clients, synthetic video patterns and silent audio. The two-participant run lasted 30 seconds and the larger runs lasted one minute each. Live identity checks, speech recognition accuracy, desktop capture and full-length classroom capacity still need field testing.
+
+### Repeat the test
+
+With Docker Desktop, PowerShell 7, Python, the local Inference image and cached model weights available, run this from the repository root.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -ChunkSeconds 30
+```
+
+The runner creates a temporary database and recording storage. See the [test implementation](tests/test_two_students.py) for the assertions and the [resource sampler](scripts/sample_resources.py) for Docker memory and CPU measurements.
+
+## Repository map
+
+| Directory | What lives here |
+|---|---|
+| [Client/](Client/) | Qt and C++ student application. [QML screens](Client/qml/screens/) guide the exam, while [network code](Client/src/network/) handles API calls and queued uploads. |
+| [Core/](Core/) | ASP.NET Core backend. [API](Core/Core/), [exam and grading logic](Core/BusinessLogicLayer/) and [PostgreSQL data access](Core/DataAccessLayer/) are separate projects. |
+| [Inference/](Inference/) | FastAPI service with [HTTP routes](Inference/api/routes/), [frame processing and event delivery](Inference/core/) and [model adapters](Inference/models/). |
+| [monitor/](monitor/) | Angular teacher panel for groups, exam setup, live monitoring and review. Includes Nginx configuration. |
+| [Landing/](Landing/) | Student download page and desktop release packages. |
+| [web-site/](web-site/) | Astro documentation site with setup instructions, guides and architecture diagrams. |
+| [tests/](tests/) | Integration tests for exam workflows, permissions, recordings and concurrent participants. |
+| [scripts/](scripts/) | Environment launchers, backup and restore tools, and [Docker resource sampling](scripts/sample_resources.py). |
+| [.github/workflows/](.github/workflows/) | Continuous integration checks for the services, desktop client and documentation. |
 
 ## Using ExamGuardian in an institution
 

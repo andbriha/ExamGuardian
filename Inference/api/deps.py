@@ -44,6 +44,5 @@ async def audio_slot():
         yield
 
 
-async def analysis_slot():
-    async with _gates["analysis"].slot():
-        yield
+def analysis_slot():
+    return _gates["analysis"].slot()

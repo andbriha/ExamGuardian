@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import cv2
 import numpy as np
-from core import outbox
+from core import frame_pipeline, outbox
+from core.capacity import CapacityGate
 
 
 class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
@@ -30,6 +31,8 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.folder=tempfile.TemporaryDirectory(); self.addCleanup(self.folder.cleanup)
         self.enterContext(patch.object(outbox,'STATE_PATH',Path(self.folder.name)/'outbox.db'))
         self.enterContext(patch.dict(os.environ,{'INFERENCE_IMAGES_PATH':self.folder.name}))
+        self.gate = CapacityGate("analysis")
+        self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
         self.session={}
         for route in (self.frame,self.audio):
             self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
@@ -45,7 +48,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         file=types.SimpleNamespace(read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
-        return await self.frame.analyze_frame(None,session_token='test',user_info={},_slot=None,
+        return await self.frame.analyze_frame(None,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
             liveness=types.SimpleNamespace(analyze_continuous=lambda data:pose),
             detector=types.SimpleNamespace(detect=lambda data:{'violations':list(objects)}),
@@ -62,7 +65,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['confidence'],0)
 
     async def test_phone_episode_closes_without_creating_another_card(self):
-        self.enterContext(patch.object(self.frame,'should_emit',return_value=False))
+        self.enterContext(patch.object(frame_pipeline,'should_emit',return_value=False))
         phone={'type':'cell phone','confidence':.9}
         for tick in (0,1,2): await self.frame_at(tick,[phone])
         first=self.rows()[0]
@@ -71,6 +74,28 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['eventId'],first['eventId'])
         self.assertEqual(json.loads(rows[0]['metadata'])['episode']['status'],'ended')
         self.assertTrue((Path(self.folder.name)/'evidence'/(first['eventId']+'.jpg')).is_file())
+
+    async def test_receipt_does_not_hold_the_model_slot(self):
+        async def acknowledge(*args):
+            self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.side_effect = acknowledge
+        await self.frame_at(0)
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_two_events_share_the_captured_preview(self):
+        objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]
+        for tick in (0, 1):
+            await self.frame_at(tick, objects)
+        with patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode, \
+             patch.object(cv2, 'imencode', wraps=cv2.imencode) as encode:
+            await self.frame_at(2, objects)
+        self.assertEqual(decode.call_count, 1)
+        self.assertEqual(encode.call_count, 2)  # test input and one server JPEG
+        root = Path(self.folder.name)
+        preview = (root / 'previews/1.jpg').read_bytes()
+        self.assertEqual(len(self.rows()), 2)
+        for row in self.rows():
+            self.assertEqual((root / 'evidence' / (row['eventId'] + '.jpg')).read_bytes(), preview)
 
     async def test_speech_crosses_packets_but_allowed_speech_remains_silent(self):
         async def send(sid,tick):

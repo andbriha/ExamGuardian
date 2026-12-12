@@ -32,7 +32,7 @@ async def analyze_audio(
     pcm_bytes = await file.read(2 * 1024 * 1024 + 1)
     if len(pcm_bytes) > sample_rate*2*10 or len(pcm_bytes) % 2: raise HTTPException(400, "Invalid PCM payload")
     if not pcm_bytes: raise HTTPException(400, "Empty PCM payload")
-    window = append_audio(session_id, pcm_bytes, sample_rate, relative_ts)
+    window = await run_in_threadpool(append_audio, session_id, pcm_bytes, sample_rate, relative_ts)
     if window is None:
         return {"status": "duplicate", "violation": False}
     pcm_bytes, window_start, window_end, continuous = window

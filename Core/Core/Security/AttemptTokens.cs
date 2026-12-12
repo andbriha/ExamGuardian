@@ -17,9 +17,12 @@ public sealed class AttemptTokens(IConfiguration config)
             expires: DateTime.UtcNow.AddDays(evidence ? 7 : 1), signingCredentials: new SigningCredentials(Key,SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
-    public bool Validate(string? token, ExamSession session, bool evidence)
+    public bool Validate(string? token, ExamSession session, bool evidence) =>
+        Validate(token, session.StudentId, session.Id, evidence ? session.EvidenceClientId : session.ActiveClientId, evidence);
+
+    internal bool Validate(string? token, Guid studentId, int sessionId, string? clientId, bool evidence)
     {
-        if (string.IsNullOrWhiteSpace(token)) return false;
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(clientId)) return false;
         try
         {
             var principal = new JwtSecurityTokenHandler {MapInboundClaims=false}.ValidateToken(token,new TokenValidationParameters {
@@ -27,8 +30,8 @@ public sealed class AttemptTokens(IConfiguration config)
                 ValidateAudience=true,ValidAudience="ExamGuardian:"+(evidence ? "evidence" : "attempt"), ValidateLifetime=true,
                 ClockSkew=TimeSpan.FromSeconds(5), ValidAlgorithms=[SecurityAlgorithms.HmacSha256]
             },out _);
-            return principal.FindFirst("sub")?.Value == session.StudentId.ToString() && principal.FindFirst("session_id")?.Value == session.Id.ToString()
-                && principal.FindFirst("jti")?.Value == (evidence ? session.EvidenceClientId : session.ActiveClientId);
+            return principal.FindFirst("sub")?.Value == studentId.ToString() && principal.FindFirst("session_id")?.Value == sessionId.ToString()
+                && principal.FindFirst("jti")?.Value == clientId;
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException) { return false; }
     }

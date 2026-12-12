@@ -23,9 +23,9 @@ class ObjectDetector:
         self._model = YOLO(self.MODEL_NAME)  # завантажить автоматично
         logger.info("[ObjectDetector] YOLOv8n loaded.")
 
-    def detect(self, image_bytes: bytes) -> dict:
-        arr    = np.frombuffer(image_bytes, np.uint8)
-        img    = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    def detect(self, image_bytes: bytes | np.ndarray) -> dict:
+        img = image_bytes if isinstance(image_bytes, np.ndarray) else cv2.imdecode(
+            np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return {"violations": [], "person_count": 0}
 
