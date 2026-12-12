@@ -29,6 +29,8 @@ class ConcurrentStudents(unittest.TestCase):
         count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
         self.assertIn(count, range(2, 11))
         fixture.student_count = count
+        fixture.question_count = int(os.environ.get("EXAMGUARDIAN_TEST_QUESTIONS", "1"))
+        self.assertIn(fixture.question_count, range(1, 501))
         fixture.setUp()
         streams = ("camera", "screen")
         tokens = [student[1] for student in fixture.students]
@@ -51,7 +53,14 @@ class ConcurrentStudents(unittest.TestCase):
         self.assertEqual([s for s, _ in starts], [200] * count)
         ids = [attempt["id"] for _, attempt in starts]
         self.assertEqual(len(set(ids)), count)
-        question = str(fixture.exam["questions"][0]["id"])
+        questions = [str(q["id"]) for q in fixture.exam["questions"]]
+        self.assertEqual(len(set(questions)), fixture.question_count)
+        answers = [{q: i % 2 for q in questions} for i in range(count)]
+        sql = ('SELECT min(octet_length("ExamSnapshotJson")), max(octet_length("ExamSnapshotJson")) '
+               'FROM "Sessions" WHERE "Id" IN (' + ",".join(str(int(s)) for s in ids) + ')')
+        sizes = subprocess.check_output(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"],
+            "psql", "-U", "tester", "-d", "examguardian_test", "-Atc", sql], text=True, timeout=10)
+        print("questions", len(questions), "snapshot bytes min|max", sizes.strip(), flush=True)
 
         def analyze(i, channel, tick):
             body, mime = file_body(frames[i], "camera.jpg") if channel == "frame" else file_body(
@@ -76,9 +85,9 @@ class ConcurrentStudents(unittest.TestCase):
 
         def save(i):
             status, data = core.request(f"/api/ExamSessions/{ids[i]}/answers", "PUT",
-                                        {question: i % 2}, tokens[i])
+                                        answers[i], tokens[i])
             self.assertEqual(status, 200, data)
-            self.assertEqual(data["savedAnswers"], {question: i % 2})
+            self.assertEqual(data["savedAnswers"], answers[i])
 
         stop = threading.Event()
         def sample():
@@ -132,7 +141,7 @@ class ConcurrentStudents(unittest.TestCase):
 
         def submit(i):
             status, result = core.request(f"/api/Exams/{fixture.exam['id']}/submit", "POST",
-                                          {"sessionId": ids[i], "answers": {question: i % 2}}, tokens[i])
+                                          {"sessionId": ids[i], "answers": answers[i]}, tokens[i])
             self.assertEqual(status, 200, result)
             self.assertEqual(result["score"], 100 if i % 2 == 0 else 0)
 
@@ -141,7 +150,7 @@ class ConcurrentStudents(unittest.TestCase):
         for i, sid in enumerate(ids):
             session = read(f"/api/ExamSessions/{sid}")
             self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
-            self.assertEqual(session["savedAnswers"], {question: i % 2})
+            self.assertEqual(session["savedAnswers"], answers[i])
             preview = read(f"/api/ExamSessions/{sid}/preview")
             previews.append(preview)
             for _ in range(20):

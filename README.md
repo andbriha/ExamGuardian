@@ -76,6 +76,12 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -ChunkSeconds 30
 
 The runner creates a temporary database and recording storage. See the [test implementation](tests/test_two_students.py) for the assertions and the [resource sampler](scripts/sample_resources.py) for Docker memory and CPU measurements.
 
+Add `-Questions 100` to exercise a longer exam. The runner accepts 1–500 questions, reports the stored exam snapshot size and checks every saved answer and final score.
+
+In a separate one-minute run with **5 participants × 100 questions**, all 500 answers and 20 MP4 clips matched after retrieval. The 95th percentile was 419 ms for frame analysis, 154 ms for audio, 216 ms for saving answers and 354 ms for the 19 initial uploads. The delayed clip was verified separately.
+
+Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
+
 ## Repository map
 
 | Directory | What lives here |

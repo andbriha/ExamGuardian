@@ -82,8 +82,11 @@ class CoreContracts(unittest.TestCase):
             status, auth = request("/api/Auth/login", "POST", {"login": login, "password": password})
             self.assertEqual(status, 200, auth)
             self.students.append((student["id"], auth["response"]["accessToken"], login, password))
+        count = getattr(self, "question_count", 1)
         status, self.exam = request("/api/Exams", "POST", {"title": "Contract " + uuid4().hex, "durationMinutes": 60,
-            "questions": [{"text": "Select the first answer", "points": 2, "correctIndex": 0, "options": ["First", "Second"]}]}, self.teacher)
+            "questions": [{"text": (f"Question {n+1}. " if count > 1 else "") + "Select the first answer", "points": 2,
+                           "correctIndex": 0, "options": ["First", "Second"]}
+                          for n in range(count)]}, self.teacher)
         self.assertEqual(status, 201, self.exam)
 
     def admission(self, student=0, exam_id=None, **overrides):
@@ -506,6 +509,40 @@ class CoreContracts(unittest.TestCase):
         status,result=request(f"/api/Exams/{self.exam['id']}/submit","POST",{"sessionId":sid,"answers":{}},token)
         self.assertEqual(status,200,result); self.assertEqual(result["score"],100)
         self.assertEqual(result["session"]["status"],"TimedOut")
+
+    def test_parallel_chunk_retries_and_recovery(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        clip = Path(os.environ["EXAMGUARDIAN_TEST_VIDEO"]).read_bytes()
+        # A valid MP4 free box spans multiple copy buffers.
+        clip += (150008).to_bytes(4, "big") + b"free" + bytes(150000)
+        other = clip[:-1] + b"x"
+        digest = hashlib.sha256(clip).hexdigest().upper()
+        def send(content):
+            return upload_video(sid, 1, token, content=content)
+
+        self.assertEqual(send(bytes(32))[0], 400)
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            for status, result in pool.map(send, [clip] * 4):
+                self.assertEqual(status, 200, result)
+                self.assertEqual(result["sha256"], digest)
+                self.assertEqual(result["sizeBytes"], len(clip))
+        self.assertEqual(upload_video(sid, 1, token, content=clip, offset=2)[0], 409)
+        self.assertEqual(send(other)[0], 409)
+
+        # Simulate missing media with intact metadata in the disposable API.
+        path = f"/app/ExamVideos/{sid}/chunk_000001.mp4"
+        subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"],
+                        "mv", path, path + ".offline"], check=True, timeout=10)
+        listing = f"/api/video/{sid}/chunks"
+        self.assertEqual(send(other)[0], 409)
+        self.assertEqual(request(listing, token=self.teacher), (200, []))
+        self.assertEqual(send(clip)[0], 200)
+        status, chunks = request(listing, token=self.teacher)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(chunks[0]["metadata"]["sha256"], digest)
+        self.assertTrue(request(chunks[0]["url"]) == (200, clip))
 
     def test_evidence_manifest_does_not_hide_missing_screen(self):
         _, session=self.start(); sid=session["id"]; token=self.students[0][1]
