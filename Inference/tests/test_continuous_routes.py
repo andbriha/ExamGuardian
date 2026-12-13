@@ -1,10 +1,13 @@
 """Real routing/policy/persistence with deterministic model outputs, no accuracy claim."""
+import asyncio
 import importlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import sys
 import tempfile
 import types
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -32,6 +35,9 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(outbox,'STATE_PATH',Path(self.folder.name)/'outbox.db'))
         self.enterContext(patch.dict(os.environ,{'INFERENCE_IMAGES_PATH':self.folder.name}))
         self.gate = CapacityGate("analysis")
+        worker = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        faces = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        self.request = types.SimpleNamespace(state=types.SimpleNamespace(frames=worker, faces=faces))
         self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
         self.session={}
         for route in (self.frame,self.audio):
@@ -48,7 +54,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         file=types.SimpleNamespace(read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
-        return await self.frame.analyze_frame(None,session_token='test',user_info={},
+        return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
             liveness=types.SimpleNamespace(analyze_continuous=lambda data:pose),
             detector=types.SimpleNamespace(detect=lambda data:{'violations':list(objects)}),
@@ -81,6 +87,72 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.frame.acknowledge_analysis.side_effect = acknowledge
         await self.frame_at(0)
         self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_frames_use_the_warmed_worker_even_after_model_failure(self):
+        expected = self.request.state.frames.submit(threading.get_ident).result(timeout=3)
+        self.assertNotEqual(expected, threading.get_ident())
+        calls = []
+        def model(*args):
+            calls.append(threading.get_ident())
+            if len(calls) == 1:
+                raise RuntimeError("model unavailable")
+            return {"status": "processed"}
+        with patch.object(self.frame, "process_frame", side_effect=model):
+            with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                await self.frame_at(0)
+            self.assertEqual(self.gate.active, 0)
+            self.frame.acknowledge_analysis.assert_not_awaited()
+            self.assertEqual((await self.frame_at(1))["status"], "processed")
+        self.assertEqual(calls, [expected, expected])
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_cancelled_request_keeps_slot_until_inference_stops(self):
+        started = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def model(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(timeout=3)
+
+        with patch.object(self.frame, "process_frame", side_effect=model):
+            task = asyncio.create_task(self.frame_at(0))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                task.cancel()
+                await asyncio.sleep(0)
+                self.assertEqual(self.gate.active, 1)
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.assert_not_awaited()
+        await self.frame_at(1)
+
+    async def test_parallel_models_share_one_image_and_fail_without_evidence(self):
+        started = threading.Barrier(2, timeout=3)
+        seen = []
+        def face(img):
+            seen.append(img)
+            started.wait()
+            return {"has_face": False}
+        def objects(img):
+            seen.append(img)
+            started.wait()
+            raise RuntimeError("detector unavailable")
+        file = types.SimpleNamespace(read=AsyncMock(return_value=cv2.imencode(
+            ".jpg", np.zeros((120, 120, 3), np.uint8))[1].tobytes()))
+        with self.assertRaisesRegex(RuntimeError, "detector unavailable"):
+            await self.frame.analyze_frame(self.request, session_token="test", user_info={},
+                session_id=1, relative_ts=0, file=file,
+                liveness=types.SimpleNamespace(analyze_continuous=face),
+                detector=types.SimpleNamespace(detect=objects), identity=None)
+        self.assertIs(seen[0], seen[1])
+        self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.assert_not_awaited()
+        self.assertFalse((Path(self.folder.name) / "previews/1.jpg").exists())
+        await self.frame_at(1)
 
     async def test_two_events_share_the_captured_preview(self):
         objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]

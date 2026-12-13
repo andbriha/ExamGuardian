@@ -9,15 +9,19 @@ from core.observation_policy import apply_policy
 from fastapi import HTTPException
 
 
-def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity):
+def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
     try: decoded = cv2.imdecode(np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR)
     except cv2.error: raise HTTPException(400, "Invalid image dimensions")
     if decoded is None or max(decoded.shape[:2])>4096: raise HTTPException(400, "Invalid image")
 
-    # Shared models execute sequentially; observations are not misconduct verdicts.
-    face_analysis = liveness.analyze_continuous(decoded)
-    objects = detector.detect(decoded)
+    # Both models read the same BGR array. Join before writing any evidence,
+    # even on failure, so the next frame cannot overlap this model call.
+    face = faces.submit(liveness.analyze_continuous, decoded)
+    try:
+        objects = detector.detect(decoded)
+    finally:
+        face_analysis = face.result()
 
     violations: list[dict] = []
 
