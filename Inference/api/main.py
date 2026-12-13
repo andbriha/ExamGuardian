@@ -68,7 +68,7 @@ async def root():
     return {"status": "running", "version": "2.0.0"}
 @app.get("/health/ready")
 async def ready():
-    delivery = status()
+    delivery = await asyncio.to_thread(status)
     return {"ready": True, "delivery": delivery, "degraded": delivery["failed"]>0,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "capacity": capacity_status()}
