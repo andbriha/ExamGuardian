@@ -82,6 +82,21 @@ In a separate one-minute run with **5 participants × 100 questions**, all 500 a
 
 With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
 
+### Camera transitions and evidence
+
+Use `-FaceTransitions` to test what happens when a face disappears and returns. The runner uses the Matplotlib portrait sample bundled with the Inference image, a distinct background per participant and a staggered five-second absence. It sends one camera frame per second.
+
+The test checks that each session produces one missing-face episode, that the event starts at the first missing sample and that it closes when the face returns. The third missing frame differs from its neighbours. Its full-resolution JPEG must match the stored evidence, while the latest preview must show the returning face. A missing-face observation requires human review.
+
+**Two consecutive groups of 15** processed all 900 camera frames and 690 audio requests without a service restart. Frame p95 was 389 ms and 231 ms respectively. After the second group, the test downloaded and verified the 30 previews, 30 evidence images and 120 MP4 clips again. It also checked that a new participant could not retrieve an earlier participant's evidence.
+
+The load client reuses separate camera and audio connections per participant. Two earlier runs that opened a connection for each request hit Windows TCP connection timeouts. The passing run used 30 seconds of traffic per group and one portrait across all backgrounds. It tests event timing and recording isolation. Recognition accuracy across people and full-exam capacity remain unmeasured.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -FaceTransitions -Students 15 -Cohorts 2 -Questions 100 -ChunkSeconds 15 -QueueLimit 16
+```
+
 ### Classroom load and camera coverage
 
 For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.

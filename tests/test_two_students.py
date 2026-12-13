@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import base64
 import hashlib
+from http.client import HTTPConnection
 import os
 import math
 import json
@@ -10,6 +11,7 @@ import threading
 import subprocess
 import time
 import unittest
+from urllib.parse import urlsplit
 
 import test_core_contract as core
 from test_ai_http_contract import AI, call, file_body
@@ -22,9 +24,43 @@ def media(source, *options):
     ], timeout=30)
 
 
+def transition_frames(frames):
+    # Generate fixed test inputs once, outside the timed interval.
+    script = """
+import base64, cv2, numpy as np, sys
+from pathlib import Path
+import matplotlib
+sample = Path(matplotlib.get_data_path()) / 'sample_data' / 'grace_hopper.jpg'
+portrait = cv2.imread(str(sample))
+if portrait is None:
+    raise RuntimeError('Matplotlib portrait sample unavailable')
+crop = portrait[:360, 76:436]
+for line in sys.stdin.buffer:
+    background = cv2.imdecode(np.frombuffer(base64.b64decode(line), np.uint8), cv2.IMREAD_COLOR)
+    for left in (96, 184):
+        image = background.copy()
+        image[:, left:left+360] = crop
+        print(base64.b64encode(cv2.imencode('.jpg', image)[1]).decode())
+    for code in (0, 1):
+        print(base64.b64encode(cv2.imencode('.jpg', cv2.flip(background, code))[1]).decode())
+"""
+    output = run_image_script(script, frames)
+    if len(output) != 4 * len(frames):
+        raise ValueError("Incomplete camera sequence")
+    return [tuple(base64.b64decode(line) for line in output[i:i+4])
+            for i in range(0, len(output), 4)]
+
+
+def run_image_script(script, frames):
+    output = subprocess.check_output([
+        "docker", "exec", "-i", os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"],
+        "python", "-c", script
+    ], input=b"".join(base64.b64encode(frame) + b"\n" for frame in frames), timeout=30)
+    return output.splitlines()
+
+
 def expected_images(frames):
     # Use the service's JPEG codec, without requiring OpenCV on the test host.
-    # Each synthetic student sends a distinct, constant 640x360 camera frame.
     script = """
 import base64, cv2, hashlib, json, numpy as np, sys
 for line in sys.stdin.buffer:
@@ -35,11 +71,7 @@ for line in sys.stdin.buffer:
     evidence = cv2.imencode('.jpg', image)[1]
     print(json.dumps([hashlib.sha256(data).hexdigest() for data in (preview, evidence)]))
 """
-    output = subprocess.check_output([
-        "docker", "exec", "-i", os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"],
-        "python", "-c", script
-    ], input=b"".join(base64.b64encode(frame) + b"\n" for frame in frames), timeout=30)
-    return [json.loads(line) for line in output.splitlines()]
+    return [json.loads(line) for line in run_image_script(script, frames)]
 
 
 def process_memory(container):
@@ -73,10 +105,13 @@ class ConcurrentStudents(unittest.TestCase):
                 self.run_cohort(index, cohorts, resources)
             self.assertEqual(instances(), initial, "A service restarted during the test")
         if cohorts > 1:
-            for sid, (preview_hash, video_hashes) in self.previous.items():
+            for sid, (preview_hash, video_hashes, evidence_url, evidence_hash) in self.previous.items():
                 status, preview = core.request(f"/api/ExamSessions/{sid}/preview", token=core.CoreContracts.teacher)
                 self.assertEqual(status, 200)
                 self.assertEqual(hashlib.sha256(preview).digest(), preview_hash)
+                status, evidence = core.request(evidence_url, token=core.CoreContracts.teacher)
+                self.assertEqual(status, 200)
+                self.assertEqual(hashlib.sha256(evidence).hexdigest(), evidence_hash)
                 for stream, expected in video_hashes.items():
                     status, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=core.CoreContracts.teacher)
                     self.assertEqual(status, 200)
@@ -106,6 +141,13 @@ class ConcurrentStudents(unittest.TestCase):
                         "-frames:v", "1", "-f", "mjpeg") for i in range(count)]
         expected = expected_images(frames)
         self.assertEqual(len(expected), count)
+        transitions = os.environ.get("EXAMGUARDIAN_TEST_FACE_TRANSITIONS") == "1"
+        if transitions:
+            self.assertEqual(interval, 1)
+            sequences = transition_frames(frames)
+            final = expected_images([seq[1] for seq in sequences])
+        else:
+            final = expected
         duration = int(os.environ.get("EXAMGUARDIAN_TEST_CHUNK_SECONDS", "15"))
         clips = {}
         for i in range(count):
@@ -117,6 +159,15 @@ class ConcurrentStudents(unittest.TestCase):
                         "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
                         "frag_keyframe+empty_moov", "-f", "mp4")
         self.assertEqual(len(set(clips.values())), 4 * count)
+        # Keep each student's camera and audio connections independent. Close
+        # them only after the worker pool has drained, including on failure.
+        endpoint = urlsplit(AI)
+        connections = {}
+        for i in range(count):
+            for channel in ("frame", "audio"):
+                connection = HTTPConnection(endpoint.hostname, endpoint.port, timeout=30)
+                resources.callback(connection.close)
+                connections[i, channel] = connection, threading.Lock()
         pool = resources.enter_context(ThreadPoolExecutor(5 * count + 3))
         starts = list(pool.map(fixture.start, range(count)))
         self.assertEqual([s for s, _ in starts], [200] * count)
@@ -127,6 +178,7 @@ class ConcurrentStudents(unittest.TestCase):
             old = next(iter(self.previous))
             self.assertEqual(core.request(f"/api/ExamSessions/{old}/preview", token=tokens[0])[0], 404)
             self.assertEqual(core.request(f"/api/video/{old}/chunks", token=tokens[0])[0], 404)
+            self.assertEqual(core.request(self.previous[old][2], token=tokens[0])[0], 404)
         questions = [str(q["id"]) for q in fixture.exam["questions"]]
         self.assertEqual(len(set(questions)), fixture.question_count)
         answers = [{q: i % 2 for q in questions} for i in range(count)]
@@ -137,16 +189,42 @@ class ConcurrentStudents(unittest.TestCase):
         print("questions", len(questions), "snapshot bytes min|max", sizes.strip(), flush=True)
 
         def analyze(i, channel, tick):
-            body, mime = file_body(frames[i], "camera.jpg") if channel == "frame" else file_body(
-                bytes(32000 * (i % 2 + 1)), "audio.pcm")
+            if channel == "frame":
+                gap = 4 + i % 8
+                visible = transitions and not gap <= tick < gap + 5
+                image = frames[i]
+                if transitions:
+                    before, after, early, late = sequences[i]
+                    if visible:
+                        image = before if tick < gap else after
+                    elif tick != gap + 2:
+                        # Only the third missing sample should become evidence.
+                        image = early if tick < gap + 2 else late
+                body, mime = file_body(image, "camera.jpg")
+            else:
+                body, mime = file_body(bytes(32000 * (i % 2 + 1)), "audio.pcm")
             start = time.monotonic()
-            status, data = call(f"/analyze/{channel}?session_id={ids[i]}&relative_ts={tick}",
-                                tokens[i], starts[i][1]["attemptToken"], body, mime)
+            try:
+                connection, lock = connections[i, channel]
+                with lock:
+                    connection.request("POST", f"/analyze/{channel}?session_id={ids[i]}&relative_ts={tick}",
+                                       body, {"Content-Type": mime, "Authorization": "Bearer " + tokens[i],
+                                              "X-Session-Token": starts[i][1]["attemptToken"]})
+                    with connection.getresponse() as response:
+                        status, data = response.status, response.read()
+            except OSError as error:
+                raise RuntimeError(f"{channel} request failed for student {i} at {tick}s") from error
             if channel == "frame" and status == 429:
                 return None
             self.assertEqual(status, 200, data)
+            data = json.loads(data)
             if channel == "frame":
-                self.assertFalse(data["has_face"])
+                self.assertEqual(data["has_face"], visible, (i, tick, data))
+                if transitions:
+                    updates = [v["metadata"]["episode"]["status"] for v in data["violations"]
+                               if v["type"] == "face_missing"]
+                    self.assertEqual(updates, {gap + 2: ["observed"], gap + 5: ["ended"]}.get(tick, []),
+                                     (i, tick, data))
             else:
                 self.assertEqual(data["window_end"], tick + i % 2 + 1)
                 self.assertEqual(data["window_start"], max(0, tick + i % 2 + 1 - 10))
@@ -304,23 +382,28 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(session["savedAnswers"], answers[i])
             preview = read(f"/api/ExamSessions/{sid}/preview")
             digest = hashlib.sha256(preview).digest()
-            self.assertEqual(digest.hex(), expected[i][0], "Wrong student preview")
+            self.assertEqual(digest.hex(), final[i][0], "Wrong student preview")
             self.assertNotIn(digest, self.preview_hashes)
             self.preview_hashes.add(digest)
-            self.previous[sid] = (digest, {
-                stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
-                for stream in streams
-            })
             preview_bytes += len(preview)
             for _ in range(20):
                 events = read(f"/api/Violations/by-session/{sid}")
                 missing = [e for e in events if e["violationType"] == "face_missing"]
-                if missing:
+                if missing and (not transitions or json.loads(missing[0]["metadata"])["episode"]["status"] == "ended"):
                     break
                 time.sleep(.2)
             self.assertEqual(len(missing), 1, events)
+            if transitions:
+                gap = 4 + i % 8
+                self.assertEqual(missing[0]["relativeTimestampSeconds"], gap)
+                self.assertEqual(json.loads(missing[0]["metadata"])["episode"], {
+                    "revision": 2, "start": gap, "last_observed": gap + 4,
+                    "samples": 5, "status": "ended"})
             evidence = read(missing[0]["evidenceUrl"])
             self.assertEqual(hashlib.sha256(evidence).hexdigest(), expected[i][1], "Wrong full-size evidence")
+            video_hashes = {stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
+                            for stream in streams}
+            self.previous[sid] = digest, video_hashes, missing[0]["evidenceUrl"], expected[i][1]
             evidence_bytes += len(evidence)
             self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 404)
         print("preview/full-size bytes", preview_bytes, evidence_bytes, flush=True)
