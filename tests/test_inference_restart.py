@@ -1,4 +1,5 @@
 """Restart only the isolated AI container created by run-core-contracts.ps1."""
+import hashlib
 import os
 import subprocess
 import time
@@ -7,7 +8,7 @@ import urllib.error
 
 import test_core_contract as core
 from test_ai_http_contract import AI, call, file_body
-from test_two_students import media
+from test_two_students import expected_images, media
 
 
 @unittest.skipUnless(core.URL == "http://127.0.0.1:55111" and core.KEY and
@@ -74,7 +75,9 @@ class InferenceRestart(unittest.TestCase):
             return data
         events = [v for v in read(f"/api/Violations/by-session/{sid}") if v["violationType"] == "face_missing"]
         self.assertEqual(len(events), 1)
-        self.assertEqual(read(events[0]["evidenceUrl"]), read(f"/api/ExamSessions/{sid}/preview"))
+        preview, evidence = expected_images([frame])[0]
+        self.assertEqual(hashlib.sha256(read(events[0]["evidenceUrl"])).hexdigest(), evidence)
+        self.assertEqual(hashlib.sha256(read(f"/api/ExamSessions/{sid}/preview")).hexdigest(), preview)
         self.assertEqual(read(f"/api/ExamSessions/{sid}")["savedAnswers"], answers)
         chunks = read(f"/api/video/{sid}/chunks")
         self.assertEqual(len(chunks), 1)

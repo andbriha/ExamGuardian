@@ -49,8 +49,9 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         with outbox.connect() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT payload FROM outbox').fetchall()]
 
-    async def frame_at(self,tick,objects=(),quality=None):
-        content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
+    async def frame_at(self,tick,objects=(),quality=None,content=None):
+        if content is None:
+            content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
         file=types.SimpleNamespace(read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
@@ -153,6 +154,31 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.frame.acknowledge_analysis.assert_not_awaited()
         self.assertFalse((Path(self.folder.name) / "previews/1.jpg").exists())
         await self.frame_at(1)
+
+    def test_preview_preserves_aspect_ratio_and_never_upscales(self):
+        for h, w, expected in [(720, 1280, (270, 480)), (800, 400, (270, 135)),
+                               (100, 800, (60, 480)), (100, 100, (100, 100))]:
+            preview = frame_pipeline.encode_preview(np.zeros((h, w, 3), np.uint8))
+            decoded = cv2.imdecode(np.frombuffer(preview, np.uint8), cv2.IMREAD_COLOR)
+            self.assertEqual(decoded.shape[:2], expected)
+
+    async def test_large_frame_encodes_full_size_only_once_for_new_events(self):
+        objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]
+        image = np.random.default_rng(5).integers(0, 256, (360, 640, 3), dtype=np.uint8)
+        content = cv2.imencode(".jpg", image)[1].tobytes()
+        decoded = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+        full = cv2.imencode(".jpg", decoded)[1].tobytes()
+        root = Path(self.folder.name)
+        with patch.object(cv2, 'imencode', wraps=cv2.imencode) as encode:
+            for tick in (0, 1, 2, 3):
+                await self.frame_at(tick, objects, content=content)
+            sizes = [call.args[1].shape[:2] for call in encode.call_args_list]
+            self.assertEqual(sizes.count((270, 480)), 4)
+            self.assertEqual(sizes.count((360, 640)), 1)
+        self.assertEqual((root / 'previews/1.jpg').read_bytes(), frame_pipeline.encode_preview(decoded))
+        self.assertEqual(len(self.rows()), 2)
+        for row in self.rows():
+            self.assertEqual((root / 'evidence' / (row['eventId'] + '.jpg')).read_bytes(), full)
 
     async def test_two_events_share_the_captured_preview(self):
         objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]

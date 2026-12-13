@@ -127,6 +127,10 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -
 
 ### Live monitoring under load
 
+The monitor receives a JPEG preview that fits within 480 × 270 pixels and preserves the camera aspect ratio. Inference still uses the full frame. When several observations need evidence from the same frame, the service encodes one full-resolution JPEG and reuses it for those observations.
+
+In a 15-participant run with synthetic 640 × 360 camera images, the 15 previews totalled **189,859 bytes, 56.8% smaller** than the corresponding full-resolution JPEGs (439,843 bytes). The test matched both images to each participant using independent SHA-256 checks. All 450 scheduled frames were processed with a p95 of 223 ms, and all 60 MP4 clips passed verification. The size reduction depends on the camera content and resolution.
+
 The teacher dashboard refreshes active exam counts with one request every ten seconds. Opening an exam fetches a compact participant list every eight seconds. Saved answers and review history stay out of both responses.
 
 For five submitted attempts with 500 questions each, the participant list was **92% smaller** than the full session list (1,875 vs. 24,190 bytes of compact UTF-8 JSON before compression). The test compared scores, participant identities, observation counts and recording status across both endpoints.
@@ -164,6 +168,20 @@ The [Qt upload queue tests](Client/tests/upload_queue_test.cpp) also switch acco
 Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.
 
 ### AI memory and latency
+
+Before the preview resize, a **six-group run with 15 concurrent participants** completed 90 attempts on one set of containers in 391 seconds. All 2,700 scheduled frames were processed, with no HTTP 429 responses or skipped camera ticks. The test checked 9,000 answers and 2,070 audio requests, then downloaded and verified all 90 previews and 360 recordings again.
+
+| Group | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Inference process RSS after cooldown (MiB) | 1,396.2 | 1,402.4 | 1,402.8 | 1,403.1 | 1,403.5 | 1,403.7 |
+| Frame p95 (ms) | 401 | 151 | 313 | 384 | 280 | 165 |
+
+RSS increased by 7.5 MiB across the six measurements, including 1.3 MiB from group two to group six. Each group generated 30 seconds of traffic. A full-length exam may behave differently.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Cohorts 6 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -CooldownSeconds 10
+```
 
 Two separate runs used three consecutive groups of ten, 100 questions, 30 seconds of traffic per group and a ten-second cooldown. Each run rechecked all 120 recordings. The Linux process measurements below are resident memory (VmRSS) after each cooldown, which includes shared file-backed pages. Docker container memory uses different accounting.
 

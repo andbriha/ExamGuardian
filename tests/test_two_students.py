@@ -1,6 +1,7 @@
 """Run with run-core-contracts.ps1 -Students 5 -ChunkSeconds 30."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import base64
 import hashlib
 import os
 import math
@@ -19,6 +20,26 @@ def media(source, *options):
         "docker", "exec", os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"],
         "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", source, *options, "pipe:1"
     ], timeout=30)
+
+
+def expected_images(frames):
+    # Use the service's JPEG codec, without requiring OpenCV on the test host.
+    # Each synthetic student sends a distinct, constant 640x360 camera frame.
+    script = """
+import base64, cv2, hashlib, json, numpy as np, sys
+for line in sys.stdin.buffer:
+    image = cv2.imdecode(np.frombuffer(base64.b64decode(line), np.uint8), cv2.IMREAD_COLOR)
+    assert image.shape[:2] == (360, 640)
+    small = cv2.resize(image, (480, 270), interpolation=cv2.INTER_LINEAR)
+    preview = cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 85])[1]
+    evidence = cv2.imencode('.jpg', image)[1]
+    print(json.dumps([hashlib.sha256(data).hexdigest() for data in (preview, evidence)]))
+"""
+    output = subprocess.check_output([
+        "docker", "exec", "-i", os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"],
+        "python", "-c", script
+    ], input=b"".join(base64.b64encode(frame) + b"\n" for frame in frames), timeout=30)
+    return [json.loads(line) for line in output.splitlines()]
 
 
 def process_memory(container):
@@ -83,6 +104,8 @@ class ConcurrentStudents(unittest.TestCase):
         phase = index / cohorts
         frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={(i+phase)*360/count}",
                         "-frames:v", "1", "-f", "mjpeg") for i in range(count)]
+        expected = expected_images(frames)
+        self.assertEqual(len(expected), count)
         duration = int(os.environ.get("EXAMGUARDIAN_TEST_CHUNK_SECONDS", "15"))
         clips = {}
         for i in range(count):
@@ -274,20 +297,21 @@ class ConcurrentStudents(unittest.TestCase):
             for key in ("examId", "studentId", "studentName", "score", "violationCount",
                         "pendingObservationCount", "confirmedObservationCount", "evidenceStatus"):
                 self.assertEqual(row[key], detail[key], key)
-        previews = []
+        preview_bytes = evidence_bytes = 0
         for i, sid in enumerate(ids):
             session = read(f"/api/ExamSessions/{sid}")
             self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
             self.assertEqual(session["savedAnswers"], answers[i])
             preview = read(f"/api/ExamSessions/{sid}/preview")
             digest = hashlib.sha256(preview).digest()
+            self.assertEqual(digest.hex(), expected[i][0], "Wrong student preview")
             self.assertNotIn(digest, self.preview_hashes)
             self.preview_hashes.add(digest)
             self.previous[sid] = (digest, {
                 stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
                 for stream in streams
             })
-            previews.append(preview)
+            preview_bytes += len(preview)
             for _ in range(20):
                 events = read(f"/api/Violations/by-session/{sid}")
                 missing = [e for e in events if e["violationType"] == "face_missing"]
@@ -295,9 +319,11 @@ class ConcurrentStudents(unittest.TestCase):
                     break
                 time.sleep(.2)
             self.assertEqual(len(missing), 1, events)
-            self.assertEqual(read(missing[0]["evidenceUrl"]), preview)
+            evidence = read(missing[0]["evidenceUrl"])
+            self.assertEqual(hashlib.sha256(evidence).hexdigest(), expected[i][1], "Wrong full-size evidence")
+            evidence_bytes += len(evidence)
             self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 404)
-        self.assertEqual(len(set(previews)), count)
+        print("preview/full-size bytes", preview_bytes, evidence_bytes, flush=True)
 
         def finalize(i):
             status, data = core.request(f"/api/video/{ids[i]}/finalize", "POST",
