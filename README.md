@@ -86,7 +86,7 @@ With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 an
 
 For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
 
-The following 30-second trials used 100 questions per participant and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
+These baseline trials preceded the dedicated frame worker. Each used 100 questions per participant, 30 seconds of capture and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
 
 | Participants | Camera interval | Queue limit | Frames processed / scheduled | Frame p95 | MP4 clips verified |
 |---:|---:|---:|---:|---:|---:|
@@ -101,6 +101,28 @@ At 20 participants and one frame per second, the default queue returned HTTP 429
 $env:INFERENCE_CPU_THREADS = '2'
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 20 -Questions 100 -FrameInterval 2
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 30 -Questions 100 -FrameInterval 3
+```
+
+#### Full-rate camera processing
+
+The inference service now warms up and runs object detection on the same worker. Facial landmark detection runs alongside it on the same decoded image. This keeps CPU thread settings consistent and avoids loading another copy of the object detector.
+
+These CPU-only runs used four PyTorch threads, a queue limit of 16 and one frame per second per participant for 30 seconds.
+
+| Participants and implementation | Frames processed / scheduled | HTTP 429 | Skipped ticks | Frame p95 | MP4 clips verified |
+|---|---:|---:|---:|---:|---:|
+| 20, original | 354 / 600 | 37 | 209 | 1,590 ms | 80 |
+| 20, dedicated worker with parallel landmarks | 547 / 600 | 17 | 36 | 1,040 ms | 80 |
+| 15, dedicated worker with parallel landmarks | 450 / 450 | 0 | 0 | 176 ms | 60 |
+
+Both 20-participant runs **failed camera coverage** despite passing the recording checks. The 15-participant run passed all checks, including 1,500 answers and 345 audio requests. These synthetic runs measure throughput on one host. They do not measure detection accuracy with real students.
+
+In a separate test, **three consecutive groups of 15** completed 4,500 answers, 1,350 of 1,350 camera frames and 1,035 audio requests without a service restart. The runner rechecked previews and 180 MP4 clips for all 45 attempts after the last group. Frame p95 was 366, 158 and 141 ms respectively. Inference process RSS after each cooldown was 1,391.8, 1,394.3 and 1,397.0 MiB. This three-minute test cannot establish long-term memory stability.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1 -Cohorts 3 -CooldownSeconds 10
 ```
 
 ### Live monitoring under load
