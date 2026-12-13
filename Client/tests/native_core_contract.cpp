@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QTimer>
 #include <QUuid>
+#include <cstdlib>
 #include "exam_viewmodel.h"
 #include "client_config.h"
 
@@ -12,7 +13,10 @@
 int main(int argc, char **argv) {
     QGuiApplication app(argc,argv);
     QCoreApplication::setOrganizationName("ExamGuardianTests");
-    QCoreApplication::setApplicationName("NativeContract-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const auto runId = qEnvironmentVariable("EXAMGUARDIAN_TEST_RUN_ID", QUuid::createUuid().toString());
+    const QUuid run(runId);
+    if (run.isNull()) return 2;
+    QCoreApplication::setApplicationName("NativeContract-" + run.toString(QUuid::WithoutBraces));
     QStandardPaths::setTestModeEnabled(true);
     const auto url=qEnvironmentVariable("EXAMGUARDIAN_TEST_URL");
     if ((url!="http://127.0.0.1:55111" && url!="http://host.docker.internal:55111") || clientServerUrl()!=url) return 2;
@@ -32,6 +36,23 @@ int main(int argc, char **argv) {
         vm.loadExam();
     });
     QObject::connect(&vm,&ExamViewModel::examLoaded,&app,[&] {
+        const auto phase = qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE");
+        if (phase == "interrupt") {
+            // Leave the application before the event loop can process a save receipt.
+            qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:0");
+            vm.saveAnswers(answers);
+            std::_Exit(42);
+        }
+        if (phase == "resume") {
+            if (vm.sessionId() != qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_SESSION")
+                || vm.savedAnswers() != answers || vm.durationSeconds() <= 0
+                || vm.durationSeconds() > expectedDuration) {
+                app.exit(1);
+                return;
+            }
+            vm.saveAnswers(vm.savedAnswers());
+            return;
+        }
         // .NET emits seven fractional digits. The client must use server time and parse the actual contract.
         if (vm.sessionId()<=0 || vm.questions().isEmpty() || vm.durationSeconds()<=expectedDuration-5 || vm.durationSeconds()>expectedDuration) { app.exit(1); return; }
         vm.saveAnswers(answers);

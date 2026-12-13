@@ -136,6 +136,55 @@ private slots:
         const QJsonObject answers{{"1", 3}};
         QCOMPARE(sync.begin(7, path, answers), answers.toVariantMap());
     }
+
+    void resumeCombinesIndependentChangesAndFlagsConflicts() {
+        sync.begin(7, path, {{"1", 0}, {"2", 0}, {"3", 0}});
+        sync.save({{"1", 1}, {"2", 0}, {"3", 1}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        const QJsonObject serverAnswers{{"1", 0}, {"2", 2}, {"3", 2}, {"4", 0}};
+        const QVariantMap merged{{"1", 1}, {"2", 2}, {"3", 2}, {"4", 0}};
+        sync.finish({});
+        respond(0, R"({"id":7,"savedAnswers":{}})");
+        AnswerSync resumed;
+        QCOMPARE(resumed.begin(7, path, serverAnswers), merged);
+        QCOMPARE(resumed.conflicts(), QVariantMap({{"3", 1}}));
+        resumed.save(merged, network, request);
+        QTRY_COMPARE(bodies.size(), 2);
+        QCOMPARE(bodies.last(), QJsonObject::fromVariantMap(merged));
+        QSignalSpy saved(&resumed, &AnswerSync::saved);
+        respond(1, R"({"id":7,"savedAnswers":{"1":1,"2":2,"3":2,"4":0}})");
+        QTRY_COMPARE(saved.size(), 1);
+        AnswerSync restarted;
+        QCOMPARE(restarted.begin(7, path, bodies.last()), merged);
+        QCOMPARE(restarted.conflicts(), QVariantMap({{"3", 1}}));
+        restarted.resolve("3");
+        restarted.save(merged, network, request);
+        QTRY_COMPARE(bodies.size(), 3);
+        respond(2, R"({"id":7,"savedAnswers":{"1":1,"2":2,"3":2,"4":0}})");
+        QTRY_VERIFY(!QFile::exists(path));
+    }
+
+    void legacyDraftNeverReplacesDifferentServerChoice() {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"1":0,"2":1})");
+        file.close();
+        const QVariantMap merged{{"1", 2}, {"2", 1}};
+        QCOMPARE(sync.begin(7, path, {{"1", 2}}), merged);
+        QCOMPARE(sync.conflicts(), QVariantMap({{"1", 0}}));
+    }
+
+    void restartAfterLostReceiptNeedsNoDuplicateRequest() {
+        sync.save({{"1", 1}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        AnswerSync restarted;
+        const auto answers = restarted.begin(7, path, {{"1", 1}});
+        restarted.save(answers, network, request);
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(restarted.conflicts().isEmpty());
+        sync.finish({});
+        respond(0, R"({"id":7,"savedAnswers":{"1":1}})");
+    }
 };
 
 QTEST_GUILESS_MAIN(AnswerSyncTest)

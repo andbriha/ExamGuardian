@@ -162,6 +162,10 @@ Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to
 
 ### Back-to-back exams and recovery
 
+**Recovery after a client crash** is covered by a [Qt and Core integration test](tests/test_native_contract.py). The test ends the first client process after an offline edit, saves a different answer from another client, then reopens the original attempt. Both answers reached PostgreSQL and the original deadline stayed in effect.
+
+On resume, the client compares each local edit with the last known server answers and the current attempt. Independent changes are combined. If both copies changed the same answer differently, the server choice stays selected and the exam screen marks the local alternative for review. Older drafts lack a baseline, so differing choices also require review.
+
 The desktop client keeps a local draft until Core confirms the attempt ID and the latest answers. Rapid edits are combined while a save is in progress. The five-second timer retries unconfirmed changes and skips unchanged answers after confirmation. Heartbeats continue independently.
 
 The [Qt answer tests](Client/tests/answer_sync_test.cpp) interrupt a response mid-transfer, replay a draft after restarting the sync component and deliver an old acknowledgement during a new attempt. They also check that a damaged draft leaves the server answers intact. A local draft cannot extend an exam deadline. Core grades the answers it received in time.

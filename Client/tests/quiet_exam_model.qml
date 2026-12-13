@@ -21,6 +21,9 @@ QtObject {
     signal sessionTerminated()
     signal prohibitedProcessAlert(string processName)
     function loadExam() {}
+    property var pendingConflicts: ({})
+    function answerConflicts() { return pendingConflicts }
+    function resolveAnswer(question) { pendingConflicts = ({}) }
     function saveAnswers(answers) {}
     function heartbeat() {}
     function submitAnswers(answers) {}

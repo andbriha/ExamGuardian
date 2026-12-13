@@ -34,6 +34,16 @@ Page {
 
     property bool resultSuccess: false
     property string saveStatus: ""
+    property var conflicts: ({})
+
+    function reviewNextConflict() {
+        for (let i = 0; i < questions.length; ++i) {
+            if (conflicts[questions[i].id] !== undefined) {
+                currentIndex = i
+                return
+            }
+        }
+    }
     property string loadError: ""
     property string resultMessage: ""
 
@@ -48,6 +58,8 @@ Page {
             root.questions    = ExamVM.questions
             root.totalSeconds = ExamVM.durationSeconds
             root.answers = ExamVM.savedAnswers
+            root.conflicts = ExamVM.answerConflicts()
+            root.reviewNextConflict()
             root.isLoaded     = true
             if (root.totalSeconds > 0) mainWindow.enterExamMode()
             else submitExam()
@@ -84,6 +96,17 @@ Page {
         // Proctoring observations are reviewed by the examiner without interrupting the student.
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Button { text: "Повторити підключення"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Object.keys(root.conflicts).length > 0
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#92400e"
+                text: qsTr("Answers to review: %1. Server answers are selected. Choose an option to confirm.").arg(Object.keys(root.conflicts).length)
+            }
+            Button { text: qsTr("Review"); onClicked: root.reviewNextConflict() }
+        }
         Label { text: root.saveStatus; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         // Топ-панель
         Rectangle {
@@ -174,9 +197,14 @@ Page {
                            : []
 
                     delegate: RadioDelegate {
+                        objectName: "answerOption" + modelData.orderIndex
                         enabled: mainWindow.isExamActive && !root.resultSuccess
                         width:         parent.width
-                        text:          modelData.text
+                        text: {
+                            const question = root.questions[root.currentIndex]
+                            const draft = question && root.conflicts[question.id]
+                            return draft === modelData.orderIndex ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
+                        }
                         font.pixelSize: 15
                         checked: {
                             if (!root.questions || root.questions.length <= root.currentIndex) return false;
@@ -190,6 +218,10 @@ Page {
                             let updated = Object.assign({}, root.answers);
                             updated[q.id] = modelData.orderIndex;
                             root.answers = updated;
+                            if (root.conflicts[q.id] !== undefined) {
+                                ExamVM.resolveAnswer(String(q.id))
+                                root.conflicts = ExamVM.answerConflicts()
+                            }
                             ExamVM.saveAnswers(root.answers);
                         }
                     }

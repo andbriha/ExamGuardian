@@ -45,6 +45,8 @@ public:
     Q_INVOKABLE void heartbeat();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
     QVariantList availableExams() const { return m_availableExams; }
+    Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
+    Q_INVOKABLE void resolveAnswer(const QString &question) { m_answerSync.resolve(question); }
     QVariantMap savedAnswers() const { return m_savedAnswers; }
     QString serverUrl() const;
     QVariantMap selectedExam() const { for (const auto &value : m_availableExams) { const auto exam=value.toMap(); if (exam["id"].toInt()==m_examId) return exam; } return {}; }
