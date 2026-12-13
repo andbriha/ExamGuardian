@@ -81,6 +81,7 @@ services:
       - INFERENCE_QUEUE_LIMIT=${INFERENCE_QUEUE_LIMIT:-16}
       - INFERENCE_WAIT_SECONDS=${INFERENCE_WAIT_SECONDS:-5}
       - INFERENCE_CPU_THREADS=${INFERENCE_CPU_THREADS:-}
+      - MALLOC_ARENA_MAX
     volumes:
       - shared_images:/app/images
       - deepface_cache:/home/app/.deepface

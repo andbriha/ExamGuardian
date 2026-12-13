@@ -9,15 +9,34 @@ from core.observation_policy import apply_policy
 from fastapi import HTTPException
 
 
-def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity):
+PREVIEW_WIDTH, PREVIEW_HEIGHT = 480, 270
+
+
+def encode_preview(image):
+    """Bound the monitor image without resizing the model input or evidence."""
+    height, width = image.shape[:2]
+    scale = min(PREVIEW_WIDTH / width, PREVIEW_HEIGHT / height)
+    if scale >= 1:
+        return cv2.imencode(".jpg", image)[1].tobytes()
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    interpolation = cv2.INTER_AREA if scale <= .5 else cv2.INTER_LINEAR
+    small = cv2.resize(image, size, interpolation=interpolation)
+    return cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+
+
+def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
     try: decoded = cv2.imdecode(np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR)
     except cv2.error: raise HTTPException(400, "Invalid image dimensions")
     if decoded is None or max(decoded.shape[:2])>4096: raise HTTPException(400, "Invalid image")
 
-    # Shared models execute sequentially; observations are not misconduct verdicts.
-    face_analysis = liveness.analyze_continuous(decoded)
-    objects = detector.detect(decoded)
+    # Both models read the same BGR array. Join before writing any evidence,
+    # even on failure, so the next frame cannot overlap this model call.
+    face = faces.submit(liveness.analyze_continuous, decoded)
+    try:
+        objects = detector.detect(decoded)
+    finally:
+        face_analysis = face.result()
 
     violations: list[dict] = []
 
@@ -55,19 +74,26 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     previews.mkdir(parents=True,exist_ok=True)
     target_preview = previews / f"{session_id}.jpg"
     temporary_preview = target_preview.with_suffix(".upload")
-    encoded = cv2.imencode(".jpg", decoded)[1].tobytes()
-    temporary_preview.write_bytes(encoded)
+    preview = encode_preview(decoded)
+    temporary_preview.write_bytes(preview)
     temporary_preview.replace(target_preview)
     # Persist frame and enqueue observations before acknowledging this frame.
 
+    height, width = decoded.shape[:2]
+    evidence = preview if width <= PREVIEW_WIDTH and height <= PREVIEW_HEIGHT else None
+
     def evidence_writer(v):
+        nonlocal evidence
         event_id = v['event_id']
         evidence_dir = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images")) / "evidence"
         evidence_dir.mkdir(parents=True, exist_ok=True)
         target = evidence_dir / (event_id + ".jpg")
         temporary = target.with_suffix(".upload")
         if not target.exists():
-            temporary.write_bytes(encoded); temporary.replace(target)
+            if evidence is None:
+                evidence = cv2.imencode(".jpg", decoded)[1].tobytes()
+            temporary.write_bytes(evidence)
+            temporary.replace(target)
         return f"/api/violations/evidence/{event_id}"
     episodes = observe(session_id, violations, relative_ts, evaluated, unknown, evidence_writer)
 

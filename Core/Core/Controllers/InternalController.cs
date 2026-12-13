@@ -1,4 +1,4 @@
-using System.Text.Json;
+using Core.Services;
 using Core.Attributes;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +9,7 @@ namespace Core.Controllers;
 [ApiController]
 [Route("api/internal")]
 [ApiKey]
-public class InternalController(AppDbContext db, Core.Security.AttemptTokens tokens) : ControllerBase
+public class InternalController(AppDbContext db, Core.Security.AttemptTokens tokens, AttemptPolicyCache policies) : ControllerBase
 {
     [HttpGet("auth-sessions/{id:guid}")]
     public async Task<IActionResult> AuthSession(Guid id, Guid studentId) {
@@ -27,18 +27,15 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
             .Where(s => s.Id == id && s.StudentId == studentId)
             .Select(s => new {
                 s.Id, s.StudentId, s.StartTime, s.ExamId, s.AdmissionId, s.ActiveClientId,
-                s.IsFinished, s.DeadlineUtc, s.ExamSnapshotJson,
-                s.Exam.AllowSpeech, s.Exam.FlagHeadMovement, s.Exam.AllowedObjectsJson
+                s.IsFinished, s.DeadlineUtc
             }).SingleOrDefaultAsync(HttpContext.RequestAborted);
         if (session is null || session.IsFinished) return NotFound();
         if (!tokens.Validate(Request.Headers["X-Session-Token"],session.StudentId,session.Id,session.ActiveClientId,false)) return Forbid();
         if (session.DeadlineUtc <= DateTime.UtcNow) return NotFound();
-        using var snapshot = JsonDocument.Parse(session.ExamSnapshotJson ?? "{}");
-        var root=snapshot.RootElement;
-        bool Policy(string key, bool fallback) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key,out var value) ? value.GetBoolean() : fallback;
-        var allowed = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("AllowedObjects",out var objects)
-            ? JsonSerializer.Deserialize<List<string>>(objects.GetRawText()) : JsonSerializer.Deserialize<List<string>>(session.AllowedObjectsJson);
-        return Ok(new { session.Id, session.StudentId, session.StartTime, session.ExamId, referenceId=session.AdmissionId, allowSpeech=Policy("AllowSpeech",session.AllowSpeech), flagHeadMovement=Policy("FlagHeadMovement",session.FlagHeadMovement), allowedObjects=allowed });
+        var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId, HttpContext.RequestAborted);
+        if (policy is null) return NotFound();
+        return Ok(new { session.Id, session.StudentId, session.StartTime, session.ExamId,
+            referenceId = session.AdmissionId, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 
     [HttpPost("sessions/{id:int}/observed")]

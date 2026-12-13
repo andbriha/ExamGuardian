@@ -1,0 +1,16 @@
+# Apply last, on a Linux host with the NVIDIA Container Toolkit.
+services:
+  ai_service:
+    build:
+      args:
+        TORCH_BACKEND: cu126
+    environment:
+      YOLO_DEVICE: cuda:0
+      TF_FORCE_GPU_ALLOW_GROWTH: "true"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

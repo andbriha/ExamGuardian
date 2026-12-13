@@ -33,6 +33,17 @@ export interface ExamSessionDto {
   integrityHistoryJson?: string;
 }
 
+export type LiveAttempt = Pick<ExamSessionDto,
+  'id' | 'examId' | 'studentId' | 'studentName' | 'isFinished' | 'evidenceStatus' | 'violationCount'
+> & {
+  lastSeenAt: string | null;
+  lastAnalysisAt: string | null;
+  lastAudioAt: string | null;
+  score: number | null;
+  pendingObservationCount: number;
+  confirmedObservationCount: number;
+};
+
 @Injectable({
   providedIn: 'root'
 })
@@ -55,6 +66,9 @@ export class SessionService {
 
   getByExam(examId: number): Observable<ExamSessionDto[]> {
     return this.http.get<ExamSessionDto[]>(`${this.apiUrl}/by-exam/${examId}`);
+  }
+  getLiveAttempts(examId: number): Observable<LiveAttempt[]> {
+    return this.http.get<LiveAttempt[]>(`${environment.apiUrl}/Exams/${examId}/live-attempts`);
   }
   getPreview(id: number): Observable<HttpResponse<Blob>> { return this.http.get(`${this.apiUrl}/${id}/preview`, { responseType: 'blob', observe: 'response' }); }
   terminate(id: number): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/terminate`, {}); }

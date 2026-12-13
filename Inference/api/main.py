@@ -5,6 +5,7 @@ from core.model_integrity import verify_weights
 import cv2
 import numpy as np
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from core.outbox import delivery_loop, status
 import logging
@@ -29,26 +30,37 @@ async def lifespan(app: FastAPI):
     # Load the optional large model before readiness, not on the first student's
     # challenge. Failure retains the existing explicit visual-task fallback.
     app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
-    warmup = cv2.imencode(".jpg",np.full((480,640,3),127,dtype=np.uint8))[1].tobytes()
-    for _ in range(3):
-        liveness.analyze_continuous(warmup)
-        detector.detect(warmup)
-    # Apply after model setup, which can override native thread counts.
-    if os.environ.get("INFERENCE_CPU_THREADS"):
-        import torch
-        threads = int(os.environ["INFERENCE_CPU_THREADS"])
-        if not 1 <= threads <= 64:
-            raise ValueError("INFERENCE_CPU_THREADS must be between 1 and 64")
-        torch.set_num_threads(threads)
-        cv2.setNumThreads(1)
-    app.state.model_hashes=verify_weights(require_all=True)
-    worker = asyncio.create_task(delivery_loop())
+    def warmup():
+        image = cv2.imencode(".jpg", np.full((480, 640, 3), 127, np.uint8))[1].tobytes()
+        liveness.analyze_continuous(image)
+        detector.detect(image)
+        # Model setup can override thread-local OpenMP settings.
+        if os.environ.get("INFERENCE_CPU_THREADS"):
+            import torch
+            threads = int(os.environ["INFERENCE_CPU_THREADS"])
+            if not 1 <= threads <= 64:
+                raise ValueError("INFERENCE_CPU_THREADS must be between 1 and 64")
+            torch.set_num_threads(threads)
+            cv2.setNumThreads(1)
+        for _ in range(2):
+            liveness.analyze_continuous(image)
+            detector.detect(image)
+
     try:
-        yield
+        with (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="frames") as frames,
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="landmarks") as faces,
+        ):
+            await asyncio.get_running_loop().run_in_executor(frames, warmup)
+            app.state.model_hashes=verify_weights(require_all=True)
+            worker = asyncio.create_task(delivery_loop())
+            try:
+                yield {"frames": frames, "faces": faces}
+            finally:
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
         liveness._detector.close()
         await close_auth_clients()
 
@@ -68,7 +80,7 @@ async def root():
     return {"status": "running", "version": "2.0.0"}
 @app.get("/health/ready")
 async def ready():
-    delivery = status()
+    delivery = await asyncio.to_thread(status)
     return {"ready": True, "delivery": delivery, "degraded": delivery["failed"]>0,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "capacity": capacity_status()}

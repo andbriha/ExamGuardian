@@ -31,35 +31,32 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".upload";
         try
         {
-            await using (var output = System.IO.File.Create(temporary)) await file.CopyToAsync(output, HttpContext.RequestAborted);
-            var header = new byte[12];
-            await using (var input = System.IO.File.OpenRead(temporary)) await input.ReadExactlyAsync(header, HttpContext.RequestAborted);
-            if (System.Text.Encoding.ASCII.GetString(header, 4, 4) != "ftyp") return BadRequest(new { message = "Expected an MP4 container." });
+            var hash = await StageChunkAsync(file, temporary, HttpContext.RequestAborted);
+            if (hash is null) return BadRequest(new { message = "Expected an MP4 container." });
             double? actualDuration;
             try { actualDuration = await inspector.DurationAsync(temporary,HttpContext.RequestAborted); }
             catch (System.ComponentModel.Win32Exception) { return StatusCode(503,new { message = "Video validation is not configured." }); }
             if (actualDuration is null) return BadRequest(new { message = "The file has no readable video track." });
             if (durationSeconds is not null && Math.Abs(durationSeconds.Value-actualDuration.Value) > 1) return BadRequest(new { message = "Duration does not match the video." });
             durationSeconds = actualDuration;
-            var hash = await HashAsync(temporary);
             await using var transaction = await db.Database.BeginTransactionAsync();
             var lockKey = $"evidence:{sessionId}:{stream}:{chunkIndex}";
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3,hashtext({lockKey}))");
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
             if (!await access.CanCommandAsync(User,sessionId,Request.Headers["X-Evidence-Token"],true)) return Forbid();
-            bool newChunk = !System.IO.File.Exists(path);
-            try { System.IO.File.Move(temporary, path, overwrite: false); }
-            catch (IOException) when (System.IO.File.Exists(path))
-            {
-                if (hash != await HashAsync(path)) return Conflict(new { message = "A different chunk already has this index." });
-            }
             var metadataPath = path + ".json";
             var metadata = new ChunkMetadata(startOffsetSeconds, durationSeconds, stream, hash);
             bool newMetadata = !System.IO.File.Exists(metadataPath);
             if (!newMetadata) {
                 var previous = JsonSerializer.Deserialize<ChunkMetadata>(await System.IO.File.ReadAllTextAsync(metadataPath));
                 if (previous != metadata) return Conflict(new { message = "Chunk metadata differs from the stored evidence." });
-            } else {
+            }
+            // Check any surviving metadata before restoring a missing recording.
+            bool newChunk = !System.IO.File.Exists(path);
+            if (newChunk) System.IO.File.Move(temporary, path, overwrite: false);
+            else if (hash != await HashAsync(path))
+                return Conflict(new { message = "A different chunk already has this index." });
+            if (newMetadata) {
                 await System.IO.File.WriteAllTextAsync(temporary + ".json", JsonSerializer.Serialize(metadata));
                 System.IO.File.Move(temporary + ".json", metadataPath, true);
             }
@@ -75,6 +72,23 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
         }
         finally { if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary); if (System.IO.File.Exists(temporary + ".json")) System.IO.File.Delete(temporary + ".json"); }
     }
+    private static async Task<string?> StageChunkAsync(IFormFile file, string path, CancellationToken ct)
+    {
+        await using var input = file.OpenReadStream();
+        var header = new byte[12];
+        await input.ReadExactlyAsync(header, ct);
+        if (!header.AsSpan(4, 4).SequenceEqual("ftyp"u8)) return null;
+
+        await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+            FileShare.None, 4096, FileOptions.Asynchronous);
+        using var digest = SHA256.Create();
+        using var writer = new CryptoStream(output, digest, CryptoStreamMode.Write, leaveOpen: true);
+        await writer.WriteAsync(header, ct);
+        await input.CopyToAsync(writer, 64 * 1024, ct);
+        await writer.FlushFinalBlockAsync(ct);
+        return Convert.ToHexString(digest.Hash!);
+    }
+
     private static async Task<string> HashAsync(string path)
     {
         await using var stream = System.IO.File.OpenRead(path);

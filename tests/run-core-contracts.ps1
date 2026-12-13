@@ -1,7 +1,24 @@
 param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
-      [switch]$TwoStudents, [ValidateRange(2,10)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache")
+      [switch]$TwoStudents, [ValidateRange(2,30)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
+      [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
+      [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
+      [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$FaceTransitions, [switch]$Gpu)
 $ErrorActionPreference='Stop'
+if ($Gpu -and !($Students -or $TwoStudents -or $RestartInference)) {
+    throw 'Use -Gpu with -Students, -TwoStudents or -RestartInference.'
+}
+if ($FaceTransitions -and ($RestartInference -or $FrameInterval -ne 1 -or !($Students -or $TwoStudents))) {
+    throw 'Use -FaceTransitions with -Students or -TwoStudents at one frame per second.'
+}
+if ($RestartInference) {
+    if ($Students -or $TwoStudents -or $Cohorts -gt 1 -or $Questions -gt 1 -or $CooldownSeconds -or $FrameInterval -gt 1) {
+        throw 'Run -RestartInference separately from the load test.'
+    }
+    $TwoStudents = $true
+}
 if ($Students) { $TwoStudents = $true } else { $Students = 2 }
+if (($Questions -gt 1 -or $CooldownSeconds -or $Cohorts -gt 1 -or $AiMallocArenas -or $QueueLimit -or $FrameInterval -gt 1) -and !$TwoStudents) { throw 'Use load options with -Students or -TwoStudents.' }
 $root=Split-Path $PSScriptRoot -Parent
 $suffix=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $network="examguardian-contract-$suffix"
@@ -54,7 +71,13 @@ try {
         foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
-        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts -e INFERENCE_CPU_THREADS `
+        $aiSettings = @()
+        if ($Gpu) {
+            $aiSettings += @('--gpus', '1', '-e', 'YOLO_DEVICE=cuda:0', '-e', 'TF_FORCE_GPU_ALLOW_GROWTH=true')
+        }
+        if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
+        if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
+        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @aiSettings -e INFERENCE_CPU_THREADS `
             -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
             -e INFERENCE_IMAGES_PATH=/app/images -e AI_API_KEY=examguardian-integration-test-ai-key `
             -e JWT__ISSUER=ExamGuardianTest -e JWT__AUDIENCE=ExamGuardianTestClient $AiImage | Out-Null
@@ -71,8 +94,18 @@ try {
         if (!$ready) { docker logs --tail 35 $ai; throw 'Test Inference not ready.' }
         $env:EXAMGUARDIAN_TEST_AI_URL='http://127.0.0.1:55112'
         $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"
+        $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
+        $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"
+        $env:EXAMGUARDIAN_TEST_COHORTS="$Cohorts"
+        $env:EXAMGUARDIAN_TEST_FRAME_INTERVAL="$FrameInterval"
+        $env:EXAMGUARDIAN_TEST_FACE_TRANSITIONS=[int]$FaceTransitions.IsPresent
         $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
         $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
+        if ($RestartInference) {
+            & $PythonExecutable (Join-Path $PSScriptRoot 'test_inference_restart.py')
+            Check-Exit 'Inference restart'
+            return
+        }
         & $PythonExecutable (Join-Path $PSScriptRoot 'test_two_students.py')
         Check-Exit 'Concurrent students'
         return

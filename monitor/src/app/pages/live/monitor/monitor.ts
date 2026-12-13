@@ -8,8 +8,8 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { ExamService, ExamDto } from '../../../services/exam.service';
 import { StudentService, StudentDto } from '../../../services/student.service';
 import { ViolationService, ViolationAlertDto, VideoChunkDto } from '../../../services/violation.service';
-import { Subject, takeUntil } from 'rxjs';
-import { SessionService, ExamSessionDto } from '../../../services/session.service';
+import { Subject, Subscription, takeUntil } from 'rxjs';
+import { SessionService } from '../../../services/session.service';
 
 export interface StudentSessionView {
   sessionId: number;
@@ -22,6 +22,7 @@ export interface StudentSessionView {
   evidenceStatus: string;
   audioStatus: string;
   score?: number;
+  isFinished?: boolean;
 }
 
 export interface AlertView {
@@ -90,7 +91,8 @@ export class MonitorComponent implements OnInit, OnDestroy {
   previewUrl = '';
   previewCapturedAt = '';
   private previewTimer: any = null;
-  private previewPending = false;
+  private previewRequest?: Subscription;
+  private finalPreviewLoaded = false;
   private initialSessionId: number | null = null;
   isLoading = true;
   private readonly destroyed = new Subject<void>();
@@ -118,7 +120,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     this.destroyed.next(); this.destroyed.complete();
     if (this.previewTimer) clearInterval(this.previewTimer);
-    if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
+    this.clearPreview();
     if (this.pollInterval) {
       clearInterval(this.pollInterval);
     }
@@ -145,7 +147,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   private loadSessions(examIdNum: number) {
     if (this.sessionsPending) return;
     this.sessionsPending = true;
-    this.sessionService.getByExam(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
+    this.sessionService.getLiveAttempts(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
       next: (sessions) => {
         this.sessionsPending = false;
         const relevant = examIdNum > 0 ? sessions.filter(s => s.examId === examIdNum) : sessions;
@@ -154,12 +156,12 @@ export class MonitorComponent implements OnInit, OnDestroy {
             sessionId: s.id, studentId: s.studentId,
             name: s.studentName || `Студент #${s.studentId.substring(0, 8)}`,
             progress: s.isFinished ? 'Завершено' : 'Складання',
-            status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : (s.pendingObservationCount ?? s.violationCount)+(s.confirmedObservationCount ?? 0) > 0 ? 'warn' : 'ok',
+            status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : s.pendingObservationCount + s.confirmedObservationCount > 0 ? 'warn' : 'ok',
             violationCount: s.violationCount,
             analysisStatus: s.isFinished && s.lastAnalysisAt ? "Кадри надходили; перевірте записи" : s.lastAnalysisAt && Date.now()-Date.parse(s.lastAnalysisAt) < 30000 ? "Камера аналізується" : "Аналіз камери не підтверджено",
             evidenceStatus: s.evidenceStatus,
             audioStatus: s.isFinished && s.lastAudioAt ? "Аудіо надходило; перевірте записи" : s.lastAudioAt && Date.now()-Date.parse(s.lastAudioAt) < 30000 ? "Аудіо аналізується" : "Аудіоаналіз не підтверджено",
-            score: s.scoreCalculated===false ? undefined : s.score
+            isFinished: s.isFinished, score: s.score ?? undefined
           }));
           if (this.selectedSession) {
             this.selectedSession = this.students.find(s => s.sessionId === this.selectedSession!.sessionId) || null;
@@ -171,6 +173,8 @@ export class MonitorComponent implements OnInit, OnDestroy {
           }
         } else {
           this.students = [];
+          this.selectedSession = null;
+          this.clearPreview();
         }
         this.refreshAlerts();
       },
@@ -186,8 +190,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   selectSession(st: StudentSessionView, target?: ViolationAlertDto) {
     this.selectionGeneration++;
     const generation = this.selectionGeneration;
-    if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
-    this.previewUrl = ""; this.previewCapturedAt = "";
+    this.clearPreview();
     this.pendingSeek = null; this.evidenceError = ""; this.videoChunks = [];
     this.currentTime=0; this.duration=0; this.isPlaying=false;
     this.videoRecoveryAttempted=false; this.resumeAfterRecovery=null;
@@ -405,19 +408,30 @@ export class MonitorComponent implements OnInit, OnDestroy {
     if (!this.selectedSession || !confirm('Припинити цю спробу? Відповіді та докази залишаться у системі.')) return;
     this.sessionService.terminate(this.selectedSession.sessionId).pipe(takeUntil(this.destroyed)).subscribe({next: () => this.loadSessions(Number(this.examId)),error: () => { this.evidenceError = 'Не вдалося припинити спробу.'; this.cdr.detectChanges(); }});
   }
+  private clearPreview(): void {
+    this.previewRequest?.unsubscribe();
+    this.finalPreviewLoaded = false;
+    if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
+    this.previewUrl = '';
+    this.previewCapturedAt = '';
+  }
+
   refreshPreview(): void {
-    const id = this.selectedSession?.sessionId;
-    if (!id || this.previewPending) return;
-    this.previewPending = true;
-    this.sessionService.getPreview(id).pipe(takeUntil(this.destroyed)).subscribe({
+    const session = this.selectedSession;
+    if (!session || (session.isFinished && this.finalPreviewLoaded)) return;
+    if (this.previewRequest && !this.previewRequest.closed) return;
+    const id = session.sessionId;
+    this.previewRequest = this.sessionService.getPreview(id).pipe(takeUntil(this.destroyed)).subscribe({
       next: response => {
-        this.previewPending = false;
         if (this.selectedSession?.sessionId !== id || !response.body) return;
         if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
         this.previewUrl = URL.createObjectURL(response.body);
         this.previewCapturedAt = response.headers.get('X-Captured-At') || '';
+        // A request started before submission must not suppress the final refresh.
+        this.finalPreviewLoaded = !!session.isFinished;
         this.cdr.detectChanges();
-      }, error: () => { this.previewPending = false; }
+      },
+      error: () => { /* Retry on the next tick, including the final frame. */ }
     });
   }
 

@@ -76,6 +76,165 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -ChunkSeconds 30
 
 The runner creates a temporary database and recording storage. See the [test implementation](tests/test_two_students.py) for the assertions and the [resource sampler](scripts/sample_resources.py) for Docker memory and CPU measurements.
 
+Add `-Questions 100` to exercise a longer exam. The runner accepts 1–500 questions, reports the stored exam snapshot size and checks every saved answer and final score.
+
+In a separate one-minute run with **5 participants × 100 questions**, all 500 answers and 20 MP4 clips matched after retrieval. The 95th percentile was 419 ms for frame analysis, 154 ms for audio, 216 ms for saving answers and 354 ms for the 19 initial uploads. The delayed clip was verified separately.
+
+With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
+
+### Camera transitions and evidence
+
+Use `-FaceTransitions` to test what happens when a face disappears and returns. The runner uses the Matplotlib portrait sample bundled with the Inference image, a distinct background per participant and a staggered five-second absence. It sends one camera frame per second.
+
+The test checks that each session produces one missing-face episode, that the event starts at the first missing sample and that it closes when the face returns. The third missing frame differs from its neighbours. Its full-resolution JPEG must match the stored evidence, while the latest preview must show the returning face. A missing-face observation requires human review.
+
+**Two consecutive groups of 15** processed all 900 camera frames and 690 audio requests without a service restart. Frame p95 was 389 ms and 231 ms respectively. After the second group, the test downloaded and verified the 30 previews, 30 evidence images and 120 MP4 clips again. It also checked that a new participant could not retrieve an earlier participant's evidence.
+
+The load client reuses separate camera and audio connections per participant. Two earlier runs that opened a connection for each request hit Windows TCP connection timeouts. The passing run used 30 seconds of traffic per group and one portrait across all backgrounds. It tests event timing and recording isolation. Recognition accuracy across people and full-exam capacity remain unmeasured.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -FaceTransitions -Students 15 -Cohorts 2 -Questions 100 -ChunkSeconds 15 -QueueLimit 16
+```
+
+### Classroom load and camera coverage
+
+For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
+
+These baseline trials preceded the dedicated frame worker. Each used 100 questions per participant, 30 seconds of capture and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
+
+| Participants | Camera interval | Queue limit | Frames processed / scheduled | Frame p95 | MP4 clips verified |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 1 s | 32 | 380 / 600 | 1,639 ms | 80 |
+| 20 | 2 s | 16 | 300 / 300 | 157 and 211 ms in two runs | 80 per run |
+| 30 | 1 s | 16 | 395 / 900 | 1,679 ms | 120 |
+| 30 | 3 s | 16 | 300 / 300 | 486 ms | 120 |
+
+At 20 participants and one frame per second, the default queue returned HTTP 429. Increasing the limit to 32 eliminated those responses but still left 220 camera ticks unsent. At 30 participants with the default settings, the server rejected 131 frames and clients skipped 374 ticks. All 3,000 answers and 120 video clips passed verification in that run. The slower schedules sample fewer moments, so these results do not establish equivalent detection quality or full-rate classroom capacity.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 20 -Questions 100 -FrameInterval 2
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 30 -Questions 100 -FrameInterval 3
+```
+
+#### Full-rate camera processing
+
+The inference service now warms up and runs object detection on the same worker. Facial landmark detection runs alongside it on the same decoded image. This keeps CPU thread settings consistent and avoids loading another copy of the object detector.
+
+These CPU-only runs used four PyTorch threads, a queue limit of 16 and one frame per second per participant for 30 seconds.
+
+| Participants and implementation | Frames processed / scheduled | HTTP 429 | Skipped ticks | Frame p95 | MP4 clips verified |
+|---|---:|---:|---:|---:|---:|
+| 20, original | 354 / 600 | 37 | 209 | 1,590 ms | 80 |
+| 20, dedicated worker with parallel landmarks | 547 / 600 | 17 | 36 | 1,040 ms | 80 |
+| 15, dedicated worker with parallel landmarks | 450 / 450 | 0 | 0 | 176 ms | 60 |
+
+Both 20-participant runs **failed camera coverage** despite passing the recording checks. The 15-participant run passed all checks, including 1,500 answers and 345 audio requests. These synthetic runs measure throughput on one host. They do not measure detection accuracy with real students.
+
+In a separate test, **three consecutive groups of 15** completed 4,500 answers, 1,350 of 1,350 camera frames and 1,035 audio requests without a service restart. The runner rechecked previews and 180 MP4 clips for all 45 attempts after the last group. Frame p95 was 366, 158 and 141 ms respectively. Inference process RSS after each cooldown was 1,391.8, 1,394.3 and 1,397.0 MiB. This three-minute test cannot establish long-term memory stability.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1 -Cohorts 3 -CooldownSeconds 10
+```
+
+### Live monitoring under load
+
+The monitor receives a JPEG preview that fits within 480 × 270 pixels and preserves the camera aspect ratio. Inference still uses the full frame. When several observations need evidence from the same frame, the service encodes one full-resolution JPEG and reuses it for those observations.
+
+In a 15-participant run with synthetic 640 × 360 camera images, the 15 previews totalled **189,859 bytes, 56.8% smaller** than the corresponding full-resolution JPEGs (439,843 bytes). The test matched both images to each participant using independent SHA-256 checks. All 450 scheduled frames were processed with a p95 of 223 ms, and all 60 MP4 clips passed verification. The size reduction depends on the camera content and resolution.
+
+The teacher dashboard refreshes active exam counts with one request every ten seconds. Opening an exam fetches a compact participant list every eight seconds. Saved answers and review history stay out of both responses.
+
+For five submitted attempts with 500 questions each, the participant list was **92% smaller** than the full session list (1,875 vs. 24,190 bytes of compact UTF-8 JSON before compression). The test compared scores, participant identities, observation counts and recording status across both endpoints.
+
+In a three-minute test with five simulated participants, 500 questions each and the dashboard counts refreshing, **all 900 frames finished in under one second**. Frame latency was 442 ms at p95. The test also processed 720 audio packets and verified 20 video clips. The AI container held about 1.02 GiB through the final minute and the 35-second observation period after submission. This short run cannot establish long-term memory stability.
+
+To repeat the workload with both dashboard and participant polling enabled, run the following command with the same prerequisites and thread setting as above.
+
+```powershell
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -Questions 500 -ChunkSeconds 90 -CooldownSeconds 35
+```
+
+Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
+
+### Back-to-back exams and recovery
+
+**30 attempts across three groups of ten** ran on the same API, Inference and PostgreSQL containers. Each group took a one-minute synthetic exam with 100 questions and a 20-second pause after submission. Across the three groups, the test checked 3,000 answers, 1,800 frames and 1,350 audio packets. After the last group finished, it downloaded **all 120 MP4 files and 30 previews again** and verified their SHA-256 hashes.
+
+| Group | Frame p95 | Audio p95 | Frames taking at least one second |
+|---|---:|---:|---:|
+| 1 | 835 ms | 330 ms | 2 of 600 |
+| 2 | 864 ms | 322 ms | 4 of 600 |
+| 3 | 820 ms | 297 ms | 1 of 600 |
+
+The [restart test](tests/test_inference_restart.py) stops the disposable Inference container between captured frames. Core accepts an answer and an MP4 while AI is offline. After restart, the test sends the next frame twice and checks for a single observation with the correct evidence. This exercises a restart of the same container with its state intact.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -Cohorts 3 -Questions 100 -ChunkSeconds 30 -CooldownSeconds 20
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
+```
+
+The [Qt upload queue tests](Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
+
+Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.
+
+### AI memory and latency
+
+Before the preview resize, a **six-group run with 15 concurrent participants** completed 90 attempts on one set of containers in 391 seconds. All 2,700 scheduled frames were processed, with no HTTP 429 responses or skipped camera ticks. The test checked 9,000 answers and 2,070 audio requests, then downloaded and verified all 90 previews and 360 recordings again.
+
+| Group | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Inference process RSS after cooldown (MiB) | 1,396.2 | 1,402.4 | 1,402.8 | 1,403.1 | 1,403.5 | 1,403.7 |
+| Frame p95 (ms) | 401 | 151 | 313 | 384 | 280 | 165 |
+
+RSS increased by 7.5 MiB across the six measurements, including 1.3 MiB from group two to group six. Each group generated 30 seconds of traffic. A full-length exam may behave differently.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Cohorts 6 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -CooldownSeconds 10
+```
+
+Two separate runs used three consecutive groups of ten, 100 questions, 30 seconds of traffic per group and a ten-second cooldown. Each run rechecked all 120 recordings. The Linux process measurements below are resident memory (VmRSS) after each cooldown, which includes shared file-backed pages. Docker container memory uses different accounting.
+
+| Inference allocator | RSS after groups 1 / 2 / 3 (MiB) | Frame p95 by group (ms) |
+|---|---|---|
+| glibc default | 1,683 / 1,781 / 1,766 | 832 / 803 / 807 |
+| Two glibc arenas | 1,412 / 1,426 / 1,429 | 839 / 856 / 855 |
+
+The two-arena run used **337 MiB less resident memory** after group three and had higher frame latency in all three groups. This is a single comparison on one machine. Compose passes through `MALLOC_ARENA_MAX` to Inference when set. Leave it unset for the default allocator behavior.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+$load = @{ Students = 10; Cohorts = 3; Questions = 100; ChunkSeconds = 15; CooldownSeconds = 10 }
+./tests/run-core-contracts.ps1 @load
+./tests/run-core-contracts.ps1 @load -AiMallocArenas 2
+```
+
+## Optional NVIDIA GPU hosting
+
+The default image uses CPU PyTorch. For a first GPU trial, keep the stack on one Linux x86-64 VM with an NVIDIA GPU, a CUDA 12.6 compatible driver, Docker and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). Only Inference requests GPU access. Core and Inference share the `shared_images` volume for reference photos, previews and evidence. Splitting them across hosts requires shared storage and network configuration.
+
+After configuring the production environment, TLS and model weights, add the GPU override last. Use the same Compose project name and volume configuration as the rest of the deployment.
+
+```sh
+docker compose -f compose.base.yml -f compose.production.yml -f compose.gpu.yml up -d --build
+```
+
+The override selects CUDA wheels and requires YOLO predictions on the GPU during warmup. A missing GPU or CPU-only PyTorch build prevents readiness. The CPU image remains the default without the override. Rebuild when switching modes.
+
+For a separate benchmark on a GPU host with the test weights volume populated, use the following commands.
+
+```powershell
+docker build --build-arg TORCH_BACKEND=cu126 -t examguardian-inference:cu126 ./Inference
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Gpu -AiImage examguardian-inference:cu126 -FaceTransitions -Students 20 -Questions 100 -ChunkSeconds 15
+```
+
+GPU throughput has not been measured. The classroom results above were collected on CPU.
+
 ## Repository map
 
 | Directory | What lives here |

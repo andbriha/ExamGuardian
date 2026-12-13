@@ -3,6 +3,7 @@ from ultralytics import YOLO
 import cv2
 import numpy as np
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,13 @@ class ObjectDetector:
 
     def __init__(self, confidence: float = 0.50):
         self.confidence = confidence
+        self.device = os.getenv("YOLO_DEVICE", "auto")
+        if self.device not in ("auto", "cpu", "cuda:0"):
+            raise ValueError("YOLO_DEVICE must be auto, cpu or cuda:0")
+        if self.device == "cuda:0":
+            import torch
+            if not torch.cuda.is_available():
+                raise RuntimeError("YOLO_DEVICE=cuda:0 requires a CUDA build and a visible NVIDIA GPU")
         self._model = YOLO(self.MODEL_NAME)  # завантажить автоматично
         logger.info("[ObjectDetector] YOLOv8n loaded.")
 
@@ -29,7 +37,10 @@ class ObjectDetector:
         if img is None:
             return {"violations": [], "person_count": 0}
 
-        results = self._model(img, verbose=False)[0]
+        options = {} if self.device == "auto" else {"device": self.device}
+        results = self._model(img, verbose=False, **options)[0]
+        if self.device == "cuda:0" and not results.boxes.data.is_cuda:
+            raise RuntimeError("YOLO returned CPU predictions while CUDA was required")
         
         violations   = []
         person_count = 0
