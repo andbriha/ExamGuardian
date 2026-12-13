@@ -15,6 +15,62 @@
 class UploadQueueTest : public QObject {
     Q_OBJECT
 private slots:
+    void interruptedUploadRetriesWithoutRestart() {
+        QCoreApplication::setApplicationName("QueueDisconnect-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:"+QString::number(server.serverPort())).toUtf8());
+        const auto claims = QJsonDocument(QJsonObject{{"sub", QUuid::createUuid().toString(QUuid::WithoutBraces)}})
+            .toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        CoreApiClient client;
+        client.setAuthToken("header." + QString::fromLatin1(claims) + ".signature");
+        client.setAttemptTokens(77, "attempt", "delivery");
+        const auto path = QUrl(client.beginRecording(77, "screen", 1, 0)).toLocalFile();
+        const QByteArray media(4 * 1024 * 1024, 'Z');
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(media), media.size());
+        file.close();
+        QSignalSpy delivered(&client, &CoreApiClient::videoUploadedSuccessfully);
+        client.uploadVideoChunk("77", 1, path, "screen", 0, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        auto *first = server.nextPendingConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(first->bytesAvailable() >= 8192, 5000);
+        QVERIFY(first->read(8192).contains(QByteArray(1024, 'Z')));
+        first->abort();
+
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 10000);
+        QCOMPARE(client.pendingUploads(), 1);
+        QCOMPARE(delivered.count(), 0);
+        QVERIFY(QFile::exists(path));
+        auto *retry = server.nextPendingConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(retry->peek(8192).contains("\r\n\r\n"), 5000);
+        const auto header = retry->peek(8192).split('\n');
+        qint64 length = 0;
+        for (const auto &line : header) {
+            if (line.trimmed().isEmpty()) break;
+            if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
+        }
+        QVERIFY(length > media.size());
+        const auto headerSize = retry->peek(8192).indexOf("\r\n\r\n") + 4;
+        QTRY_VERIFY_WITH_TIMEOUT(retry->bytesAvailable() >= headerSize + length, 10000);
+        const auto bytes = retry->readAll();
+        QVERIFY(bytes.startsWith("POST /api/video/upload-chunk "));
+        QVERIFY(bytes.contains(media));
+        const auto hash = QCryptographicHash::hash(media, QCryptographicHash::Sha256).toHex().toUpper();
+        const auto ack = QJsonDocument(QJsonObject{{"sessionId",77},{"chunkIndex",1},{"stream","screen"},
+            {"sha256",QString::fromLatin1(hash)}}).toJson(QJsonDocument::Compact);
+        retry->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                     QByteArray::number(ack.size()) + "\r\n\r\n" + ack);
+        retry->disconnectFromHost();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.count(), 1, 5000);
+        QCOMPARE(client.pendingUploads(), 0);
+        QVERIFY(!QFile::exists(path));
+        QFile::remove(QFileInfo(path).absolutePath()+"/uploads.json");
+        QFile::remove(QFileInfo(path).absolutePath()+"/evidence-tokens.json");
+    }
+
     void switchingUsersIsolatesPendingUploads() {
         QCoreApplication::setApplicationName("QueueSwitch-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
         QStandardPaths::setTestModeEnabled(true);
