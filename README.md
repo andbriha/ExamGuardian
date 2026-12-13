@@ -98,6 +98,44 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -Questions 500 -C
 
 Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
 
+### Back-to-back exams and recovery
+
+**30 attempts across three groups of ten** ran on the same API, Inference and PostgreSQL containers. Each group took a one-minute synthetic exam with 100 questions and a 20-second pause after submission. Across the three groups, the test checked 3,000 answers, 1,800 frames and 1,350 audio packets. After the last group finished, it downloaded **all 120 MP4 files and 30 previews again** and verified their SHA-256 hashes.
+
+| Group | Frame p95 | Audio p95 | Frames taking at least one second |
+|---|---:|---:|---:|
+| 1 | 835 ms | 330 ms | 2 of 600 |
+| 2 | 864 ms | 322 ms | 4 of 600 |
+| 3 | 820 ms | 297 ms | 1 of 600 |
+
+The [restart test](tests/test_inference_restart.py) stops the disposable Inference container between captured frames. Core accepts an answer and an MP4 while AI is offline. After restart, the test sends the next frame twice and checks for a single observation with the correct evidence. This exercises a restart of the same container with its state intact.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -Cohorts 3 -Questions 100 -ChunkSeconds 30 -CooldownSeconds 20
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
+```
+
+The [Qt upload queue tests](Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
+
+### AI memory and latency
+
+Two separate runs used three consecutive groups of ten, 100 questions, 30 seconds of traffic per group and a ten-second cooldown. Each run rechecked all 120 recordings. The Linux process measurements below are resident memory (VmRSS) after each cooldown, which includes shared file-backed pages. Docker container memory uses different accounting.
+
+| Inference allocator | RSS after groups 1 / 2 / 3 (MiB) | Frame p95 by group (ms) |
+|---|---|---|
+| glibc default | 1,683 / 1,781 / 1,766 | 832 / 803 / 807 |
+| Two glibc arenas | 1,412 / 1,426 / 1,429 | 839 / 856 / 855 |
+
+The two-arena run used **337 MiB less resident memory** after group three and had higher frame latency in all three groups. This is a single comparison on one machine. Compose passes through `MALLOC_ARENA_MAX` to Inference when set. Leave it unset for the default allocator behavior.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+$load = @{ Students = 10; Cohorts = 3; Questions = 100; ChunkSeconds = 15; CooldownSeconds = 10 }
+./tests/run-core-contracts.ps1 @load
+./tests/run-core-contracts.ps1 @load -AiMallocArenas 2
+```
+
 ## Repository map
 
 | Directory | What lives here |
