@@ -15,6 +15,59 @@
 class UploadQueueTest : public QObject {
     Q_OBJECT
 private slots:
+    void switchingUsersIsolatesPendingUploads() {
+        QCoreApplication::setApplicationName("QueueSwitch-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:"+QString::number(server.serverPort())).toUtf8());
+        const auto token = [] {
+            const auto claims = QJsonDocument(QJsonObject{{"sub", QUuid::createUuid().toString(QUuid::WithoutBraces)}})
+                .toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+            return "header." + QString::fromLatin1(claims) + ".signature";
+        };
+        const QString first = token(), second = token();
+        CoreApiClient client;
+        client.setAuthToken(first);
+        client.setAttemptTokens(42, "attempt", "first-delivery");
+        const auto path = QUrl(client.beginRecording(42, "camera", 1, 0)).toLocalFile();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("first student's recording");
+        file.close();
+        client.uploadVideoChunk("42", 1, path, "camera", 0, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        auto *old = server.nextPendingConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(old->peek(8192).contains("\r\n\r\n"), 5000);
+        QVERIFY(old->readAll().contains("first-delivery"));
+        client.setAuthToken(second);
+        QCOMPARE(client.pendingUploads(), 0);
+        client.uploadVideoChunk("42", 1, path, "camera", 0, 1);
+        QCOMPARE(client.pendingUploads(), 0);
+        const auto secondPath = QUrl(client.beginRecording(43, "screen", 1, 0)).toLocalFile();
+        QVERIFY(!secondPath.isEmpty());
+        QVERIFY(QFileInfo(secondPath).absolutePath() != QFileInfo(path).absolutePath());
+        QCOMPARE(client.pendingUploads(), 1);
+        client.setAuthToken({});
+        QCOMPARE(client.pendingUploads(), 0);
+        QVERIFY(client.beginRecording(43, "camera", 1, 0).isEmpty());
+        client.setAuthToken(first);
+        QCOMPARE(client.pendingUploads(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        auto *retry = server.nextPendingConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(retry->peek(8192).contains("\r\n\r\n"), 5000);
+        const auto headers = retry->readAll();
+        QVERIFY(headers.contains(first.toUtf8()));
+        QVERIFY(headers.contains("first-delivery"));
+        QVERIFY(!headers.contains(second.toUtf8()));
+        client.setAuthToken({});
+        QVERIFY(QFile::exists(path));
+        QFile::remove(path);
+        QFile::remove(QFileInfo(secondPath).absolutePath()+"/uploads.json");
+        QFile::remove(QFileInfo(path).absolutePath()+"/uploads.json");
+        QFile::remove(QFileInfo(path).absolutePath()+"/evidence-tokens.json");
+    }
+
     void wrongAcknowledgementPreservesFileAndRestartRecovers() {
         QCoreApplication::setApplicationName("QueueContract-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
         QStandardPaths::setTestModeEnabled(true);

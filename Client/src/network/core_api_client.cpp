@@ -25,6 +25,7 @@ CoreApiClient::CoreApiClient(QObject *parent) : QObject(parent) {
 }
 
 void CoreApiClient::reportViolation(int sessionId, const QString &violationType, double confidence, int relativeTimestampSeconds, const QString &metadata) {
+    if (m_queuePath.isEmpty()) return;
     QJsonObject json;
     json["examSessionId"] = sessionId;
     json["violationType"] = violationType;
@@ -39,18 +40,37 @@ void CoreApiClient::reportViolation(int sessionId, const QString &violationType,
 
 
 void CoreApiClient::setAuthToken(const QString &token) {
-    if (m_uploadInFlight) { m_authToken = token; return; }
-    m_authToken = token;
-    auto parts = token.split('.');
-    if (parts.size() != 3) return;
-    const auto claims = QJsonDocument::fromJson(QByteArray::fromBase64(parts[1].toLatin1(), QByteArray::Base64UrlEncoding)).object();
+    const auto parts = token.split('.');
+    const auto claims = parts.size() == 3
+        ? QJsonDocument::fromJson(QByteArray::fromBase64(parts[1].toLatin1(), QByteArray::Base64UrlEncoding)).object()
+        : QJsonObject{};
     const auto userId = claims["sub"].toString();
-    if (QUuid(userId).isNull()) return;
-    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/" + QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16)) + "/" + userId;
-    QDir().mkpath(directory);
-    const auto queuePath = directory + "/uploads.json";
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/" +
+        QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16)) + "/" + userId;
+    const auto queuePath = QUuid(userId).isNull() ? QString{} : directory + "/uploads.json";
+    m_authToken = queuePath.isEmpty() ? QString{} : token;
     if (queuePath == m_queuePath) { pumpUploads(); return; }
+
+    // A reply belongs to the queue that created it. Disconnect before abort(),
+    // which may synchronously emit finished with an index from the old queue.
+    m_retryTimer.stop();
+    for (auto *reply : m_manager->findChildren<QNetworkReply *>()) {
+        reply->disconnect(this);
+        if (reply->isRunning()) reply->abort();
+        reply->deleteLater();
+    }
+    for (auto *player : findChildren<QMediaPlayer *>(QString(), Qt::FindDirectChildrenOnly)) {
+        player->disconnect(this);
+        player->deleteLater();
+    }
+    m_uploadInFlight = false;
+    m_retrySeconds = 1;
+    m_attemptToken.clear();
+    m_evidenceTokens = {};
+    m_queue = {};
     m_queuePath = queuePath;
+    if (queuePath.isEmpty()) { emit pendingUploadsChanged(0); return; }
+    QDir().mkpath(directory);
     QFile tokenFile(directory + "/evidence-tokens.json");
     if (tokenFile.open(QIODevice::ReadOnly)) m_evidenceTokens = QJsonDocument::fromJson(unprotectLocalTokens(tokenFile.readAll())).object();
     QFile manifest(m_queuePath);
@@ -71,6 +91,7 @@ void CoreApiClient::setAuthToken(const QString &token) {
     pumpUploads();
 }
 void CoreApiClient::setAttemptTokens(int sessionId, const QString &attempt, const QString &evidence) {
+    if (m_queuePath.isEmpty()) return;
     m_attemptToken=attempt;
     m_evidenceTokens[QString::number(sessionId)]=evidence;
     QSaveFile file(QFileInfo(m_queuePath).absolutePath()+"/evidence-tokens.json");
@@ -88,7 +109,8 @@ bool CoreApiClient::persistQueue() {
     emit pendingUploadsChanged(m_queue.size()); return true;
 }
 void CoreApiClient::uploadVideoChunk(const QString &sessionId, int chunkIndex, const QString &filePath, const QString &stream, double startOffsetSeconds, double durationSeconds) {
-    if (sessionId.toInt() <= 0 || chunkIndex <= 0 || m_queuePath.isEmpty()) {
+    if (sessionId.toInt() <= 0 || chunkIndex <= 0 || m_queuePath.isEmpty() ||
+        QFileInfo(filePath).absoluteDir() != QFileInfo(m_queuePath).absoluteDir()) {
         emit videoUploadFailed("Немає підтвердженої сесії для запису."); return;
     }
     if (durationSeconds <= 0) { markUnrecoverable(filePath,"Запис порожній або незавершений. Потрібна перевірка матеріалів."); return; }
@@ -109,10 +131,12 @@ QString CoreApiClient::beginRecording(int sessionId, const QString &stream, int 
     return QUrl::fromLocalFile(path).toString();
 }
 void CoreApiClient::finalizeEvidence(int sessionId, int cameraLast, int screenLast) {
+    if (m_queuePath.isEmpty()) return;
     m_queue.append(QJsonObject{{"kind","finalize"},{"sessionId",QString::number(sessionId)},{"camera",cameraLast},{"screen",screenLast}});
     if (persistQueue()) pumpUploads();
 }
 void CoreApiClient::fetchNextChunkIndex(int sessionId) {
+    if (m_queuePath.isEmpty()) return;
     QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/video/%1/chunks").arg(sessionId)));
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", m_evidenceTokens[QString::number(sessionId)].toString().toUtf8());
