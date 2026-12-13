@@ -6,8 +6,6 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
-#include <QFile>
-#include <QSaveFile>
 #include <QCryptographicHash>
 #include "exam_viewmodel.h"
 #include <QNetworkRequest>
@@ -18,6 +16,8 @@
 #include <QDebug>
 
 ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
+    connect(&m_answerSync, &AnswerSync::saving, this, &ExamViewModel::answersSaving);
+    connect(&m_answerSync, &AnswerSync::saved, this, &ExamViewModel::answersSaved);
     m_net.setTransferTimeout(15000);
     m_net.setRedirectPolicy(QNetworkRequest::SameOriginRedirectPolicy);
     m_refreshTimer.setSingleShot(true);
@@ -123,11 +123,13 @@ void ExamViewModel::loadExam() {
         m_serverElapsed = m_examStartTime.msecsTo(serverTime)/1000.0;
         m_sessionClock.start();
         m_durationSeconds = qMax(0, int(serverTime.secsTo(deadline)));
-        m_savedAnswers = session["savedAnswers"].toObject().toVariantMap();
+        m_submitted = false;
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/"+QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16))+"/"+session["studentId"].toString();
-        QDir().mkpath(directory); m_answersPath=directory+QString("/answers_%1.json").arg(m_sessionId);
-        QFile pending(m_answersPath);
-        if (m_durationSeconds>0 && pending.open(QIODevice::ReadOnly)) m_savedAnswers=QJsonDocument::fromJson(pending.readAll()).object().toVariantMap();
+        QDir().mkpath(directory);
+        const auto path = directory + QString("/answers_%1.json").arg(m_sessionId);
+        const auto answers = session["savedAnswers"].toObject();
+        const int activeSession = m_durationSeconds > 0 ? m_sessionId : 0;
+        m_savedAnswers = m_answerSync.begin(activeSession, path, answers);
         emit sessionIdChanged(m_sessionId);
         emit attemptReady(m_sessionId,m_attemptToken,m_evidenceToken);
         QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
@@ -147,25 +149,14 @@ void ExamViewModel::loadExam() {
     });
 }
 void ExamViewModel::saveAnswers(const QVariantMap &answers) {
-    m_latestAnswers = answers;
-    if (!m_answersPath.isEmpty() && !m_submitted) {
-        QSaveFile local(m_answersPath);
-        if (!local.open(QIODevice::WriteOnly) || local.write(QJsonDocument(QJsonObject::fromVariantMap(answers)).toJson())<0 || !local.commit()) { emit answersSaved(false); return; }
-    }
-    if (m_sessionId <= 0 || m_saveInFlight || m_submitted) return;
-    m_saveInFlight = true;
+    if (m_sessionId <= 0 || m_submitted || m_durationSeconds <= 0) return;
     QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/answers").arg(m_sessionId)));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    auto *reply = m_net.put(req, QJsonDocument(QJsonObject::fromVariantMap(answers)).toJson());
-    connect(reply, &QNetworkReply::finished, this, [this,reply,answers]() {
-        m_saveInFlight = false; const bool success = reply->error() == QNetworkReply::NoError;
-        if (success && answers == m_latestAnswers) QFile::remove(m_answersPath);
-        emit answersSaved(success); reply->deleteLater();
-        if (!m_submitted && success && answers != m_latestAnswers) saveAnswers(m_latestAnswers);
-    });
+    m_answerSync.save(answers, m_net, req);
 }
+
 void ExamViewModel::heartbeat() {
     if (m_sessionId <= 0) return;
     QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/heartbeat").arg(m_sessionId)));
@@ -200,18 +191,28 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     body["answers"] = answersJson;
 
     QNetworkReply *reply = m_net.post(request, QJsonDocument(body).toJson());
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, attempt = m_attemptToken]() {
+        if (attempt != m_attemptToken) {
+            reply->deleteLater();
+            return;
+        }
         if (reply->error() == QNetworkReply::NoError) {
             QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-            if (doc.object()["session"].toObject()["scoreCalculated"].isBool() && !doc.object()["session"].toObject()["scoreCalculated"].toBool()) {
-                m_submitted=true;
+            const auto session = doc.object()["session"].toObject();
+            if (session["id"].toInt() != m_sessionId || !session["isFinished"].toBool()
+                || !session["savedAnswers"].isObject() || !session["scoreCalculated"].isBool()) {
+                emit submitFinished(false, tr("The server did not confirm this submission."));
+                reply->deleteLater();
+                return;
+            }
+            m_submitted = true;
+            m_answerSync.finish(session["savedAnswers"].toObject());
+            if (!session["scoreCalculated"].toBool()) {
                 emit submitFinished(true,"Спробу завершено без розрахованого бала. Результат потребує розбору викладача.");
                 reply->deleteLater(); return;
             }
             int score = doc.object()["score"].toInt();
             int total = m_questions.size();
-            m_submitted = true;
-            QFile::remove(m_answersPath);
             emit examScoreReceived(score, total);
             emit submitFinished(true, QString("Відповіді прийнято. Результат: %1 / 100. Висновок прокторингу надасть викладач.").arg(score));
         } else {

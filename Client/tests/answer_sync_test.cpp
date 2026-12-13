@@ -1,0 +1,142 @@
+#include "answer_sync.h"
+#include <QJsonDocument>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class AnswerSyncTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir directory;
+    QTcpServer server;
+    QNetworkAccessManager network;
+    QNetworkRequest request;
+    AnswerSync sync;
+    QString path;
+    QList<QTcpSocket *> clients;
+    QList<QJsonObject> bodies;
+
+    void respond(int index, const QByteArray &body) {
+        auto *socket = clients.at(index);
+        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                      QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(directory.isValid());
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        request.setUrl(QUrl(QString("http://127.0.0.1:%1/answers").arg(server.serverPort())));
+        connect(&server, &QTcpServer::newConnection, this, [this] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket, bytes = QByteArray()]() mutable {
+                bytes += socket->readAll();
+                const auto end = bytes.indexOf("\r\n\r\n");
+                if (end < 0) return;
+                const auto doc = QJsonDocument::fromJson(bytes.mid(end + 4));
+                if (!doc.isObject()) return;
+                clients.append(socket);
+                bodies.append(doc.object());
+            });
+        });
+    }
+
+    void init() {
+        clients.clear();
+        bodies.clear();
+        path = directory.filePath(QString::fromLatin1(QTest::currentTestFunction()));
+        sync.begin(7, path, {});
+    }
+
+    void onlyLatestEditIsConfirmed() {
+        QSignalSpy saved(&sync, &AnswerSync::saved);
+        sync.save({{"1", 0}}, network, request);
+        sync.save({{"1", 1}}, network, request);
+        sync.save({{"1", 2}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        respond(0, R"({"id":7,"savedAnswers":{"1":0}})");
+        QTRY_COMPARE(bodies.size(), 2);
+        QCOMPARE(bodies.last().value("1").toInt(), 2);
+        QCOMPARE(saved.size(), 0);
+        QVERIFY(QFile::exists(path));
+        respond(1, R"({"id":7,"savedAnswers":{"1":2}})");
+        QTRY_COMPARE(saved.size(), 1);
+        QVERIFY(saved.first().first().toBool());
+        QVERIFY(!QFile::exists(path));
+        sync.save({{"1", 2}}, network, request);
+        QVERIFY(!QFile::exists(path));
+        QTest::qWait(50);
+        QCOMPARE(bodies.size(), 2);
+    }
+
+    void invalidReceiptPreservesDraftAcrossRestart() {
+        QSignalSpy saved(&sync, &AnswerSync::saved);
+        const QVariantMap answers{{"1", 2}};
+        sync.save(answers, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        respond(0, R"({"id":8,"savedAnswers":{"1":2}})");
+        QTRY_COMPARE(saved.size(), 1);
+        QVERIFY(!saved.first().first().toBool());
+        AnswerSync restarted;
+        QCOMPARE(restarted.begin(7, path, {}), answers);
+        restarted.save(answers, network, request);
+        QTRY_COMPARE(bodies.size(), 2);
+        respond(1, R"({"id":7,"savedAnswers":{"1":2}})");
+        QTRY_VERIFY(!QFile::exists(path));
+    }
+
+    void lostConnectionAndRevertedEdit() {
+        QSignalSpy saved(&sync, &AnswerSync::saved);
+        sync.save({{"1", 1}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        clients.first()->write("HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{");
+        clients.first()->disconnectFromHost();
+        QTRY_COMPARE(saved.size(), 1);
+        QVERIFY(!saved.first().first().toBool());
+        QVERIFY(QFile::exists(path));
+        sync.save({}, network, request);
+        QTRY_COMPARE(bodies.size(), 2);
+        QVERIFY(bodies.last().isEmpty());
+        respond(1, R"({"id":7,"savedAnswers":{}})");
+        QTRY_VERIFY(!QFile::exists(path));
+    }
+
+    void lateReplyCannotClearAnotherAttempt() {
+        QSignalSpy saved(&sync, &AnswerSync::saved);
+        sync.save({{"1", 2}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        const QString other = path + ".other";
+        sync.begin(8, other, {});
+        sync.save({{"1", 2}}, network, request);
+        QTRY_COMPARE(bodies.size(), 2);
+        respond(0, R"({"id":7,"savedAnswers":{"1":2}})");
+        QTRY_COMPARE(clients.first()->state(), QAbstractSocket::UnconnectedState);
+        QVERIFY(QFile::exists(other));
+        respond(1, R"({"id":8,"savedAnswers":{"1":2}})");
+        QTRY_VERIFY(!QFile::exists(other));
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(saved.size(), 1);
+    }
+
+    void earlierGradedSnapshotKeepsLocalDraft() {
+        sync.save({{"1", 2}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        sync.finish({{"1", 1}});
+        respond(0, R"({"id":7,"savedAnswers":{"1":2}})");
+        QTRY_COMPARE(clients.first()->state(), QAbstractSocket::UnconnectedState);
+        QVERIFY(QFile::exists(path));
+    }
+
+    void corruptFileDoesNotEraseServerAnswers() {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{");
+        file.close();
+        const QJsonObject answers{{"1", 3}};
+        QCOMPARE(sync.begin(7, path, answers), answers.toVariantMap());
+    }
+};
+
+QTEST_GUILESS_MAIN(AnswerSyncTest)
+#include "answer_sync_test.moc"

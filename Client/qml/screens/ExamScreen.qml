@@ -59,6 +59,10 @@ Page {
             resultDialog.open()
         }
         function onExamLoadFailed(message) { root.loadError = message }
+        function onAnswersSaving() {
+            root.saveStatus = qsTr("Saving answers…")
+            if (!saveDelay.running) saveDelay.start()
+        }
         function onAnswersSaved(success) {
             if (success) { saveDelay.stop(); root.saveStatus = "Відповіді збережено" }
             else { root.saveStatus = "Очікуємо підтвердження збереження…"; if (!saveDelay.running) saveDelay.start() }

@@ -16,6 +16,7 @@ QtObject {
     signal examLoaded()
     signal submitFinished(bool success, string message)
     signal examLoadFailed(string message)
+    signal answersSaving()
     signal answersSaved(bool success)
     signal sessionTerminated()
     signal prohibitedProcessAlert(string processName)

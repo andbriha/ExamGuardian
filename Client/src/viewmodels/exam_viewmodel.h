@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include "input_blocker.h"
 #include "auth_service.h"
+#include "answer_sync.h"
 
 class ExamViewModel : public QObject {
     Q_OBJECT
@@ -73,6 +74,7 @@ signals:
     void selectedExamChanged();
     void examLoadFailed(const QString &message);
     void sessionTerminated();
+    void answersSaving();
     void answersSaved(bool success);
     void sessionIdChanged(int sessionId);
     void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
@@ -101,12 +103,10 @@ private:
     double m_catalogServerTime = 0;
     QElapsedTimer m_catalogClock;
     QVariantMap m_savedAnswers;
-    QVariantMap m_latestAnswers;
-    bool m_saveInFlight = false;
+    AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
     QHash<QString,double> m_lastObservation;
-    QString m_answersPath;
     QString m_attemptToken;
     QString m_evidenceToken;
     int m_examId = 0;
