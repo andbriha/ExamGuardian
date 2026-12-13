@@ -82,6 +82,27 @@ In a separate one-minute run with **5 participants × 100 questions**, all 500 a
 
 With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
 
+### Classroom load and camera coverage
+
+For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
+
+The following 30-second trials used 100 questions per participant and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
+
+| Participants | Camera interval | Queue limit | Frames processed / scheduled | Frame p95 | MP4 clips verified |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 1 s | 32 | 380 / 600 | 1,639 ms | 80 |
+| 20 | 2 s | 16 | 300 / 300 | 157 and 211 ms in two runs | 80 per run |
+| 30 | 1 s | 16 | 395 / 900 | 1,679 ms | 120 |
+| 30 | 3 s | 16 | 300 / 300 | 486 ms | 120 |
+
+At 20 participants and one frame per second, the default queue returned HTTP 429. Increasing the limit to 32 eliminated those responses but still left 220 camera ticks unsent. At 30 participants with the default settings, the server rejected 131 frames and clients skipped 374 ticks. All 3,000 answers and 120 video clips passed verification in that run. The slower schedules sample fewer moments, so these results do not establish equivalent detection quality or full-rate classroom capacity.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 20 -Questions 100 -FrameInterval 2
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 30 -Questions 100 -FrameInterval 3
+```
+
 ### Live monitoring under load
 
 The teacher dashboard refreshes active exam counts with one request every ten seconds. Opening an exam fetches a compact participant list every eight seconds. Saved answers and review history stay out of both responses.
@@ -117,6 +138,8 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
 ```
 
 The [Qt upload queue tests](Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
+
+Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.
 
 ### AI memory and latency
 

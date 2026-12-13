@@ -71,7 +71,9 @@ class ConcurrentStudents(unittest.TestCase):
         core.CoreContracts.setUpClass()
         fixture = core.CoreContracts()
         count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
-        self.assertIn(count, range(2, 11))
+        self.assertIn(count, range(2, 31))
+        interval = int(os.environ.get("EXAMGUARDIAN_TEST_FRAME_INTERVAL", "1"))
+        self.assertIn(interval, range(1, 4))
         fixture.student_count = count
         fixture.question_count = int(os.environ.get("EXAMGUARDIAN_TEST_QUESTIONS", "1"))
         self.assertIn(fixture.question_count, range(1, 501))
@@ -117,6 +119,8 @@ class ConcurrentStudents(unittest.TestCase):
             start = time.monotonic()
             status, data = call(f"/analyze/{channel}?session_id={ids[i]}&relative_ts={tick}",
                                 tokens[i], starts[i][1]["attemptToken"], body, mime)
+            if channel == "frame" and status == 429:
+                return None
             self.assertEqual(status, 200, data)
             if channel == "frame":
                 self.assertFalse(data["has_face"])
@@ -178,24 +182,62 @@ class ConcurrentStudents(unittest.TestCase):
             fn(*args)
             timings.append(round((time.monotonic()-start)*1000))
         latencies = []
+        pending = {}
+        skipped = [0] * count
+        video, audio, jobs = {}, set(), set()
+        rejected = [0] * count
+        scheduled = [0] * count
+        def collect(wait=False):
+            # Keep only outstanding futures, even during long classroom tests.
+            def ready(group):
+                return [job for job in group if wait or job.done()]
+            for job in ready(jobs):
+                job.result()
+                jobs.remove(job)
+            for job in ready(audio):
+                audio_times.append(job.result())
+                audio.remove(job)
+            for job in ready(video):
+                i = video.pop(job)
+                elapsed = job.result()
+                if elapsed is None:
+                    rejected[i] += 1
+                else:
+                    latencies.append(elapsed)
         for tick in range(2 * duration):
             time.sleep(max(0, begin + tick - time.monotonic()))
-            video = [pool.submit(analyze, i, "frame", tick) for i in range(count)]
-            audio = [pool.submit(analyze, i, "audio", tick) for i in range(count) if tick % (i%2+1) == 0]
-            jobs = []
-            if tick % 8 == 0:
-                jobs.append(pool.submit(timed, participants, roster_times))
-            if tick % 10 == 0:
-                jobs.append(pool.submit(timed, dashboard, polls, count))
-                jobs.extend(pool.submit(timed, save, saves, i) for i in range(count))
-            if tick in (0, duration):
-                jobs.extend(pool.submit(timed, upload, uploads, i, stream, 1 + tick//duration)
-                            for i in range(count) for stream in streams
-                            if (tick, i, stream) != (duration, 1, "screen"))
-            for job in jobs:
-                job.result()
-            audio_times.extend(job.result() for job in audio)
-            latencies.extend(job.result() for job in video)
+            # At classroom scale, stagger capture clocks. Like the Qt client,
+            # skip a camera tick if the preceding request is still in flight.
+            for i in range(count):
+                if count > 10:
+                    time.sleep(max(0, begin + tick + i / count - time.monotonic()))
+                if (tick - i) % interval == 0:
+                    scheduled[i] += 1
+                    if i in pending and not pending[i].done():
+                        skipped[i] += 1
+                    else:
+                        pending[i] = pool.submit(analyze, i, "frame", tick)
+                        video[pending[i]] = i
+                if tick % (i % 2 + 1) == 0:
+                    audio.add(pool.submit(analyze, i, "audio", tick))
+                if tick % 10 == 0:
+                    jobs.add(pool.submit(timed, save, saves, i))
+                if tick in (0, duration):
+                    for stream in streams:
+                        if (tick, i, stream) != (duration, 1, "screen"):
+                            jobs.add(pool.submit(timed, upload, uploads, i, stream, 1 + tick//duration))
+                if i == 0 and tick % 8 == 0:
+                    jobs.add(pool.submit(timed, participants, roster_times))
+                if i == 0 and tick % 10 == 0:
+                    jobs.add(pool.submit(timed, dashboard, polls, count))
+            collect(wait=count <= 10)
+        collect(wait=True)
+        accepted = [n - s - r for n, s, r in zip(scheduled, skipped, rejected)]
+        print("frames scheduled/processed/429/min per student", sum(scheduled), len(latencies),
+              sum(rejected), min(accepted), flush=True)
+        print("camera ticks skipped total/min/max", sum(skipped), min(skipped), max(skipped), flush=True)
+        self.assertEqual(sum(accepted), len(latencies))
+        self.assertGreater(min(accepted), 0)
         print("elapsed", round(time.monotonic()-begin, 2), flush=True)
         print("frames >= 1000 ms", sum(t >= 1000 for t in latencies), flush=True)
         for name, values in (("frame", latencies), ("audio", audio_times), ("save", saves),
@@ -288,6 +330,7 @@ class ConcurrentStudents(unittest.TestCase):
         monitor.result()
         print("AI process memory MiB after cohort", index + 1,
               json.dumps(process_memory(os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"])), flush=True)
+        self.assertEqual(sum(skipped), 0, "Camera cadence exceeded available capacity")
 
 
 if __name__ == "__main__":

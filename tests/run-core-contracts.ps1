@@ -1,17 +1,18 @@
 param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
-      [switch]$TwoStudents, [ValidateRange(2,10)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
+      [switch]$TwoStudents, [ValidateRange(2,30)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
-      [ValidateRange(1,64)][int]$AiMallocArenas)
+      [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
+      [ValidateRange(1,3)][int]$FrameInterval=1)
 $ErrorActionPreference='Stop'
 if ($RestartInference) {
-    if ($Students -or $TwoStudents -or $Cohorts -gt 1 -or $Questions -gt 1 -or $CooldownSeconds) {
+    if ($Students -or $TwoStudents -or $Cohorts -gt 1 -or $Questions -gt 1 -or $CooldownSeconds -or $FrameInterval -gt 1) {
         throw 'Run -RestartInference separately from the load test.'
     }
     $TwoStudents = $true
 }
 if ($Students) { $TwoStudents = $true } else { $Students = 2 }
-if (($Questions -gt 1 -or $CooldownSeconds -or $Cohorts -gt 1 -or $AiMallocArenas) -and !$TwoStudents) { throw 'Use load options with -Students or -TwoStudents.' }
+if (($Questions -gt 1 -or $CooldownSeconds -or $Cohorts -gt 1 -or $AiMallocArenas -or $QueueLimit -or $FrameInterval -gt 1) -and !$TwoStudents) { throw 'Use load options with -Students or -TwoStudents.' }
 $root=Split-Path $PSScriptRoot -Parent
 $suffix=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $network="examguardian-contract-$suffix"
@@ -64,9 +65,10 @@ try {
         foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
-        $allocator = @()
-        if ($AiMallocArenas) { $allocator = @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
-        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @allocator -e INFERENCE_CPU_THREADS `
+        $aiSettings = @()
+        if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
+        if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
+        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @aiSettings -e INFERENCE_CPU_THREADS `
             -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
             -e INFERENCE_IMAGES_PATH=/app/images -e AI_API_KEY=examguardian-integration-test-ai-key `
             -e JWT__ISSUER=ExamGuardianTest -e JWT__AUDIENCE=ExamGuardianTestClient $AiImage | Out-Null
@@ -86,6 +88,7 @@ try {
         $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
         $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"
         $env:EXAMGUARDIAN_TEST_COHORTS="$Cohorts"
+        $env:EXAMGUARDIAN_TEST_FRAME_INTERVAL="$FrameInterval"
         $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
         $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
         if ($RestartInference) {
