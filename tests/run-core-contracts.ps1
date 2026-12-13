@@ -3,8 +3,11 @@ param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEn
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$FaceTransitions)
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$FaceTransitions, [switch]$Gpu)
 $ErrorActionPreference='Stop'
+if ($Gpu -and !($Students -or $TwoStudents -or $RestartInference)) {
+    throw 'Use -Gpu with -Students, -TwoStudents or -RestartInference.'
+}
 if ($FaceTransitions -and ($RestartInference -or $FrameInterval -ne 1 -or !($Students -or $TwoStudents))) {
     throw 'Use -FaceTransitions with -Students or -TwoStudents at one frame per second.'
 }
@@ -69,6 +72,9 @@ try {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
         $aiSettings = @()
+        if ($Gpu) {
+            $aiSettings += @('--gpus', '1', '-e', 'YOLO_DEVICE=cuda:0', '-e', 'TF_FORCE_GPU_ALLOW_GROWTH=true')
+        }
         if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
         if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
         docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @aiSettings -e INFERENCE_CPU_THREADS `
