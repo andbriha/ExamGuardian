@@ -1,5 +1,6 @@
 """Run with run-core-contracts.ps1 -Students 5 -ChunkSeconds 30."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import os
 import math
@@ -20,10 +21,53 @@ def media(source, *options):
     ], timeout=30)
 
 
+def process_memory(container):
+    # Report the model process separately from the container's filesystem cache.
+    status = subprocess.check_output(["docker", "exec", container, "cat", "/proc/1/status"],
+                                     text=True, timeout=10)
+    fields = {line.split(":")[0]: int(line.split()[1]) for line in status.splitlines()
+              if line.startswith(("VmRSS:", "RssAnon:", "RssFile:", "Threads:"))}
+    return {name: round(fields[name] / 1024, 1) for name in ("VmRSS", "RssAnon", "RssFile")} | {
+        "threads": fields["Threads"]}
+
+
 @unittest.skipUnless(core.URL == "http://127.0.0.1:55111" and core.KEY and
                      AI == "http://127.0.0.1:55112", "Requires disposable API and AI")
 class ConcurrentStudents(unittest.TestCase):
     def test_parallel_attempts(self):
+        cohorts = int(os.environ.get("EXAMGUARDIAN_TEST_COHORTS", "1"))
+        self.assertIn(cohorts, range(1, 11))
+        self.previous = {}
+        self.preview_hashes = set()
+        names = [os.environ["EXAMGUARDIAN_TEST_" + service + "_CONTAINER"]
+                 for service in ("AI", "API", "DB")]
+        def instances():
+            return subprocess.check_output(["docker", "inspect", "--format",
+                "{{.Id}} {{.State.StartedAt}} {{.RestartCount}}", *names], timeout=15)
+        initial = instances()
+        for index in range(cohorts):
+            print("cohort", index + 1, "of", cohorts, flush=True)
+            with ExitStack() as resources:
+                resources.callback(core.CAPABILITIES.clear)
+                self.run_cohort(index, cohorts, resources)
+            self.assertEqual(instances(), initial, "A service restarted during the test")
+        if cohorts > 1:
+            for sid, (preview_hash, video_hashes) in self.previous.items():
+                status, preview = core.request(f"/api/ExamSessions/{sid}/preview", token=core.CoreContracts.teacher)
+                self.assertEqual(status, 200)
+                self.assertEqual(hashlib.sha256(preview).digest(), preview_hash)
+                for stream, expected in video_hashes.items():
+                    status, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=core.CoreContracts.teacher)
+                    self.assertEqual(status, 200)
+                    self.assertEqual([c["chunkIndex"] for c in chunks], [1, 2])
+                    for chunk, digest in zip(chunks, expected):
+                        status, data = core.request(chunk["url"])
+                        self.assertEqual(status, 200)
+                        self.assertEqual(hashlib.sha256(data).digest(), digest)
+            self.assertEqual(instances(), initial)
+            print("reverified attempts", len(self.previous), flush=True)
+
+    def run_cohort(self, index, cohorts, resources):
         core.CoreContracts.setUpClass()
         fixture = core.CoreContracts()
         count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
@@ -34,25 +78,30 @@ class ConcurrentStudents(unittest.TestCase):
         fixture.setUp()
         streams = ("camera", "screen")
         tokens = [student[1] for student in fixture.students]
-        frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={i*360/count}",
+        phase = index / cohorts
+        frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={(i+phase)*360/count}",
                         "-frames:v", "1", "-f", "mjpeg") for i in range(count)]
         duration = int(os.environ.get("EXAMGUARDIAN_TEST_CHUNK_SECONDS", "15"))
         clips = {}
         for i in range(count):
             for stream in streams:
                 for n in (1, 2):
-                    hue = 90 * len(clips) / count
+                    hue = 90 * (len(clips) + phase) / count
                     clips[i, stream, n] = media(
                         f"testsrc2=size=320x180:rate=10:duration={duration},hue=h={hue}",
                         "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
                         "frag_keyframe+empty_moov", "-f", "mp4")
         self.assertEqual(len(set(clips.values())), 4 * count)
-        pool = ThreadPoolExecutor(5 * count + 1)
-        self.addCleanup(pool.shutdown)
+        pool = resources.enter_context(ThreadPoolExecutor(5 * count + 3))
         starts = list(pool.map(fixture.start, range(count)))
         self.assertEqual([s for s, _ in starts], [200] * count)
         ids = [attempt["id"] for _, attempt in starts]
         self.assertEqual(len(set(ids)), count)
+        self.assertTrue(self.previous.keys().isdisjoint(ids))
+        if self.previous:
+            old = next(iter(self.previous))
+            self.assertEqual(core.request(f"/api/ExamSessions/{old}/preview", token=tokens[0])[0], 404)
+            self.assertEqual(core.request(f"/api/video/{old}/chunks", token=tokens[0])[0], 404)
         questions = [str(q["id"]) for q in fixture.exam["questions"]]
         self.assertEqual(len(set(questions)), fixture.question_count)
         answers = [{q: i % 2 for q in questions} for i in range(count)]
@@ -122,7 +171,7 @@ class ConcurrentStudents(unittest.TestCase):
                 stop.wait(5)
         begin = time.monotonic()
         monitor = pool.submit(sample)
-        self.addCleanup(stop.set)
+        resources.callback(stop.set)
         audio_times, saves, uploads, polls, roster_times = [], [], [], [], []
         def timed(fn, timings, *args):
             start = time.monotonic()
@@ -189,6 +238,13 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
             self.assertEqual(session["savedAnswers"], answers[i])
             preview = read(f"/api/ExamSessions/{sid}/preview")
+            digest = hashlib.sha256(preview).digest()
+            self.assertNotIn(digest, self.preview_hashes)
+            self.preview_hashes.add(digest)
+            self.previous[sid] = (digest, {
+                stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
+                for stream in streams
+            })
             previews.append(preview)
             for _ in range(20):
                 events = read(f"/api/Violations/by-session/{sid}")
@@ -223,12 +279,15 @@ class ConcurrentStudents(unittest.TestCase):
                 break
             time.sleep(.2)
         self.assertEqual(health["delivery"], {"pending":0, "failed":0})
-        self.assertEqual(health["capacity"]["analysis"]["rejected"], 0)
+        for channel in ("analysis", "audio"):
+            self.assertEqual(health["capacity"][channel]["rejected"], 0)
         if cooldown:
             print("cooldown starts", round(time.monotonic()-begin, 2), flush=True)
             time.sleep(cooldown)
         stop.set()
         monitor.result()
+        print("AI process memory MiB after cohort", index + 1,
+              json.dumps(process_memory(os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"])), flush=True)
 
 
 if __name__ == "__main__":

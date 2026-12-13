@@ -1,9 +1,17 @@
 param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
       [switch]$TwoStudents, [ValidateRange(2,10)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
-      [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0)
+      [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
+      [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
+      [ValidateRange(1,64)][int]$AiMallocArenas)
 $ErrorActionPreference='Stop'
+if ($RestartInference) {
+    if ($Students -or $TwoStudents -or $Cohorts -gt 1 -or $Questions -gt 1 -or $CooldownSeconds) {
+        throw 'Run -RestartInference separately from the load test.'
+    }
+    $TwoStudents = $true
+}
 if ($Students) { $TwoStudents = $true } else { $Students = 2 }
-if (($Questions -gt 1 -or $CooldownSeconds) -and !$TwoStudents) { throw 'Use -Questions or -CooldownSeconds with -Students or -TwoStudents.' }
+if (($Questions -gt 1 -or $CooldownSeconds -or $Cohorts -gt 1 -or $AiMallocArenas) -and !$TwoStudents) { throw 'Use load options with -Students or -TwoStudents.' }
 $root=Split-Path $PSScriptRoot -Parent
 $suffix=[Guid]::NewGuid().ToString('N').Substring(0,10)
 $network="examguardian-contract-$suffix"
@@ -56,7 +64,9 @@ try {
         foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
-        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts -e INFERENCE_CPU_THREADS `
+        $allocator = @()
+        if ($AiMallocArenas) { $allocator = @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
+        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @allocator -e INFERENCE_CPU_THREADS `
             -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
             -e INFERENCE_IMAGES_PATH=/app/images -e AI_API_KEY=examguardian-integration-test-ai-key `
             -e JWT__ISSUER=ExamGuardianTest -e JWT__AUDIENCE=ExamGuardianTestClient $AiImage | Out-Null
@@ -75,8 +85,14 @@ try {
         $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"
         $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
         $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"
+        $env:EXAMGUARDIAN_TEST_COHORTS="$Cohorts"
         $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
         $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
+        if ($RestartInference) {
+            & $PythonExecutable (Join-Path $PSScriptRoot 'test_inference_restart.py')
+            Check-Exit 'Inference restart'
+            return
+        }
         & $PythonExecutable (Join-Path $PSScriptRoot 'test_two_students.py')
         Check-Exit 'Concurrent students'
         return
