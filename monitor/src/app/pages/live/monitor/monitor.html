@@ -58,8 +58,8 @@
 
       <div *ngIf="previewUrl"><h3>Останній кадр камери</h3><img [src]="previewUrl" alt="Останній отриманий кадр вибраної сесії" style="max-width:100%;max-height:240px"><p>Час отримання: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'невідомий' }}. Кадр може бути застарілим при втраті зв’язку.</p></div>
       <button *ngIf="!selectedSession?.resumeRequested && selectedSession?.progress === 'Складання'" (click)="terminateSelected()">Припинити спробу</button>
-      <div class="stream-selector"><button class="cs-btn" [class.active]="selectedStream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="selectedStream === 'screen'" (click)="changeStream('screen')">Запис екрана</button></div>
-      <p class="evidence-error" *ngIf="evidenceError" role="alert">{{ evidenceError }}</p>
+      <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Запис екрана</button></div>
+      <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
       @if (selectedSession?.resumeRequested) {
         <button (click)="showAppeal(selectedSession!.sessionId)">Review interruption</button>
         @if (appeal && appeal.id === selectedSession?.sessionId) {
@@ -69,8 +69,8 @@
           <button (click)="decideAppeal(appeal.id, false)">Fail and close access</button>
         }
       }
-      @for (clip of videoChunks; track clip.chunkIndex) {
-        @if (clip.chunkIndex === selectedChunkIndex ? clip.cameraReview : null; as review) {
+      @for (clip of player.chunks; track clip.chunkIndex) {
+        @if (clip.chunkIndex === player.index ? clip.cameraReview : null; as review) {
           <section aria-label="Recorded camera analysis">
             <p>Camera sample review · {{ review.status }} · check the screen recording before deciding.</p>
             @for (interval of review.intervals; track interval.start) {
@@ -82,12 +82,12 @@
         }
       }
       <!-- Chunk selector -->
-      <div class="chunk-selector" *ngIf="videoChunks.length > 1">
+      <div class="chunk-selector" *ngIf="player.chunks.length > 1">
         <span class="cs-label">Фрагменти:</span>
         <div class="cs-list">
-          @for (c of videoChunks; track c.chunkIndex) {
+          @for (c of player.chunks; track c.chunkIndex) {
             <button class="cs-btn" 
-                    [class.active]="selectedChunkIndex === c.chunkIndex"
+                    [class.active]="player.index === c.chunkIndex"
                     (click)="selectChunk(c.chunkIndex)">
               {{ c.metadata?.startOffsetSeconds != null ? formatTime(c.metadata!.startOffsetSeconds!) : 'Час невідомий' }}
             </button>
@@ -97,14 +97,14 @@
 
       <!-- Video element -->
       <div class="video-box">
-        <div class="video-container" *ngIf="hasVideo">
+        <div class="video-container" *ngIf="player.hasVideo">
           <video #dispatcherVideo
-                 [src]="currentVideoUrl"
-                 (loadedmetadata)="onMetadataLoaded()"
-                     (error)="onVideoError()"
-                 (timeupdate)="onTimeUpdate()"
-                 (play)="isPlaying = true"
-                 (pause)="isPlaying = false"
+                 [src]="player.url"
+                 (loadedmetadata)="player.onMetadataLoaded()"
+                     (error)="player.onVideoError()"
+                 (timeupdate)="player.onTimeUpdate()"
+                 (play)="player.isPlaying = true"
+                 (pause)="player.isPlaying = false"
                  playsinline
                  class="main-video">
           </video>
@@ -116,28 +116,28 @@
           </div>
 
           <div class="video-timestamp">
-            {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+            {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
           </div>
         </div>
 
-        <div class="video-empty" *ngIf="!hasVideo">
+        <div class="video-empty" *ngIf="!player.hasVideo">
           <div class="ve-content">
             <span style="font-size: 32px;">🎥</span>
-            <p>{{ isLoadingVideo ? 'Завантаження відеопотоку...' : 'Відео ще не надійшло або очікує завершення передачі чанку' }}</p>
+            <p>{{ player.loading ? 'Завантаження відеопотоку...' : 'Відео ще не надійшло або очікує завершення передачі чанку' }}</p>
             <span style="font-size: 12px; color: #94a3b8;">Чанки надсилаються щохвилини під час активного іспиту</span>
           </div>
         </div>
       </div>
 
       <!-- Timeline with Markers -->
-      <div class="controls-panel" *ngIf="hasVideo">
+      <div class="controls-panel" *ngIf="player.hasVideo">
         <div class="timeline-container">
-          <div class="timeline-track" (click)="onTimelineClick($event)">
-            <div class="timeline-progress" [style.width.%]="(currentTime / (duration || 60)) * 100"></div>
-            <div class="timeline-thumb" [style.left.%]="(currentTime / (duration || 60)) * 100"></div>
+          <div class="timeline-track" (click)="player.onTimelineClick($event)">
+            <div class="timeline-progress" [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
+            <div class="timeline-thumb" [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
 
             <!-- Violation pins -->
-            @for (marker of sessionViolations | evidenceMarkers:videoChunks:selectedChunkIndex:duration; track marker.event.id) {
+            @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
               @let v = marker.event;
               <div class="timeline-pin"
                    [class.active]="activeViolationMarker?.id === v.id"
@@ -154,19 +154,19 @@
         <!-- Controls Bar -->
         <div class="controls-bar">
           <div class="cb-left">
-            <button class="ctrl-btn play-btn" (click)="togglePlay()">
-              {{ isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
+            <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
+              {{ player.isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
             </button>
             <span class="ctrl-time">
-              {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+              {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
             </span>
           </div>
 
           <div class="cb-right">
             <span class="speed-label">Швидкість:</span>
-            <button class="speed-btn" [class.active]="playbackRate === 1.0" (click)="setSpeed(1.0)">1x</button>
-            <button class="speed-btn" [class.active]="playbackRate === 1.5" (click)="setSpeed(1.5)">1.5x</button>
-            <button class="speed-btn" [class.active]="playbackRate === 2.0" (click)="setSpeed(2.0)">2x</button>
+            <button class="speed-btn" [class.active]="player.playbackRate === 1.0" (click)="player.setSpeed(1.0)">1x</button>
+            <button class="speed-btn" [class.active]="player.playbackRate === 1.5" (click)="player.setSpeed(1.5)">1.5x</button>
+            <button class="speed-btn" [class.active]="player.playbackRate === 2.0" (click)="player.setSpeed(2.0)">2x</button>
           </div>
         </div>
       </div>

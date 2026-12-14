@@ -52,6 +52,7 @@ describe('Manual review', () => {
     component.selectObservation({...component.currentViolation!,id:8});
     api.getEvidence.and.returnValue(of(new Blob()));
     component.selectObservation({...component.currentViolation!,id:9}); const image=component.evidenceImageUrl;
+    expect(old.observed).toBeFalse();
     old.next(new Blob()); expect(component.evidenceImageUrl).toBe(image);
     component.ngOnDestroy();
   });
@@ -68,8 +69,9 @@ describe('Manual review', () => {
     const {component,api}=setup(); const camera=new Subject<unknown>();
     api.getVideoChunks=jasmine.createSpy().and.returnValues(camera,of([{chunkIndex:1,url:'screen',metadata:{startOffsetSeconds:0,durationSeconds:60,stream:'screen'}}]));
     component.changeStream('camera'); component.changeStream('screen');
+    expect(camera.observed).toBeFalse();
     camera.next([{chunkIndex:1,url:'old-camera',metadata:{startOffsetSeconds:0,durationSeconds:60}}]);
-    expect(component.currentVideoUrl).toBe('screen'); expect(component.selectedStream).toBe('screen');
+    expect(component.player.url).toBe('screen'); expect(component.player.stream).toBe('screen');
   });
 
 });

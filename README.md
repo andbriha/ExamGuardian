@@ -292,6 +292,12 @@ For video uploads, [RecordingService](Core/Core/Services/Recordings/RecordingSer
 
 The [attempt isolation test](tests/test_core_contract.py) starts a second attempt for one student while another student takes the same exam. It verifies that only the first student's current attempt token opens their questions. An earlier token and the other student's token both fail.
 
+### Reviewing recordings in Angular
+
+The [live monitor](monitor/src/app/pages/live/monitor/monitor.ts) and [archived observation view](monitor/src/app/pages/archive/violation-detail/violation-detail.ts) each own an [EvidencePlayer](monitor/src/app/services/evidence-player.ts). It handles clip selection, seeking and one retry when a video link expires. Switching sources cancels outstanding requests. The [timeline](monitor/src/app/services/evidence-timeline.ts) maps observation times to actual capture intervals, including gaps between clips.
+
+The [player tests](monitor/src/app/services/evidence-player.spec.ts) cover delayed recordings, switching streams, preserving a paused position and manual seeks during link renewal. Run the monitor suite from `monitor/` with `npm test -- --watch=false --browsers=ChromeHeadless`.
+
 ### Finding Qt exam and recording code
 
 [ExamViewModel](Client/src/viewmodels/exam_viewmodel.cpp) exposes the exam to QML. The following components handle catalog updates, requests to resume an attempt and recording delivery.

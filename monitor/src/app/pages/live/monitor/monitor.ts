@@ -1,6 +1,6 @@
 import { EvidenceMarkersPipe } from '../../../services/evidence-markers.pipe';
 import { observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
-import { findEvidenceChunk } from '../../../services/evidence-timeline';
+import { EvidencePlayer, EvidenceStream } from '../../../services/evidence-player';
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -8,7 +8,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { ExamService, ExamDto } from '../../../services/exam.service';
 import { StudentService, StudentDto } from '../../../services/student.service';
-import { ViolationService, ViolationAlertDto, VideoChunkDto } from '../../../services/violation.service';
+import { ViolationService, ViolationAlertDto } from '../../../services/violation.service';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 import { SessionService } from '../../../services/session.service';
 
@@ -73,23 +73,10 @@ export class MonitorComponent implements OnInit, OnDestroy {
   
   // Video & Timeline states
   sessionViolations: ViolationAlertDto[] = [];
-  videoChunks: VideoChunkDto[] = [];
-  selectedChunkIndex: number = 1;
-  currentVideoUrl: string = '';
-  
-  currentTime: number = 0;
-  duration: number = 0;
-  isPlaying: boolean = false;
-  playbackRate: number = 1.0;
-  hasVideo: boolean = false;
-  isLoadingVideo: boolean = false;
+  readonly player: EvidencePlayer;
   activeViolationMarker: ViolationAlertDto | null = null;
   
   evidenceError = '';
-  selectedStream: 'camera' | 'screen' = 'camera';
-  private pendingSeek: number | null = null;
-  private videoRecoveryAttempted = false;
-  private resumeAfterRecovery: boolean | null = null;
   previewUrl = '';
   previewCapturedAt = '';
   private previewTimer: any = null;
@@ -98,7 +85,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   private initialSessionId: number | null = null;
   isLoading = true;
   private readonly destroyed = new Subject<void>();
-  private selectionGeneration = 0;
+  private observationsRequest?: Subscription;
   private sessionsPending = false;
   private pollInterval: any = null;
 
@@ -109,7 +96,13 @@ export class MonitorComponent implements OnInit, OnDestroy {
     private violationService: ViolationService,
     private sessionService: SessionService,
     private cdr: ChangeDetectorRef
-  ) {}
+  ) {
+    this.player = new EvidencePlayer(
+      violationService,
+      () => this.videoRef?.nativeElement,
+      () => this.cdr.detectChanges(),
+    );
+  }
 
   ngOnInit() {
     this.examId = this.route.snapshot.paramMap.get('id');
@@ -120,6 +113,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.player.clear();
     this.destroyed.next(); this.destroyed.complete();
     if (this.previewTimer) clearInterval(this.previewTimer);
     this.clearPreview();
@@ -177,6 +171,10 @@ export class MonitorComponent implements OnInit, OnDestroy {
         } else {
           this.students = [];
           this.selectedSession = null;
+          this.observationsRequest?.unsubscribe();
+          this.player.clear();
+          this.sessionViolations = [];
+          this.activeViolationMarker = null;
           this.clearPreview();
         }
         this.refreshAlerts();
@@ -191,83 +189,40 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   selectSession(st: StudentSessionView, target?: ViolationAlertDto) {
-    this.selectionGeneration++;
-    const generation = this.selectionGeneration;
+    this.observationsRequest?.unsubscribe();
     this.clearPreview();
-    this.pendingSeek = null; this.evidenceError = ""; this.videoChunks = [];
-    this.currentTime=0; this.duration=0; this.isPlaying=false;
-    this.videoRecoveryAttempted=false; this.resumeAfterRecovery=null;
+    this.evidenceError = '';
     this.selectedSession = st;
-    this.isLoadingVideo = true;
-    this.hasVideo = false;
-    this.currentVideoUrl = '';
     this.sessionViolations = [];
-    this.activeViolationMarker = null;
+    this.activeViolationMarker = target ?? null;
+    this.player.load(st.sessionId, this.player.stream, target?.relativeTimestampSeconds);
 
-    // Load video chunks for this session
-    this.violationService.getVideoChunks(st.sessionId, this.selectedStream).pipe(takeUntil(this.destroyed)).subscribe({
-      next: (chunks) => {
-        if (this.selectedSession?.sessionId !== st.sessionId || this.selectionGeneration !== generation) return;
-        this.isLoadingVideo = false;
-        if (chunks && chunks.length > 0) {
-          this.videoChunks = chunks;
-          this.hasVideo = true;
-          this.selectedChunkIndex = chunks[0].chunkIndex;
-          this.currentVideoUrl = chunks[0].url;
-        } else {
-          this.videoChunks = [];
-          this.hasVideo = false;
-        }
-        if (target) this.seekToViolation(target);
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        if (this.selectionGeneration !== generation) return;
-        this.isLoadingVideo = false;
-        this.hasVideo = false;
-        this.cdr.detectChanges();
-      }
-    });
-
-    // Load violations for this session
-    this.violationService.getBySession(st.sessionId).pipe(takeUntil(this.destroyed)).subscribe({
-      next: (vios) => {
-        if (this.selectedSession?.sessionId !== st.sessionId || this.selectionGeneration !== generation) return;
-        this.sessionViolations = vios || [];
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        if (this.selectionGeneration !== generation) return;
-        this.sessionViolations = [];
-        this.cdr.detectChanges();
-      }
-    });
+    this.loadObservations(st.sessionId);
   }
 
   private refreshSelectedEvidence(): void {
-    const id=this.selectedSession?.sessionId; const generation=this.selectionGeneration; const stream=this.selectedStream;
+    const id = this.selectedSession?.sessionId;
     if (!id) return;
-    this.violationService.getVideoChunks(id,stream).pipe(takeUntil(this.destroyed)).subscribe({next: chunks => {
-      if (generation !== this.selectionGeneration) return;
-      this.videoChunks=chunks;
-      if (!this.hasVideo && chunks.length) { this.hasVideo=true; this.selectChunk(chunks[0].chunkIndex); }
-      this.cdr.markForCheck();
-    },error: () => {}});
-    this.violationService.getBySession(id).pipe(takeUntil(this.destroyed)).subscribe({next: events => {
-      if (generation !== this.selectionGeneration) return;
-      this.sessionViolations=events; this.cdr.markForCheck();
-    },error: () => {}});
+    this.player.refresh();
+    this.loadObservations(id);
   }
 
-  selectChunk(chunkIndex: number) {
-    const chunk = this.videoChunks.find(c => c.chunkIndex === chunkIndex);
-    if (!chunk) return;
-    this.selectedChunkIndex = chunkIndex;
-    this.currentVideoUrl = chunk.url;
-    this.currentTime = 0; this.duration = 0;
-    this.pendingSeek = null; this.videoRecoveryAttempted = false; this.resumeAfterRecovery = null;
+  private loadObservations(sessionId: number): void {
+    if (this.observationsRequest && !this.observationsRequest.closed) return;
+    this.observationsRequest = this.violationService.getBySession(sessionId)
+      .pipe(takeUntil(this.destroyed))
+      .subscribe({
+        next: events => {
+          this.sessionViolations = events ?? [];
+          this.cdr.detectChanges();
+        },
+        error: () => { /* Keep visible observations if polling fails. */ },
+      });
+  }
+
+  selectChunk(index: number): void {
+    this.player.selectChunk(index);
     this.activeViolationMarker = null;
-    this.cdr.detectChanges();
   }
 
   refreshAlerts() {
@@ -304,89 +259,12 @@ export class MonitorComponent implements OnInit, OnDestroy {
     });
   }
 
-  onMetadataLoaded(): void {
-    const video = this.videoRef?.nativeElement;
-    if (!video) return;
-    this.duration = Number.isFinite(video.duration) ? video.duration : 0;
-    video.playbackRate = this.playbackRate;
-    if (this.pendingSeek !== null) { const seek=this.pendingSeek; this.pendingSeek=null; this.seekToSeconds(seek); }
-    if (this.resumeAfterRecovery === false) { video.pause(); this.isPlaying=false; }
-    this.resumeAfterRecovery=null;
-    this.cdr.detectChanges();
-  }
-
-  onVideoError(): void {
-    const sessionId = this.selectedSession?.sessionId;
-    if (!sessionId || this.videoRecoveryAttempted) {
-      this.evidenceError='Не вдалося відтворити відео. Перевірте доступність запису та з’єднання.';
-      this.cdr.markForCheck(); return;
-    }
-    this.videoRecoveryAttempted=true;
-    const oldUrl=this.currentVideoUrl, index=this.selectedChunkIndex;
-    const offset=this.videoRef?.nativeElement.currentTime ?? this.currentTime;
-    const resume=this.isPlaying;
-    this.violationService.getVideoChunks(sessionId, this.selectedStream).pipe(takeUntil(this.destroyed)).subscribe({next: chunks => {
-      if (this.currentVideoUrl!==oldUrl || this.selectedChunkIndex!==index) return;
-      const renewed=chunks.find(c => c.chunkIndex===index);
-      if (!renewed || renewed.url===oldUrl) {
-        this.evidenceError='Відео недоступне або пошкоджене.'; this.cdr.markForCheck(); return;
-      }
-      this.videoChunks=chunks; this.pendingSeek=offset; this.resumeAfterRecovery=resume;
-      this.duration=0; this.currentVideoUrl=renewed.url; this.evidenceError=''; this.cdr.detectChanges();
-    },error: () => { if (this.currentVideoUrl===oldUrl) { this.evidenceError='Не вдалося поновити доступ до відео.'; this.cdr.markForCheck(); } }});
-  }
-
-  onTimeUpdate(): void {
-    if (this.videoRef?.nativeElement) {
-      this.currentTime = this.videoRef.nativeElement.currentTime;
-      this.cdr.detectChanges();
-    }
-  }
-
-  togglePlay(): void {
-    if (!this.videoRef?.nativeElement) return;
-    if (this.videoRef.nativeElement.paused) {
-      this.videoRef.nativeElement.play();
-      this.isPlaying = true;
-    } else {
-      this.videoRef.nativeElement.pause();
-      this.isPlaying = false;
-    }
-  }
-
-  setSpeed(rate: number): void {
-    this.playbackRate = rate;
-    if (this.videoRef?.nativeElement) {
-      this.videoRef.nativeElement.playbackRate = rate;
-    }
-  }
-
-  seekToSeconds(sec: number): void {
-    if (this.duration<=0) { this.pendingSeek=sec; return; }
-    if (this.videoRef?.nativeElement) {
-      this.videoRef.nativeElement.currentTime = Math.max(0, Math.min(sec, this.duration));
-      this.currentTime = this.videoRef.nativeElement.currentTime;
-      this.videoRef.nativeElement.play().catch(() => {});
-      this.isPlaying = true;
-    }
-  }
-
-  onTimelineClick(event: MouseEvent): void {
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const clickX = event.clientX - rect.left;
-    const ratio = Math.max(0, Math.min(1, clickX / rect.width));
-    const targetSec = ratio * this.duration;
-    this.seekToSeconds(targetSec);
-  }
-
   seekToViolation(v: ViolationAlertDto): void {
-    const chunk = findEvidenceChunk(this.videoChunks, v.relativeTimestampSeconds);
-    if (!chunk) { this.evidenceError = 'Відео для цього моменту відсутнє або часові дані невідомі. Перегляньте стоп-кадр та стан доставки.'; return; }
     this.evidenceError = '';
-    const offset = v.relativeTimestampSeconds - chunk.metadata!.startOffsetSeconds!;
-    if (chunk.chunkIndex !== this.selectedChunkIndex) { this.selectChunk(chunk.chunkIndex); this.pendingSeek = offset; }
-    else this.seekToSeconds(offset);
+    if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
+      this.player.error = 'Відео для цього моменту відсутнє або часові дані невідомі. Перегляньте стоп-кадр та стан доставки.';
+      return;
+    }
     this.activeViolationMarker = v;
   }
   onAlertClicked(alert: AlertView): void {
@@ -396,7 +274,13 @@ export class MonitorComponent implements OnInit, OnDestroy {
     else this.seekToViolation(alert.raw);
   }
 
-  changeStream(stream: 'camera' | 'screen'): void { this.selectedStream = stream; if (this.selectedSession) this.selectSession(this.selectedSession); }
+  changeStream(stream: EvidenceStream): void {
+    if (!this.selectedSession) return;
+    this.activeViolationMarker = null;
+    this.evidenceError = '';
+    this.player.load(this.selectedSession.sessionId, stream);
+  }
+
   evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }
   appeal?: { id: number; reason: string; photo?: string; at: string };
 
