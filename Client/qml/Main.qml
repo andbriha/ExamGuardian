@@ -16,6 +16,7 @@ ApplicationWindow {
     property int pendingVideoUploads: 0
     property string uploadStatus: ""
     property bool recordingPrepared: false
+    property bool recordingRequested: false
     property string technicalStatus: ""
     property bool cameraNeedsAttention: false
     property bool microphoneNeedsAttention: false
@@ -43,7 +44,7 @@ ApplicationWindow {
         function onEvidenceFinalized(status) { uploadStatus = status === "Delivered" ? "Передачу записів підтверджено. Висновок надасть викладач." : "Докази доставлено частково. Потрібна перевірка викладача." }
         function onPendingUploadsChanged(count) { pendingVideoUploads = count; uploadStatus = count === 0 ? "Черга передачі відео порожня" : "Матеріалів у черзі: " + count }
         function onVideoUploadFailed(message) { uploadStatus = message }
-        function onRecordingReady(nextIndex) { mainWindow.startRecording(nextIndex) }
+        function onRecordingReady(cameraIndex, screenIndex) { mainWindow.startRecording(cameraIndex, screenIndex) }
     }
     // --- ГЛОБАЛЬНАЯ КАМЕРА И ЗАПИСЬ ---
         property string currentVideoPath: ""
@@ -55,7 +56,7 @@ ApplicationWindow {
 
         Timer {
             id: chunkTimer
-            interval: 60000 // 60 000 мс = 1 минута (для тестов. Потом поставишь 180000 для 3 минут)
+            interval: 30000 // Bound the unfinished tail if the process exits.
             repeat: true
             running: isExamActive
             onTriggered: {
@@ -98,7 +99,7 @@ ApplicationWindow {
             audioInput: examAudioInput
             recorder: MediaRecorder {
                 id: globalRecorder
-                onErrorOccurred: function(error, errorString) { cameraFault = true; mainWindow.technicalStatus = "Запис камери не підтверджено: " + errorString }
+                onErrorOccurred: function(error, errorString) { cameraFault = true; mainWindow.technicalStatus = "Запис камери не підтверджено: " + errorString; Qt.callLater(mainWindow.exitExamMode) }
                 onRecorderStateChanged: {
                     if (recorderState === MediaRecorder.StoppedState && currentVideoPath !== "") {
                         console.log("[SYSTEM] Video chunk saved. Sending chunk #" + currentChunkIndex)
@@ -112,6 +113,7 @@ ApplicationWindow {
                             currentChunkIndex++
                             cameraChunkStart = ExamVM.elapsedSeconds()
                             currentVideoPath = MediaVM.beginVideoChunk("camera", currentChunkIndex, cameraChunkStart)
+                            if (!currentVideoPath) { recordingFailed(); return }
                             globalRecorder.outputLocation = currentVideoPath
                             globalRecorder.record()
                         } else { cameraStopped = true; maybeFinalizeEvidence() }
@@ -132,12 +134,12 @@ ApplicationWindow {
             id: screenCapture
             screen: mainWindow.screen
             active: mainWindow.isExamActive
-            onErrorOccurred: function(error, errorString) { screenFault = true; mainWindow.technicalStatus = "Запис екрана недоступний: " + errorString }
+            onErrorOccurred: function(error, errorString) { screenFault = true; mainWindow.technicalStatus = "Запис екрана недоступний: " + errorString; Qt.callLater(mainWindow.exitExamMode) }
         }
         recorder: MediaRecorder {
             id: screenRecorder
             videoFrameRate: 5
-            onErrorOccurred: function(error, errorString) { screenFault = true; mainWindow.technicalStatus = "Запис екрана не підтверджено: " + errorString }
+            onErrorOccurred: function(error, errorString) { screenFault = true; mainWindow.technicalStatus = "Запис екрана не підтверджено: " + errorString; Qt.callLater(mainWindow.exitExamMode) }
             onRecorderStateChanged: {
                 if (recorderState !== MediaRecorder.StoppedState || screenVideoPath === "") return
                 MediaVM.uploadExamVideoChunk(screenVideoPath, screenChunkIndex, "screen", screenChunkStart, screenRecorder.duration / 1000.0)
@@ -145,6 +147,7 @@ ApplicationWindow {
                     screenChunkIndex++
                     screenChunkStart = ExamVM.elapsedSeconds()
                     screenVideoPath = MediaVM.beginVideoChunk("screen", screenChunkIndex, screenChunkStart)
+                    if (!screenVideoPath) { recordingFailed(); return }
                     screenRecorder.outputLocation = screenVideoPath
                     screenRecorder.record()
                 } else { screenStopped = true; maybeFinalizeEvidence() }
@@ -166,20 +169,27 @@ ApplicationWindow {
         }
     }
 
-    function enterExamMode() {
-        if (!recordingPrepared) MediaVM.prepareRecording()
+    function recordingFailed() {
+        technicalStatus = qsTr("Recording stopped. Check disk space and permissions. Contact your teacher before continuing.")
+        exitExamMode()
     }
-    function startRecording(nextIndex) {
-        if (isExamActive) return
+    function enterExamMode() {
+        if (recordingPrepared || recordingRequested) return
+        recordingRequested = true
+        MediaVM.prepareRecording()
+    }
+    function startRecording(cameraIndex, screenIndex) {
+        if (!recordingRequested || isExamActive || ExamVM.durationSeconds <= 0) return
+        recordingRequested = false
         ProcessVM.runFullScan()
         if (!ExamVM.setKeyBlock(true)) return
         recordingPrepared = true
         MediaVM.startContinuousProctoring(Math.floor(ExamVM.elapsedSeconds()))
         isExamActive = true
-        currentChunkIndex = nextIndex
+        currentChunkIndex = cameraIndex
         cameraChunkStart = ExamVM.elapsedSeconds()
         currentVideoPath = MediaVM.beginVideoChunk("camera", currentChunkIndex, cameraChunkStart)
-        screenChunkIndex = nextIndex
+        screenChunkIndex = screenIndex
         screenChunkStart = ExamVM.elapsedSeconds()
         screenVideoPath = MediaVM.beginVideoChunk("screen", screenChunkIndex, screenChunkStart)
         if (currentVideoPath === "" || screenVideoPath === "") { technicalStatus = "Запис неможливий: перевірте вільне місце та права запису."; exitExamMode(); return }
@@ -194,6 +204,7 @@ ApplicationWindow {
     }
 
         function exitExamMode() {
+            recordingRequested = false
             if (!isExamActive) return
             ExamVM.setKeyBlock(false)
             MediaVM.stopContinuousProctoring()

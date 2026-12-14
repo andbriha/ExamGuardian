@@ -14,6 +14,10 @@ find_package(Qt6 REQUIRED COMPONENTS Quick Concurrent Multimedia Network)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
+qt_add_library(answer_sync STATIC src/network/answer_sync.cpp src/network/answer_sync.h)
+target_link_libraries(answer_sync PUBLIC Qt6::Network)
+target_include_directories(answer_sync PUBLIC src/network)
+
 qt_add_executable(appClient
     src/main.cpp
 )
@@ -104,7 +108,7 @@ set_target_properties(appClient PROPERTIES
 
 
 target_link_libraries(appClient
-    PRIVATE Qt6::Quick Qt6::Concurrent Qt6::Multimedia Qt6::Network
+    PRIVATE answer_sync Qt6::Quick Qt6::Concurrent Qt6::Multimedia Qt6::Network
 )
 
 if(WIN32)
@@ -131,6 +135,10 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     target_link_libraries(quiet_exam_test PRIVATE Qt6::Test Qt6::Quick)
     add_test(NAME quiet_exam_screens COMMAND quiet_exam_test)
     set_tests_properties(quiet_exam_screens PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    qt_add_executable(answer_sync_test tests/answer_sync_test.cpp)
+    target_link_libraries(answer_sync_test PRIVATE answer_sync Qt6::Test)
+    add_test(NAME answer_sync_contract COMMAND answer_sync_test)
+
     qt_add_executable(upload_queue_test tests/upload_queue_test.cpp src/network/core_api_client.cpp src/network/core_api_client.h)
     target_compile_definitions(upload_queue_test PRIVATE EXAMGUARDIAN_TEST_LOOPBACK)
     target_include_directories(upload_queue_test PRIVATE src/network)
@@ -150,14 +158,14 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     qt_add_executable(catalog_preview tests/catalog_preview.cpp src/viewmodels/exam_viewmodel.cpp src/viewmodels/exam_viewmodel.h src/network/auth_service.cpp src/network/auth_service.h src/system/input_blocker.cpp src/system/input_blocker.h)
     target_include_directories(catalog_preview PRIVATE src/viewmodels src/network src/system)
     target_compile_definitions(catalog_preview PRIVATE CATALOG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml/screens")
-    target_link_libraries(catalog_preview PRIVATE Qt6::Quick Qt6::Network)
+    target_link_libraries(catalog_preview PRIVATE answer_sync Qt6::Quick Qt6::Network)
     if(WIN32)
         target_link_libraries(catalog_preview PRIVATE user32)
     endif()
     qt_add_executable(native_core_contract tests/native_core_contract.cpp src/viewmodels/exam_viewmodel.cpp src/viewmodels/exam_viewmodel.h src/network/auth_service.cpp src/network/auth_service.h src/system/input_blocker.cpp src/system/input_blocker.h)
     target_compile_definitions(native_core_contract PRIVATE EXAMGUARDIAN_TEST_LOOPBACK)
     target_include_directories(native_core_contract PRIVATE src/viewmodels src/network src/system)
-    target_link_libraries(native_core_contract PRIVATE Qt6::Quick Qt6::Network)
+    target_link_libraries(native_core_contract PRIVATE answer_sync Qt6::Quick Qt6::Network)
     if(WIN32)
         target_link_libraries(native_core_contract PRIVATE user32)
     endif()
@@ -177,7 +185,7 @@ if(EXAMGUARDIAN_FLAVOR STREQUAL "development")
         qt_add_executable(native_development_contract tests/native_development_contract.cpp src/development/development_viewmodel.cpp src/development/development_viewmodel.h src/viewmodels/exam_viewmodel.cpp src/viewmodels/exam_viewmodel.h src/network/auth_service.cpp src/network/auth_service.h src/system/input_blocker.cpp src/system/input_blocker.h)
         target_compile_definitions(native_development_contract PRIVATE EXAMGUARDIAN_DEVELOPMENT)
         target_include_directories(native_development_contract PRIVATE src/development src/viewmodels src/network src/system)
-        target_link_libraries(native_development_contract PRIVATE Qt6::Quick Qt6::Network)
+        target_link_libraries(native_development_contract PRIVATE answer_sync Qt6::Quick Qt6::Network)
         add_test(NAME local_development_controls COMMAND native_development_contract)
         if(WIN32)
             target_link_libraries(native_development_contract PRIVATE user32)

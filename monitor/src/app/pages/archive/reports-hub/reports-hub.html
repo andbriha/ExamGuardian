@@ -21,6 +21,10 @@
     <section class="workflow-panel" aria-labelledby="review-heading">
       <h3 id="review-heading">Рішення викладача · {{ session.studentName }} · спроба #{{ session.id }}</h3>
       <p>{{ session.examTitle }} · Академічний бал: {{ session.scoreCalculated ? session.score + '/100' : 'Не розраховано' }}</p>
+      <label *ngIf="needsRecordingCheck && reviewVerdict === 'Accepted'">
+        <input type="checkbox" [(ngModel)]="recordingChecked"> I checked the camera and screen recordings, including any flagged clips and approved interruptions.
+      </label>
+      <p *ngIf="hasResumed" role="status">The attempt was reopened. Check the interruption times in the history and review the camera and screen recordings. Close access if the student left or closed the client without an approved exception. A network interruption alone does not invalidate continuous recordings.</p>
       <p *ngIf="session.identityVerificationSkipped" role="status">DEV: перевірку особи пропущено. Тестова спроба не підлягає підтвердженню та експорту.</p>
       <p>Поточний висновок: {{ verdictLabel(session.integrityVerdict) }}. Рішення не змінює бал за відповіді.</p>
       <ul><li>Докази: {{ evidenceLabel(session.evidenceStatus) }}</li><li>Очікують перевірки: {{ session.pendingObservationCount ?? 0 }}</li><li>Підтверджені сигнали: {{ session.confirmedObservationCount ?? 0 }}</li></ul>
@@ -28,8 +32,9 @@
       <button type="button" [disabled]="reviewSaving" (click)="openReview(session.id.toString())">Оновити стан спроби</button>
       <label for="review-verdict">Висновок</label>
       <select id="review-verdict" [(ngModel)]="reviewVerdict" [disabled]="reviewSaving">
-        <option value="">Оберіть висновок</option><option value="Accepted" [disabled]="!!reviewBlock('Accepted')">Прийнято після перевірки</option><option value="Rejected" [disabled]="!!reviewBlock('Rejected')">Добросовісність не підтверджено</option><option value="Inconclusive">Недостатньо доказів</option>
+        <option value="">Оберіть висновок</option><option value="Accepted" [disabled]="!!reviewBlock('Accepted')">Прийнято після перевірки</option><option value="Rejected" [disabled]="!!reviewBlock('Rejected')">Добросовісність не підтверджено</option><option value="Retake">Fail attempt and close access</option><option value="Inconclusive">Недостатньо доказів</option>
       </select>
+      <p *ngIf="reviewVerdict === 'Retake'" role="status">This decision is final. The score will not be approved. This student will lose access to this exam, including unused attempts. Record the reason and time of the interruption below.</p>
       <p *ngIf="reviewBlock('Accepted') && reviewVerdict !== 'Accepted'" class="review-guidance">Прийняття недоступне: {{ reviewBlock('Accepted') }}</p>
       <p *ngIf="reviewBlock(reviewVerdict)" role="status">{{ reviewBlock(reviewVerdict) }}</p>
       <label for="review-notes">Обґрунтування для протоколу та апеляції (обов’язково)</label>
@@ -38,7 +43,21 @@
       <button type="button" (click)="saveReview()" [disabled]="reviewSaving || !!reviewBlock(reviewVerdict) || !reviewNotes.trim()">{{ reviewSaving ? 'Збереження…' : 'Зберегти рішення' }}</button>
       <button type="button" (click)="closeReview()" [disabled]="reviewSaving">Повернутися до відомості</button>
       <details><summary>Історія рішень ({{ reviewHistory.length }})</summary>
-        @for (entry of reviewHistory; track $index) { <p>{{ entry.at | date:'medium' }} · {{ verdictLabel(entry.verdict) }} · {{ entry.reviewerId }}<br>{{ entry.notes }}</p> }
+        @for (entry of reviewHistory; track $index) {
+          <p>
+            <strong>{{ entry.at | date:'medium' }} · {{ verdictLabel(entry.verdict) }}</strong>
+            @if (entry.reviewerId) { · {{ entry.reviewerId }} }
+            @if (entry.notes) { <br>{{ entry.notes }} }
+            @if (entry.verdict === 'Resumed') {
+              @if (entry.approvedInterruption) { <br>Continuation authorized by the examiner }
+              @if (entry.lastSeenAt) {
+                <br>Last contact {{ entry.lastSeenAt | date:'medium' }} · time to reconnect {{ contactGap(entry.lastSeenAt, entry.at) }}
+              }
+              @if (entry.lastCameraAt) { <br>Last camera analysis {{ entry.lastCameraAt | date:'medium' }} }
+              @if (entry.lastAudioAt) { <br>Last audio analysis {{ entry.lastAudioAt | date:'medium' }} }
+            }
+          </p>
+        }
       </details>
     </section>
   }

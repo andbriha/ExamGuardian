@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
+#include <QHash>
+#include <QSet>
 
 class CoreApiClient : public QObject {
     Q_OBJECT
@@ -24,10 +26,18 @@ signals:
     void videoUploadedSuccessfully(const QString &filePath);
     void videoUploadFailed(const QString &error);
     void pendingUploadsChanged(int count);
-    void recordingReady(int nextChunkIndex);
+    void recordingReady(int cameraIndex, int screenIndex);
     void evidenceFinalized(const QString &status);
 
+protected:
+    virtual qint64 availableRecordingBytes() const;
+
 private:
+    void recoverNextRecording();
+    QJsonArray m_recoveryQueue;
+    QHash<QString, int> m_startingIndices;
+    QSet<QString> m_deferredManifests;
+    void fetchStreamIndex(int sessionId, const QString &stream, int cameraIndex);
     QNetworkAccessManager *m_manager;
     QString m_authToken;
     QJsonArray m_queue;

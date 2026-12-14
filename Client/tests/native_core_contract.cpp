@@ -4,7 +4,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <QTextStream>
 #include <QUuid>
+#include <cstdlib>
 #include "exam_viewmodel.h"
 #include "client_config.h"
 
@@ -12,7 +14,10 @@
 int main(int argc, char **argv) {
     QGuiApplication app(argc,argv);
     QCoreApplication::setOrganizationName("ExamGuardianTests");
-    QCoreApplication::setApplicationName("NativeContract-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const auto runId = qEnvironmentVariable("EXAMGUARDIAN_TEST_RUN_ID", QUuid::createUuid().toString());
+    const QUuid run(runId);
+    if (run.isNull()) return 2;
+    QCoreApplication::setApplicationName("NativeContract-" + run.toString(QUuid::WithoutBraces));
     QStandardPaths::setTestModeEnabled(true);
     const auto url=qEnvironmentVariable("EXAMGUARDIAN_TEST_URL");
     if ((url!="http://127.0.0.1:55111" && url!="http://host.docker.internal:55111") || clientServerUrl()!=url) return 2;
@@ -29,14 +34,69 @@ int main(int argc, char **argv) {
     QObject::connect(&vm,&ExamViewModel::loginSucceeded,&app,[&] {
         vm.selectExam(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_EXAM_ID"));
         vm.setAdmissionToken(qEnvironmentVariable("EXAMGUARDIAN_TEST_ADMISSION"));
+        if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "resume") {
+            vm.requestResume(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_SESSION"), "Power outage", QUrl());
+            return;
+        }
+        vm.loadExam();
+    });
+    QObject::connect(&vm,&ExamViewModel::resumeMessage,&app,[&](const QString &) {
+        // The test examiner authorizes this login from the Python runner.
+        QTextStream(stdout) << "appeal" << Qt::endl;
+        if (QTextStream(stdin).readLine() != "approved") { app.exit(1); return; }
         vm.loadExam();
     });
     QObject::connect(&vm,&ExamViewModel::examLoaded,&app,[&] {
+        const auto phase = qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE");
+        if (phase == "refresh") {
+            const auto original = vm.authToken();
+            QObject::connect(&vm, &ExamViewModel::authTokenChanged, &app, [&, original](const QString &token) {
+                if (token == original || token.isEmpty()) { app.exit(1); return; }
+                vm.saveAnswers(answers);
+            });
+            qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:0");
+            if (!QMetaObject::invokeMethod(&vm, "refreshAuthorization")) { app.exit(1); return; }
+            QTimer::singleShot(4000, &app, [&] { qputenv("EXAMGUARDIAN_URL", url.toUtf8()); });
+            return;
+        }
+        if (phase == "interrupt") {
+            // Leave the application before the event loop can process a save receipt.
+            qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:0");
+            vm.saveAnswers(answers);
+            std::_Exit(42);
+        }
+        if (phase == "resume") {
+            if (vm.sessionId() != qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_SESSION")
+                || vm.savedAnswers() != answers || vm.durationSeconds() <= 0
+                || vm.durationSeconds() > expectedDuration) {
+                app.exit(1);
+                return;
+            }
+            vm.saveAnswers(vm.savedAnswers());
+            return;
+        }
         // .NET emits seven fractional digits. The client must use server time and parse the actual contract.
         if (vm.sessionId()<=0 || vm.questions().isEmpty() || vm.durationSeconds()<=expectedDuration-5 || vm.durationSeconds()>expectedDuration) { app.exit(1); return; }
         vm.saveAnswers(answers);
     });
+    bool offline = false;
     QObject::connect(&vm,&ExamViewModel::answersSaved,&app,[&](bool success) {
+        if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "deadline") {
+            if (offline) {
+                if (success) app.exit(1);
+                return;
+            }
+            if (!success) { app.exit(1); return; }
+            offline = true;
+            qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:0");
+            vm.saveAnswers({});
+            QTimer::singleShot((vm.durationSeconds()+2)*1000, &app, [&] {
+                if (vm.durationSeconds() != 0) { app.exit(1); return; }
+                qputenv("EXAMGUARDIAN_URL", url.toUtf8());
+                vm.submitAnswers({});
+            });
+            return;
+        }
         if (!success) { app.exit(1); return; }
         vm.submitAnswers(answers);
     });

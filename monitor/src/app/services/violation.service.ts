@@ -23,6 +23,10 @@ export interface ViolationAlertDto {
 }
 
 export interface VideoChunkDto {
+  cameraReview?: {
+    status: 'pending' | 'clear' | 'review' | 'unavailable';
+    intervals: {start: number; end: number; reason: 'no_face' | 'multiple_faces' | 'unclear'}[];
+  };
   chunkIndex: number;
   fileName: string;
   sizeBytes: number;

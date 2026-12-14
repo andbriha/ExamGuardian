@@ -26,6 +26,7 @@ $db="examguardian-contract-db-$suffix"
 $api="examguardian-contract-api-$suffix"
 $ai="examguardian-contract-ai-$suffix"
 $images="examguardian-contract-images-$suffix"
+$recordings="examguardian-contract-recordings-$suffix"
 $media=Join-Path ([IO.Path]::GetTempPath()) "examguardian-contract-$suffix"
 New-Item -ItemType Directory -Path $media | Out-Null
 function Check-Exit([string]$operation) { if ($LASTEXITCODE -ne 0) { throw "$operation failed." } }
@@ -49,6 +50,7 @@ try {
         docker volume inspect $WeightsVolume | Out-Null
         Check-Exit 'Existing DeepFace model cache'
         $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
+        $apiSettings += @('-v', "${recordings}:/app/ExamVideos", '-e', 'RECORDING_REVIEW=1')
     }
     docker run -d --name $api --network $network --network-alias api -p 127.0.0.1:55111:8080 @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
     $ready=$false
@@ -67,7 +69,7 @@ try {
     $env:EXAMGUARDIAN_TEST_VIDEO=Join-Path $media 'contract.mp4'
     if ($TwoStudents) {
         $source = Join-Path $root 'Inference'
-        $mounts = @()
+        $mounts = @('-v', "${recordings}:/app/recordings:ro", '-e', 'RECORDING_REVIEW_PATH=/app/recordings')
         foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
@@ -119,7 +121,7 @@ try {
     if (!$KeepEnvironment) {
         if ($TwoStudents) { docker rm --force $ai 2>$null | Out-Null }
         docker rm --force $api $db 2>$null | Out-Null
-        if ($TwoStudents) { docker volume rm $images 2>$null | Out-Null }
+        if ($TwoStudents) { docker volume rm $images $recordings 2>$null | Out-Null }
         docker network rm $network 2>$null | Out-Null
     } else { Write-Output "Retained test resources: $network $db $api $ai $images" }
 }

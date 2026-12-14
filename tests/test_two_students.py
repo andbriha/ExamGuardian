@@ -419,6 +419,22 @@ class ConcurrentStudents(unittest.TestCase):
         for i, sid in enumerate(ids):
             for stream in streams:
                 chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
+                if stream == "camera":
+                    until = time.monotonic() + 60
+                    while any(c["cameraReview"]["status"] == "pending" for c in chunks) and time.monotonic() < until:
+                        time.sleep(.5)
+                        chunks = read(f"/api/video/{sid}/chunks?stream=camera")
+                    for chunk in chunks:
+                        review = chunk["cameraReview"]
+                        self.assertEqual(review["status"], "review", review)
+                        self.assertGreaterEqual(review["samples"], duration)
+                        self.assertTrue(review["intervals"])
+                    session = read(f"/api/ExamSessions/{sid}")
+                    status, error = core.request(f"/api/ExamSessions/{sid}/review", "POST",
+                        {"verdict":"Accepted", "notes":"Recordings received",
+                         "expectedVersion":session["reviewVersion"]}, fixture.teacher)
+                    self.assertEqual(status, 409, error)
+                    self.assertEqual(error["code"], "check_recording")
                 self.assertEqual([c["chunkIndex"] for c in chunks], [1, 2])
                 for chunk in chunks:
                     status, actual = core.request(chunk["url"])

@@ -27,7 +27,7 @@
               <span class="badge-v" *ngIf="s.violationCount > 0">{{ s.violationCount }} ⚠️</span>
             </div>
             <div class="s-bottom">
-              <span class="progress">Сесія #{{ s.sessionId }} &bull; {{ s.progress }}<br>{{ s.analysisStatus }}. {{ s.audioStatus }}.<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
+              <span class="progress">Сесія #{{ s.sessionId }} &bull; {{ s.progress }}{{ s.resumeRequested ? ' · Permission requested' : '' }}<br>{{ s.analysisStatus }}. {{ s.audioStatus }}.<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
               <span class="score" *ngIf="s.score !== undefined && s.progress === 'Завершено'">{{ s.score }}/100</span>
             </div>
           </div>
@@ -57,9 +57,30 @@
       </div>
 
       <div *ngIf="previewUrl"><h3>Останній кадр камери</h3><img [src]="previewUrl" alt="Останній отриманий кадр вибраної сесії" style="max-width:100%;max-height:240px"><p>Час отримання: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'невідомий' }}. Кадр може бути застарілим при втраті зв’язку.</p></div>
-      <button *ngIf="selectedSession?.progress === 'Складання'" (click)="terminateSelected()">Припинити спробу</button>
+      <button *ngIf="!selectedSession?.resumeRequested && selectedSession?.progress === 'Складання'" (click)="terminateSelected()">Припинити спробу</button>
       <div class="stream-selector"><button class="cs-btn" [class.active]="selectedStream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="selectedStream === 'screen'" (click)="changeStream('screen')">Запис екрана</button></div>
       <p class="evidence-error" *ngIf="evidenceError" role="alert">{{ evidenceError }}</p>
+      @if (selectedSession?.resumeRequested) {
+        <button (click)="showAppeal(selectedSession!.sessionId)">Review interruption</button>
+        @if (appeal && appeal.id === selectedSession?.sessionId) {
+          <p>{{ appeal.at | date:'medium' }} · {{ appeal.reason }}</p>
+          @if (appeal.photo) { <img [src]="'data:image/jpeg;base64,' + appeal.photo" alt="Student attachment" style="max-width:100%;max-height:240px"> }
+          <button (click)="decideAppeal(appeal.id, true)">Allow continuation</button>
+          <button (click)="decideAppeal(appeal.id, false)">Fail and close access</button>
+        }
+      }
+      @for (clip of videoChunks; track clip.chunkIndex) {
+        @if (clip.chunkIndex === selectedChunkIndex ? clip.cameraReview : null; as review) {
+          <section aria-label="Recorded camera analysis">
+            <p>Camera sample review · {{ review.status }} · check the screen recording before deciding.</p>
+            @for (interval of review.intervals; track interval.start) {
+              <span>{{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.start) }} –
+                {{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.end) }}
+                {{ interval.reason === 'no_face' ? 'Face not detected' : interval.reason === 'multiple_faces' ? 'Multiple faces' : 'Image unclear' }} · </span>
+            }
+          </section>
+        }
+      }
       <!-- Chunk selector -->
       <div class="chunk-selector" *ngIf="videoChunks.length > 1">
         <span class="cs-label">Фрагменти:</span>

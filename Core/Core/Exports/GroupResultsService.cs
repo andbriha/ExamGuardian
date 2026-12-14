@@ -42,6 +42,7 @@ public sealed class GroupResultsService(AppDbContext db, SessionAccess access, R
             latest.TryGetValue(student.Id, out var session);
             var approved = session is { IsFinished: true, IntegrityVerdict: "Accepted", Status: "Completed" or "TimedOut" } && !(session.AdmissionId?.StartsWith("dev_") ?? false);
             var status = session is null ? "Не розпочато" : !session.IsFinished ? "Триває" : session.AdmissionId?.StartsWith("dev_") == true ? "Тестова спроба" :
+                session.IntegrityVerdict == "Retake" ? "Access closed" :
                 approved ? "Підтверджено" : session.IntegrityVerdict == "Rejected" ? "Відхилено" : "На перевірці";
             var categories = approved ? Breakdown(session!) : [];
             if (approved && categories.Length == 0) status += " (деталізація недоступна)";

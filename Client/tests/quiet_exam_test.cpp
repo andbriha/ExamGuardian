@@ -9,6 +9,13 @@
 
 class QuietExamTest : public QObject {
     Q_OBJECT
+    static QQuickItem *findOption(QQuickItem *parent, const QString &name) {
+        for (auto *child : parent->childItems()) {
+            if (child->objectName() == name) return child;
+            if (auto *match = findOption(child, name)) return match;
+        }
+        return nullptr;
+    }
 private slots:
     void screensRemainUsableWithoutProctoringAlerts() {
 #ifdef Q_OS_WIN
@@ -28,7 +35,15 @@ private slots:
             auto *item=qobject_cast<QQuickItem*>(object.data()); QVERIFY(item);
             item->setParentItem(window.contentItem()); item->setSize(QSizeF(1024,768));
             if (QString(screen)=="ExamScreen") {
+                model->setProperty("pendingConflicts", QVariantMap{{"1", 1}});
+                model->setProperty("savedAnswers", QVariantMap{{"1", 0}});
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"examLoaded"));
+                auto *draft = findOption(item, "answerOption1");
+                QVERIFY(draft);
+                QVERIFY(draft->property("text").toString().contains("local draft"));
+                QVERIFY(QMetaObject::invokeMethod(draft, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
+                QVERIFY(!draft->property("text").toString().contains("local draft"));
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"prohibitedProcessAlert",Q_ARG(QString,QString("Discord"))));
                 QVERIFY(!object->property("prohibitedAppAlert").isValid());
                 QVERIFY(item->isEnabled());
@@ -37,6 +52,15 @@ private slots:
             const auto capture=window.grabWindow();
             QVERIFY(!capture.isNull());
             QVERIFY(capture.save(QString(screen)+"-quiet.png"));
+            if (QString(screen)=="ExamScreen") {
+                model->setProperty("durationSeconds", 0);
+                QTRY_COMPARE(model->property("submissions").toInt(), 1);
+                QVERIFY(!model->property("isExamActive").toBool());
+                QVERIFY(!object->property("showQuestions").toBool());
+                QVERIFY(QMetaObject::invokeMethod(model.data(),"submitFinished",Q_ARG(bool,false),Q_ARG(QString,QString("offline"))));
+                QTRY_COMPARE_WITH_TIMEOUT(model->property("submissions").toInt(), 2, 13000);
+                QVERIFY(!object->property("canAnswer").toBool());
+            }
         }
     }
 };

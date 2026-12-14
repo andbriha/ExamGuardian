@@ -44,7 +44,7 @@ signals:
     void videoUploadFinished();
     void pendingUploadsChanged(int count);
     void videoUploadFailed(const QString &message);
-    void recordingReady(int nextChunkIndex);
+    void recordingReady(int cameraIndex, int screenIndex);
     void evidenceFinalized(const QString &status);
     void analysisStatusChanged(const QString &message);
     void cameraAvailabilityChanged(bool available);

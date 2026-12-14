@@ -3,11 +3,11 @@
 #endif
 #include "client_config.h"
 #include <QUrl>
+#include <QImageReader>
+#include <QBuffer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
-#include <QFile>
-#include <QSaveFile>
 #include <QCryptographicHash>
 #include "exam_viewmodel.h"
 #include <QNetworkRequest>
@@ -18,10 +18,15 @@
 #include <QDebug>
 
 ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
+    connect(&m_answerSync, &AnswerSync::saving, this, &ExamViewModel::answersSaving);
+    connect(&m_answerSync, &AnswerSync::saved, this, &ExamViewModel::answersSaved);
     m_net.setTransferTimeout(15000);
     m_net.setRedirectPolicy(QNetworkRequest::SameOriginRedirectPolicy);
     m_refreshTimer.setSingleShot(true);
-    connect(&m_refreshTimer,&QTimer::timeout,this,[this]{m_auth.refresh(clientServerUrl());});
+    connect(&m_refreshTimer, &QTimer::timeout, this, &ExamViewModel::refreshAuthorization);
+    connect(&m_auth, &AuthService::refreshDeferred, this, [this] {
+        if (!m_token.isEmpty()) m_refreshTimer.start(10000);
+    });
     connect(&m_auth, &AuthService::loginSucceeded,
             this, [this](const UserCredentials &creds) {
                 if (creds.role != "Student") { emit loginFailed("Для складання іспиту використайте обліковий запис студента."); return; }
@@ -37,6 +42,11 @@ ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
 
     connect(&m_auth, &AuthService::loginFailed,
             this, &ExamViewModel::loginFailed);
+}
+
+void ExamViewModel::refreshAuthorization() {
+    m_refreshTimer.stop();
+    m_auth.refresh(clientServerUrl());
 }
 
 bool ExamViewModel::setKeyBlock(bool enable) {
@@ -96,6 +106,33 @@ void ExamViewModel::loadAvailableExams() {
         reply->deleteLater();
     });
 }
+void ExamViewModel::requestResume(int sessionId, const QString &reason, const QUrl &photo) {
+    if (sessionId <= 0 || reason.trimmed().isEmpty() || m_token.isEmpty()) return;
+    QJsonObject body{{"reason", reason.trimmed()}};
+    if (!photo.isEmpty()) {
+        QImageReader reader(photo.toLocalFile());
+        reader.setAutoTransform(true);
+        reader.setScaledSize(reader.size().scaled(1280, 1280, Qt::KeepAspectRatio));
+        QBuffer jpeg;
+        jpeg.open(QIODevice::WriteOnly);
+        if (!photo.isLocalFile() || !reader.read().save(&jpeg, "JPEG", 80)) {
+            emit resumeMessage(tr("Cannot read the selected photo."));
+            return;
+        }
+        body["photo"] = QString::fromLatin1(jpeg.data().toBase64());
+    }
+    QNetworkRequest request(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/interruption").arg(sessionId)));
+    request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    auto *reply = m_net.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        emit resumeMessage(reply->error() == QNetworkReply::NoError
+            ? tr("Request sent. After approval, repeat verification to continue.")
+            : tr("Request not confirmed. Check the connection or contact your teacher."));
+        reply->deleteLater();
+    });
+}
+
 void ExamViewModel::loadExam() {
     if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Спочатку оберіть іспит та пройдіть перевірку особи."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
@@ -106,7 +143,10 @@ void ExamViewModel::loadExam() {
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
-            auto error = QJsonDocument::fromJson(reply->readAll()).object()["message"].toString(reply->errorString());
+            const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+            if (response["code"].toString() == "resume_required")
+                emit resumeRequired(response["sessionId"].toInt());
+            const auto error = response["message"].toString(reply->errorString());
             emit examLoadFailed(error); reply->deleteLater(); return;
         }
         auto session = QJsonDocument::fromJson(reply->readAll()).object();
@@ -123,11 +163,13 @@ void ExamViewModel::loadExam() {
         m_serverElapsed = m_examStartTime.msecsTo(serverTime)/1000.0;
         m_sessionClock.start();
         m_durationSeconds = qMax(0, int(serverTime.secsTo(deadline)));
-        m_savedAnswers = session["savedAnswers"].toObject().toVariantMap();
+        m_submitted = false;
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/"+QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16))+"/"+session["studentId"].toString();
-        QDir().mkpath(directory); m_answersPath=directory+QString("/answers_%1.json").arg(m_sessionId);
-        QFile pending(m_answersPath);
-        if (m_durationSeconds>0 && pending.open(QIODevice::ReadOnly)) m_savedAnswers=QJsonDocument::fromJson(pending.readAll()).object().toVariantMap();
+        QDir().mkpath(directory);
+        const auto path = directory + QString("/answers_%1.json").arg(m_sessionId);
+        const auto answers = session["savedAnswers"].toObject();
+        const int activeSession = m_durationSeconds > 0 ? m_sessionId : 0;
+        m_savedAnswers = m_answerSync.begin(activeSession, path, answers);
         emit sessionIdChanged(m_sessionId);
         emit attemptReady(m_sessionId,m_attemptToken,m_evidenceToken);
         QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
@@ -147,33 +189,27 @@ void ExamViewModel::loadExam() {
     });
 }
 void ExamViewModel::saveAnswers(const QVariantMap &answers) {
-    m_latestAnswers = answers;
-    if (!m_answersPath.isEmpty() && !m_submitted) {
-        QSaveFile local(m_answersPath);
-        if (!local.open(QIODevice::WriteOnly) || local.write(QJsonDocument(QJsonObject::fromVariantMap(answers)).toJson())<0 || !local.commit()) { emit answersSaved(false); return; }
-    }
-    if (m_sessionId <= 0 || m_saveInFlight || m_submitted) return;
-    m_saveInFlight = true;
+    if (m_sessionId <= 0 || m_submitted || m_durationSeconds <= 0) return;
     QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/answers").arg(m_sessionId)));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    auto *reply = m_net.put(req, QJsonDocument(QJsonObject::fromVariantMap(answers)).toJson());
-    connect(reply, &QNetworkReply::finished, this, [this,reply,answers]() {
-        m_saveInFlight = false; const bool success = reply->error() == QNetworkReply::NoError;
-        if (success && answers == m_latestAnswers) QFile::remove(m_answersPath);
-        emit answersSaved(success); reply->deleteLater();
-        if (!m_submitted && success && answers != m_latestAnswers) saveAnswers(m_latestAnswers);
-    });
+    m_answerSync.save(answers, m_net, req);
 }
+
 void ExamViewModel::heartbeat() {
     if (m_sessionId <= 0) return;
     QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/heartbeat").arg(m_sessionId)));
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
     auto *reply = m_net.post(req, QByteArray());
-    connect(reply, &QNetworkReply::finished, this, [this,reply]() {
-        if (reply->error() == QNetworkReply::NoError && QJsonDocument::fromJson(reply->readAll()).object()["isFinished"].toBool()) emit sessionTerminated();
+    connect(reply, &QNetworkReply::finished, this, [this,reply,attempt=m_attemptToken]() {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool finished = status == 200 && QJsonDocument::fromJson(reply->readAll()).object()["isFinished"].toBool();
+        if (!m_submitted && attempt == m_attemptToken && (finished || status == 403 || status == 409)) {
+            m_submitted = true;
+            emit sessionTerminated();
+        }
         reply->deleteLater();
     });
 }
@@ -200,22 +236,37 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     body["answers"] = answersJson;
 
     QNetworkReply *reply = m_net.post(request, QJsonDocument(body).toJson());
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, attempt = m_attemptToken]() {
+        if (attempt != m_attemptToken || m_submitted) {
+            reply->deleteLater();
+            return;
+        }
         if (reply->error() == QNetworkReply::NoError) {
             QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-            if (doc.object()["session"].toObject()["scoreCalculated"].isBool() && !doc.object()["session"].toObject()["scoreCalculated"].toBool()) {
-                m_submitted=true;
+            const auto session = doc.object()["session"].toObject();
+            if (session["id"].toInt() != m_sessionId || !session["isFinished"].toBool()
+                || !session["savedAnswers"].isObject() || !session["scoreCalculated"].isBool()) {
+                emit submitFinished(false, tr("The server did not confirm this submission."));
+                reply->deleteLater();
+                return;
+            }
+            m_submitted = true;
+            m_answerSync.finish(session["savedAnswers"].toObject());
+            if (!session["scoreCalculated"].toBool()) {
                 emit submitFinished(true,"Спробу завершено без розрахованого бала. Результат потребує розбору викладача.");
                 reply->deleteLater(); return;
             }
             int score = doc.object()["score"].toInt();
             int total = m_questions.size();
-            m_submitted = true;
-            QFile::remove(m_answersPath);
             emit examScoreReceived(score, total);
             emit submitFinished(true, QString("Відповіді прийнято. Результат: %1 / 100. Висновок прокторингу надасть викладач.").arg(score));
         } else {
-            emit submitFinished(false, reply->errorString());
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403) {
+                m_submitted = true;
+                emit sessionTerminated();
+            } else {
+                emit submitFinished(false, reply->errorString());
+            }
         }
         reply->deleteLater();
     });

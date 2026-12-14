@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
 
 Page {
     id: root
@@ -19,7 +20,7 @@ Page {
         id: examTimer
         interval: 1000
         repeat:   true
-        running:  isLoaded && root.totalSeconds > 0
+        running:  isLoaded && !root.resultSuccess && root.totalSeconds > 0
         onTriggered: {
             root.totalSeconds = ExamVM.durationSeconds
             if (root.totalSeconds <= 0) submitExam()
@@ -34,31 +35,82 @@ Page {
 
     property bool resultSuccess: false
     property string saveStatus: ""
+    property var conflicts: ({})
+
+    function reviewNextConflict() {
+        for (let i = 0; i < questions.length; ++i) {
+            if (conflicts[questions[i].id] !== undefined) {
+                currentIndex = i
+                return
+            }
+        }
+    }
     property string loadError: ""
+    property int interruptedSession: 0
+    property url appealPhoto: ""
+    Dialogs.FileDialog {
+        id: photoPicker
+        nameFilters: ["Photos (*.jpg *.jpeg *.png)"]
+        onAccepted: root.appealPhoto = selectedFile
+    }
     property string resultMessage: ""
 
+    property bool submitting: false
+    readonly property bool showQuestions: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
+    readonly property bool canAnswer: showQuestions && !root.submitting
+    Timer {
+        id: deadlineRetry
+        interval: 10000
+        onTriggered: root.submitExam()
+    }
+
     function submitExam() {
-        examTimer.running = false
+        if (root.resultSuccess || !root.isLoaded) return
+        root.totalSeconds = ExamVM.durationSeconds
+        if (root.totalSeconds <= 0) {
+            confirmDialog.close()
+            mainWindow.exitExamMode()
+        }
+        if (root.submitting) return
+        root.submitting = true
         ExamVM.submitAnswers(root.answers)
     }
 
     Connections {
         target: ExamVM
+        function onResumeRequired(sessionId) { root.interruptedSession = sessionId }
+        function onResumeMessage(message) { root.loadError = message }
         function onExamLoaded() {
+            root.interruptedSession = 0
+            root.loadError = ""
             root.questions    = ExamVM.questions
             root.totalSeconds = ExamVM.durationSeconds
             root.answers = ExamVM.savedAnswers
+            root.conflicts = ExamVM.answerConflicts()
+            root.reviewNextConflict()
             root.isLoaded     = true
             if (root.totalSeconds > 0) mainWindow.enterExamMode()
             else submitExam()
         }
         function onSubmitFinished(success, message) {
+            root.submitting = false
+            if (root.resultSuccess) return
+            if (!success && ExamVM.durationSeconds <= 0) {
+                mainWindow.exitExamMode()
+                root.saveStatus = qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
+                deadlineRetry.restart()
+                return
+            }
             resultSuccess = success
             if (success) mainWindow.exitExamMode()
             resultMessage = message
             resultDialog.open()
         }
         function onExamLoadFailed(message) { root.loadError = message }
+        function onAnswersSaving() {
+            root.saveStatus = qsTr("Saving answers…")
+            if (!saveDelay.running) saveDelay.start()
+        }
         function onAnswersSaved(success) {
             if (success) { saveDelay.stop(); root.saveStatus = "Відповіді збережено" }
             else { root.saveStatus = "Очікуємо підтвердження збереження…"; if (!saveDelay.running) saveDelay.start() }
@@ -78,8 +130,50 @@ Page {
         spacing: 16
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
+        ColumnLayout {
+            visible: root.interruptedSession > 0 && !root.isLoaded
+            Layout.fillWidth: true
+            TextField {
+                id: reason
+                Layout.fillWidth: true
+                maximumLength: 1000
+                placeholderText: qsTr("Explain the interruption to your teacher")
+            }
+            RowLayout {
+                Button {
+                    text: root.appealPhoto.toString() ? qsTr("Remove photo") : qsTr("Attach photo (optional)")
+                    onClicked: {
+                        if (root.appealPhoto.toString()) root.appealPhoto = ""
+                        else photoPicker.open()
+                    }
+                }
+                Button {
+                    text: qsTr("Request permission")
+                    enabled: reason.text.trim().length > 0
+                    onClicked: ExamVM.requestResume(root.interruptedSession, reason.text, root.appealPhoto)
+                }
+                Button {
+                    text: qsTr("Repeat verification")
+                    onClicked: {
+                        const stack = root.StackView.view
+                        stack.pop(stack.get(stack.depth - 3))
+                    }
+                }
+            }
+        }
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Button { text: "Повторити підключення"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.showQuestions && Object.keys(root.conflicts).length > 0
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#92400e"
+                text: qsTr("Answers to review: %1. Server answers are selected. Choose an option to confirm.").arg(Object.keys(root.conflicts).length)
+            }
+            Button { text: qsTr("Review"); onClicked: root.reviewNextConflict() }
+        }
         Label { text: root.saveStatus; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         // Топ-панель
         Rectangle {
@@ -114,6 +208,7 @@ Page {
                     text: "Завершити іспит"
                     palette.button: "#E53E3E"
                     palette.buttonText: "white"
+                    enabled: root.canAnswer
                     onClicked: confirmDialog.open()
                 }
             }
@@ -136,6 +231,7 @@ Page {
         // Блок питання
         Rectangle {
             Layout.fillWidth: true
+            visible: root.showQuestions
             height: questionLabel.implicitHeight + 40
             color: "white"
             radius: 8
@@ -158,6 +254,7 @@ Page {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: root.showQuestions
             color: "transparent"
 
             Column {
@@ -170,9 +267,14 @@ Page {
                            : []
 
                     delegate: RadioDelegate {
-                        enabled: mainWindow.isExamActive && !root.resultSuccess
+                        objectName: "answerOption" + modelData.orderIndex
+                        enabled: root.canAnswer
                         width:         parent.width
-                        text:          modelData.text
+                        text: {
+                            const question = root.questions[root.currentIndex]
+                            const draft = question && root.conflicts[question.id]
+                            return draft === modelData.orderIndex ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
+                        }
                         font.pixelSize: 15
                         checked: {
                             if (!root.questions || root.questions.length <= root.currentIndex) return false;
@@ -186,6 +288,10 @@ Page {
                             let updated = Object.assign({}, root.answers);
                             updated[q.id] = modelData.orderIndex;
                             root.answers = updated;
+                            if (root.conflicts[q.id] !== undefined) {
+                                ExamVM.resolveAnswer(String(q.id))
+                                root.conflicts = ExamVM.answerConflicts()
+                            }
                             ExamVM.saveAnswers(root.answers);
                         }
                     }
@@ -199,7 +305,7 @@ Page {
 
             Button {
                 text: "← Назад"
-                enabled: root.currentIndex > 0
+                enabled: root.canAnswer && root.currentIndex > 0
                 onClicked: root.currentIndex--
             }
 
@@ -217,7 +323,7 @@ Page {
 
             Button {
                 text: "Далі →"
-                visible: root.currentIndex < root.questions.length - 1
+                visible: root.canAnswer && root.currentIndex < root.questions.length - 1
                 highlighted: true
                 onClicked: root.currentIndex++
             }
@@ -228,6 +334,7 @@ Page {
                 palette.button: "#2E7D32"
                 palette.buttonText: "white"
                 highlighted: true
+                enabled: root.canAnswer
                 onClicked: confirmDialog.open()
             }
         }
@@ -283,6 +390,6 @@ Page {
             }
         }
 
-        onAccepted: { if (root.resultSuccess) root.examFinished(); else if (root.totalSeconds > 0) examTimer.running = true }
+        onAccepted: { if (root.resultSuccess) root.examFinished() }
     }
 }

@@ -162,6 +162,26 @@ Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to
 
 ### Back-to-back exams and recovery
 
+**When the connection drops**, the running desktop client continues recording camera and screen clips to disk. It sends queued clips in sequence when the connection returns. The [Qt queue test](Client/tests/upload_queue_test.cpp) takes the receiver offline, queues four clips and verifies that a receipt for a different session cannot clear the final delivery request.
+
+**After a restart**, a student can explain the interruption and attach a photo in the desktop client. The examiner can authorize one continuation of the same attempt or close access to that exam, including unused attempts. The original deadline still applies. An interruption request that has not led to a resumed attempt by then closes access. The [Qt and Core integration test](tests/test_native_contract.py) verifies that edits from two client processes survive an approved restart.
+
+**Recorded camera review** runs in the background in the Compose deployment. It samples roughly one frame per second and marks intervals with no face, multiple faces or unclear images. The examiner checks flagged clips alongside the screen recording. An approved interruption can cover a gap between the last server contact and the authorized restart. The examiner must explicitly check the recordings before accepting the result. Missing numbered clips still count as incomplete.
+
+The [two-student integration test](tests/test_two_students.py) verified eight synthetic MP4 clips, including a delayed screen upload, and checked that the server required manual review of the flagged camera clips. This checks delivery and review behavior. Detection accuracy with real students and physical power failures still needs a supervised trial.
+
+**Classroom load with recorded camera review enabled.** A 10-student run checked 40 MP4 files. In the first 15-student run, one return-to-camera event arrived one sample late and failed the test. The background worker now yields to live analysis between samples. A repeat with the same assertions processed **450 of 450 live frames, 345 audio requests and 60 MP4 files** across 15 students with 100 questions each. No live camera ticks were skipped. Over 30 seconds of traffic, p95 latency was 344 ms for frames, 62 ms for audio, 52 ms for answer saves and 165 ms for the first 59 uploads. One screen clip was deliberately delayed. These synthetic measurements describe one CPU host and do not guarantee sustained capacity.
+
+**Crash and storage checks.** A Qt test feeds synthetic frames into the real MP4 recorder and exits the process abruptly during the second recording. The completed clip returned to the queue. The unfinished file was unreadable and remained on disk for review. The client rotates clips every 30 seconds and checks for at least 256 MiB of available space before opening each new file. A simulated low-space test verifies that the existing queue stays intact. A missing clip still prevents automatic confirmation of complete delivery.
+
+**Two devices and expired deadlines.** The [Core tests](tests/test_core_contract.py) start two independent logins for one student concurrently. Only one gets control. An approved restart belongs to the login that requested it. The [native client tests](tests/test_native_contract.py) simulate a failed authorization refresh and a separate outage through an accelerated deadline. The client reconnects without opening a second attempt, and late edits cannot replace the answers saved before the deadline.
+
+On resume, the client compares each local edit with the last known server answers and the current attempt. Independent changes are combined. If both copies changed the same answer differently, the server choice stays selected and the exam screen marks the local alternative for review. Older drafts lack a baseline, so differing choices also require review.
+
+The desktop client keeps a local draft until Core confirms the attempt ID and the latest answers. Rapid edits are combined while a save is in progress. The five-second timer retries unconfirmed changes and skips unchanged answers after confirmation. Heartbeats continue independently.
+
+The [Qt answer tests](Client/tests/answer_sync_test.cpp) interrupt a response mid-transfer, replay a draft after restarting the sync component and deliver an old acknowledgement during a new attempt. They also check that a damaged draft leaves the server answers intact. A local draft cannot extend an exam deadline. Core grades the answers it received in time.
+
 **30 attempts across three groups of ten** ran on the same API, Inference and PostgreSQL containers. Each group took a one-minute synthetic exam with 100 questions and a 20-second pause after submission. Across the three groups, the test checked 3,000 answers, 1,800 frames and 1,350 audio packets. After the last group finished, it downloaded **all 120 MP4 files and 30 previews again** and verified their SHA-256 hashes.
 
 | Group | Frame p95 | Audio p95 | Frames taking at least one second |

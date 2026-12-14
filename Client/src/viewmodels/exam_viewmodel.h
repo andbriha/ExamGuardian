@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include "input_blocker.h"
 #include "auth_service.h"
+#include "answer_sync.h"
 
 class ExamViewModel : public QObject {
     Q_OBJECT
@@ -34,6 +35,7 @@ public:
     Q_INVOKABLE void reportEnvironmentObservation(const QString &type, const QString &details);
     Q_INVOKABLE void login(const QString &login, const QString &password);
     Q_INVOKABLE void loadExam();
+    Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
     Q_INVOKABLE double catalogTimeMs() const { return m_catalogServerTime + (m_catalogClock.isValid() ? m_catalogClock.elapsed() : 0); }
     bool catalogLoading() const { return m_catalogLoading; }
@@ -44,6 +46,8 @@ public:
     Q_INVOKABLE void heartbeat();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
     QVariantList availableExams() const { return m_availableExams; }
+    Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
+    Q_INVOKABLE void resolveAnswer(const QString &question) { m_answerSync.resolve(question); }
     QVariantMap savedAnswers() const { return m_savedAnswers; }
     QString serverUrl() const;
     QVariantMap selectedExam() const { for (const auto &value : m_availableExams) { const auto exam=value.toMap(); if (exam["id"].toInt()==m_examId) return exam; } return {}; }
@@ -72,7 +76,10 @@ signals:
     void catalogLoadFailed(const QString &message);
     void selectedExamChanged();
     void examLoadFailed(const QString &message);
+    void resumeRequired(int sessionId);
+    void resumeMessage(const QString &message);
     void sessionTerminated();
+    void answersSaving();
     void answersSaved(bool success);
     void sessionIdChanged(int sessionId);
     void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
@@ -82,8 +89,7 @@ signals:
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
 
 private:
-
-
+    Q_INVOKABLE void refreshAuthorization();
     InputBlocker m_inputBlocker;
     AuthService  m_auth;
     QTimer m_refreshTimer;
@@ -101,12 +107,10 @@ private:
     double m_catalogServerTime = 0;
     QElapsedTimer m_catalogClock;
     QVariantMap m_savedAnswers;
-    QVariantMap m_latestAnswers;
-    bool m_saveInFlight = false;
+    AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
     QHash<QString,double> m_lastObservation;
-    QString m_answersPath;
     QString m_attemptToken;
     QString m_evidenceToken;
     int m_examId = 0;

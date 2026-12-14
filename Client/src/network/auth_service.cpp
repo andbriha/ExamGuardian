@@ -61,6 +61,12 @@ void AuthService::refresh(const QString &baseUrl) {
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (!status || status == 408 || status == 429 || status >= 500) {
+                emit refreshDeferred();
+                reply->deleteLater();
+                return;
+            }
             emit loginFailed("Сесія закінчилась, увійдіть знову");
             reply->deleteLater();
             return;

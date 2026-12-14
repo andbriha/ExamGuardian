@@ -47,8 +47,16 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
         var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
-        try { var session = await sessions.StartSessionAsync(dto); session.AttemptToken = tokens.Issue(session.StudentId,session.Id,session.ActiveClientId,false); session.EvidenceToken = tokens.Issue(session.StudentId,session.Id,session.EvidenceClientId!,true); return Ok(session); }
+        dto.LoginSession = User.FindFirst("sid")!.Value;
+        var active = await access.VisibleSessions(User).AsNoTracking()
+            .Where(s => s.ExamId == dto.ExamId && !s.IsFinished).FirstOrDefaultAsync();
+        if (active != null && tokens.Validate(Request.Headers["X-Session-Token"], active, false, dto.LoginSession))
+            dto.CurrentClientId = active.ActiveClientId;
+        try { var session = await sessions.StartSessionAsync(dto); session.AttemptToken = tokens.Issue(session.StudentId,session.Id,session.ActiveClientId,false,dto.LoginSession); session.EvidenceToken = tokens.Issue(session.StudentId,session.Id,session.EvidenceClientId!,true); return Ok(session); }
         catch (KeyNotFoundException) { return NotFound(); }
+        catch (BusinessLogicLayer.Services.ResumeRequiredException ex) {
+            return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
+        }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
@@ -77,7 +85,8 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
     public async Task<IActionResult> Terminate(int id)
     {
         if (!await access.CanReadAsync(User, id)) return NotFound();
-        return Ok(await sessions.TerminateAsync(id));
+        try { return Ok(await sessions.TerminateAsync(id)); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
     [HttpGet("{id:int}/preview")]
@@ -95,6 +104,24 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
     [HttpPost("{id:int}/review"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Review(int id, SessionReview request) {
         if (!await access.CanReadAsync(User,id)) return NotFound();
+        if (request.Verdict == "Accepted" && !request.RecordingChecked)
+        {
+            var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
+            if (Core.Services.ApprovedInterruptions.Read(attempt).Count > 0)
+                return Conflict(new { code = "check_recording", message =
+                    "Review camera and screen recordings around each approved interruption. Delivery can include an authorized gap." });
+        }
+        if (request.Verdict == "Accepted" && Core.Services.RecordingReview.Enabled)
+        {
+            var manifest = await access.VisibleSessions(User).Where(s => s.Id == id)
+                .Select(s => s.EvidenceManifestJson).SingleOrDefaultAsync();
+            var review = Core.Services.RecordingReview.Summarize(id, manifest);
+            if (review.Pending)
+                return Conflict(new { message = "Wait for the recorded camera review to finish." });
+            if (!request.RecordingChecked && review.Flagged.Count > 0)
+                return Conflict(new { code = "check_recording", message =
+                    $"Review camera clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
+        }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
         try { return Ok(await sessions.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
@@ -102,4 +129,4 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
     }
 }
 
-public record SessionReview(string Verdict, string Notes, string? ExpectedVersion);
+public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false);

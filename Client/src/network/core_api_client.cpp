@@ -5,6 +5,8 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QSaveFile>
+#include <QStorageInfo>
+#include <utility>
 #include <QUuid>
 #include <QCryptographicHash>
 #include "client_config.h"
@@ -54,6 +56,7 @@ void CoreApiClient::setAuthToken(const QString &token) {
     // A reply belongs to the queue that created it. Disconnect before abort(),
     // which may synchronously emit finished with an index from the old queue.
     m_retryTimer.stop();
+    m_deferredManifests.clear();
     for (auto *reply : m_manager->findChildren<QNetworkReply *>()) {
         reply->disconnect(this);
         if (reply->isRunning()) reply->abort();
@@ -61,6 +64,7 @@ void CoreApiClient::setAuthToken(const QString &token) {
     }
     for (auto *player : findChildren<QMediaPlayer *>(QString(), Qt::FindDirectChildrenOnly)) {
         player->disconnect(this);
+        for (auto *timer : player->findChildren<QTimer *>()) timer->disconnect(this);
         player->deleteLater();
     }
     m_uploadInFlight = false;
@@ -68,6 +72,7 @@ void CoreApiClient::setAuthToken(const QString &token) {
     m_attemptToken.clear();
     m_evidenceTokens = {};
     m_queue = {};
+    m_recoveryQueue = {};
     m_queuePath = queuePath;
     if (queuePath.isEmpty()) { emit pendingUploadsChanged(0); return; }
     QDir().mkpath(directory);
@@ -76,20 +81,46 @@ void CoreApiClient::setAuthToken(const QString &token) {
     QFile manifest(m_queuePath);
     if (manifest.open(QIODevice::ReadOnly)) m_queue = QJsonDocument::fromJson(manifest.readAll()).array();
     emit pendingUploadsChanged(m_queue.size());
-    for (const auto &value : m_queue) {
-        const auto entry=value.toObject();
-        if (!entry.contains("ready") || entry["ready"].toBool() || entry["kind"].toString()=="finalize") continue;
-        auto *player=new QMediaPlayer(this);
-        connect(player,&QMediaPlayer::durationChanged,this,[this,player,entry](qint64 duration) {
-            if (duration <= 0) return;
-            uploadVideoChunk(entry["sessionId"].toString(),entry["chunkIndex"].toInt(),entry["path"].toString(),entry["stream"].toString(),entry["startOffsetSeconds"].toDouble(),duration/1000.0);
-            player->deleteLater();
-        });
-        connect(player,&QMediaPlayer::errorOccurred,this,[this,player,entry](QMediaPlayer::Error,const QString &) { markUnrecoverable(entry["path"].toString(),"Незавершений запис потребує перевірки. Його збережено на цьому ПК."); player->deleteLater(); });
-        player->setSource(QUrl::fromLocalFile(entry["path"].toString()));
+    // Probe one interrupted file at a time. A broken clip must not stall later uploads.
+    for (const auto &item : std::as_const(m_queue)) {
+        const auto entry = item.toObject();
+        if (entry.contains("ready") && !entry["ready"].toBool() && !entry["unrecoverable"].toBool())
+            m_recoveryQueue.append(entry);
     }
+    recoverNextRecording();
     pumpUploads();
 }
+
+void CoreApiClient::recoverNextRecording() {
+    if (!m_recoveryQueue.isEmpty()) {
+        const auto entry = m_recoveryQueue.takeAt(0).toObject();
+        auto *player = new QMediaPlayer(this);
+        auto *timeout = new QTimer(player);
+        // finish() stops the timer and ignores any later signal.
+        auto finish = [this, player, timeout, entry](qint64 duration) {
+            if (!timeout->isActive()) return;
+            timeout->stop();
+            player->disconnect(this);
+            player->deleteLater();
+            const auto path = entry["path"].toString();
+            if (duration > 0) {
+                uploadVideoChunk(entry["sessionId"].toString(), entry["chunkIndex"].toInt(), path,
+                                 entry["stream"].toString(), entry["startOffsetSeconds"].toDouble(), duration / 1000.0);
+            } else {
+                markUnrecoverable(path, tr("An unfinished clip could not be read. The recording gap requires review."));
+            }
+            QTimer::singleShot(0, this, [this, owner=m_queuePath] {
+                if (owner == m_queuePath) recoverNextRecording();
+            });
+        };
+        connect(player, &QMediaPlayer::durationChanged, this, [finish](qint64 ms) { if (ms > 0) finish(ms); });
+        connect(player, &QMediaPlayer::errorOccurred, this, [finish] { finish(0); });
+        connect(timeout, &QTimer::timeout, this, [finish] { finish(0); });
+        timeout->start(15000);
+        player->setSource(QUrl::fromLocalFile(entry["path"].toString()));
+    }
+}
+
 void CoreApiClient::setAttemptTokens(int sessionId, const QString &attempt, const QString &evidence) {
     if (m_queuePath.isEmpty()) return;
     m_attemptToken=attempt;
@@ -98,13 +129,14 @@ void CoreApiClient::setAttemptTokens(int sessionId, const QString &attempt, cons
     if (!file.open(QIODevice::WriteOnly)) { emit videoUploadFailed("Не вдалося зберегти дозвіл доставки запису."); return; }
     file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner);
     const auto protectedTokens = protectLocalTokens(QJsonDocument(m_evidenceTokens).toJson());
-    if (protectedTokens.isEmpty() || file.write(protectedTokens)<0 || !file.commit()) emit videoUploadFailed("Не вдалося зберегти дозвіл доставки запису.");
+    if (protectedTokens.isEmpty() || file.write(protectedTokens) != protectedTokens.size() || !file.commit()) emit videoUploadFailed("Не вдалося зберегти дозвіл доставки запису.");
     pumpUploads();
 }
 bool CoreApiClient::persistQueue() {
     if (m_queuePath.isEmpty()) return false;
     QSaveFile file(m_queuePath);
-    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(m_queue).toJson()) < 0 || !file.commit())
+    const auto bytes = QJsonDocument(m_queue).toJson(QJsonDocument::Compact);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         { emit videoUploadFailed("Не вдалося зберегти чергу відео на диску."); return false; }
     emit pendingUploadsChanged(m_queue.size()); return true;
 }
@@ -123,8 +155,17 @@ void CoreApiClient::uploadVideoChunk(const QString &sessionId, int chunkIndex, c
     m_queue.append(QJsonObject{{"sessionId",sessionId},{"chunkIndex",chunkIndex},{"path",filePath},{"ready",true},{"stream",stream},{"startOffsetSeconds",startOffsetSeconds},{"durationSeconds",durationSeconds}});
     if (persistQueue()) pumpUploads();
 }
+qint64 CoreApiClient::availableRecordingBytes() const {
+    return QStorageInfo(QFileInfo(m_queuePath).absolutePath()).bytesAvailable();
+}
+
 QString CoreApiClient::beginRecording(int sessionId, const QString &stream, int index, double offset) {
     if (m_queuePath.isEmpty() || sessionId <= 0) return {};
+    // Leave space for the queue, drafts and final recorder writes.
+    if (availableRecordingBytes() < 256LL * 1024 * 1024) {
+        emit videoUploadFailed(tr("Recording paused. Free at least 256 MiB of local storage."));
+        return {};
+    }
     const auto path = QFileInfo(m_queuePath).absolutePath() + QString("/%1_%2_%3_%4.mp4").arg(stream).arg(sessionId).arg(index).arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
     m_queue.append(QJsonObject{{"sessionId",QString::number(sessionId)},{"chunkIndex",index},{"path",path},{"ready",false},{"stream",stream},{"startOffsetSeconds",offset}});
     if (!persistQueue()) { m_queue.removeLast(); return {}; }
@@ -137,16 +178,40 @@ void CoreApiClient::finalizeEvidence(int sessionId, int cameraLast, int screenLa
 }
 void CoreApiClient::fetchNextChunkIndex(int sessionId) {
     if (m_queuePath.isEmpty()) return;
-    QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/video/%1/chunks").arg(sessionId)));
+    m_startingIndices.clear();
+    // Upload receipts may remove local entries while the two server requests are in flight.
+    for (const auto &value : std::as_const(m_queue)) {
+        const auto entry = value.toObject();
+        if (entry["sessionId"].toString().toInt() != sessionId || !entry.contains("chunkIndex")) continue;
+        const auto stream = entry["stream"].toString();
+        m_startingIndices[stream] = qMax(m_startingIndices.value(stream), entry["chunkIndex"].toInt());
+    }
+    fetchStreamIndex(sessionId, "camera", 0);
+}
+
+void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, int cameraIndex) {
+    QNetworkRequest req(QUrl(clientServerUrl() + QString("/api/video/%1/chunks?stream=%2").arg(sessionId).arg(stream)));
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", m_evidenceTokens[QString::number(sessionId)].toString().toUtf8());
     auto *reply = m_manager->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this,reply,sessionId]() {
-        if (reply->error() != QNetworkReply::NoError) { emit videoUploadFailed("Не вдалося отримати стан відеозапису."); reply->deleteLater(); return; }
-        int last = 0;
-        for (const auto &value : QJsonDocument::fromJson(reply->readAll()).array()) last = qMax(last, value.toObject()["chunkIndex"].toInt());
-        for (const auto &value : m_queue) { const auto entry = value.toObject(); if (entry["sessionId"].toString().toInt() == sessionId) last = qMax(last, entry["chunkIndex"].toInt()); }
-        emit recordingReady(last + 1);
+    connect(reply, &QNetworkReply::finished, this, [this,reply,sessionId,stream,cameraIndex,attempt=m_attemptToken]() {
+        if (attempt != m_attemptToken) { reply->deleteLater(); return; }
+        const auto clips = QJsonDocument::fromJson(reply->readAll());
+        if (reply->error() != QNetworkReply::NoError || !clips.isArray()) {
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            reply->deleteLater();
+            emit videoUploadFailed(tr("Could not verify the recording position. Check your connection."));
+            if (!status || status == 401 || status == 408 || status == 429 || status >= 500) {
+                QTimer::singleShot(5000, this, [this, sessionId, attempt] {
+                    if (attempt == m_attemptToken) fetchNextChunkIndex(sessionId);
+                });
+            }
+            return;
+        }
+        int last = m_startingIndices.value(stream);
+        for (const auto &value : clips.array()) last = qMax(last, value.toObject()["chunkIndex"].toInt());
+        if (stream == "camera") fetchStreamIndex(sessionId, "screen", last + 1);
+        else emit recordingReady(cameraIndex, last + 1);
         reply->deleteLater();
     });
 }
@@ -160,6 +225,7 @@ void CoreApiClient::pumpUploads() {
             || (candidate.contains("ready") && !candidate["ready"].toBool())) continue;
         bool waiting=false;
         if(candidate["kind"].toString()=="finalize") {
+            if (m_deferredManifests.contains(candidate["sessionId"].toString())) continue;
             for(int i=0;i<queueIndex;++i) {
                 const auto prior=m_queue[i].toObject();
                 if(prior["sessionId"]==candidate["sessionId"] && !prior["unrecoverable"].toBool() && !prior["blocked"].toBool()) {waiting=true;break;}
@@ -182,8 +248,11 @@ void CoreApiClient::pumpUploads() {
             m_uploadInFlight=false;
             const auto ack=QJsonDocument::fromJson(reply->readAll()).object();
             if (reply->error()==QNetworkReply::NoError && ack["eventId"].toString()==entry["payload"].toObject()["eventId"].toString()) {
-                m_queue.removeAt(queueIndex); if (!persistQueue()) m_queue.insert(queueIndex,entry);
-                else QTimer::singleShot(0,this,[this]{pumpUploads();});
+                m_queue.removeAt(queueIndex);
+                if (!persistQueue()) {
+                    m_queue.insert(queueIndex,entry);
+                    m_retryTimer.start(15000);
+                } else QTimer::singleShot(0,this,[this]{pumpUploads();});
             } else {
                 const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 emit videoUploadFailed("Спостереження збережено локально; доставка не підтверджена.");
@@ -201,11 +270,40 @@ void CoreApiClient::pumpUploads() {
         auto *reply = m_manager->post(req,QJsonDocument(QJsonObject{{"camera",entry["camera"]},{"screen",entry["screen"]}}).toJson());
         connect(reply,&QNetworkReply::finished,this,[this,reply,entry,queueIndex] {
             m_uploadInFlight=false;
-            if (reply->error()==QNetworkReply::NoError) { const auto ack=QJsonDocument::fromJson(reply->readAll()).object(); m_queue.removeAt(queueIndex); if (!persistQueue()) m_queue.insert(queueIndex,entry); else { emit evidenceFinalized(ack["status"].toString()); QTimer::singleShot(0,this,[this]{pumpUploads();}); } }
+            const auto receipt = QJsonDocument::fromJson(reply->readAll()).object();
+            const auto delivery = receipt["status"].toString();
+            const bool confirmed = reply->error() == QNetworkReply::NoError
+                && receipt["sessionId"].toInt() == entry["sessionId"].toString().toInt()
+                && (delivery == "Delivered" || delivery == "Partial");
+            if (confirmed) {
+                m_queue.removeAt(queueIndex);
+                if (!persistQueue()) {
+                    m_queue.insert(queueIndex, entry);
+                    m_retryTimer.start(15000);
+                } else {
+                    emit evidenceFinalized(delivery);
+                    QTimer::singleShot(0, this, [this] { pumpUploads(); });
+                }
+            }
             else {
                 const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 emit videoUploadFailed("Стан доставки доказів не підтверджено (HTTP "+QString::number(status)+").");
-                if(status==400 || status==403 || status==404 || status==409) {auto blocked=entry;blocked["blocked"]=true;m_queue[queueIndex]=blocked;persistQueue();QTimer::singleShot(0,this,[this]{pumpUploads();});}
+                // An earlier client may still be waiting for the attempt to finish.
+                // Keep its manifest on disk without blocking subsequent media uploads.
+                if (status == 409) {
+                    const auto id = entry["sessionId"].toString();
+                    m_deferredManifests.insert(id);
+                    QTimer::singleShot(15000, this, [this, id, owner=m_queuePath] {
+                        if (owner == m_queuePath && m_deferredManifests.remove(id)) pumpUploads();
+                    });
+                    QTimer::singleShot(0, this, [this]{ pumpUploads(); });
+                } else if (status == 400 || status == 403 || status == 404) {
+                    auto blocked = entry;
+                    blocked["blocked"] = true;
+                    m_queue[queueIndex] = blocked;
+                    persistQueue();
+                    QTimer::singleShot(0, this, [this]{ pumpUploads(); });
+                }
                 else if(status!=401)m_retryTimer.start(15000);
             }
             reply->deleteLater();
@@ -236,7 +334,7 @@ void CoreApiClient::pumpUploads() {
         const bool confirmed = ack["stream"].toString() == entry["stream"].toString() && reply->error() == QNetworkReply::NoError && ack["sha256"].toString().toLatin1() == expectedHash && ack["chunkIndex"].toInt() == entry["chunkIndex"].toInt() && ack["sessionId"].toInt() == entry["sessionId"].toString().toInt();
         if (confirmed) {
             m_queue.removeAt(queueIndex);
-            if (!persistQueue()) { m_queue.insert(queueIndex,entry); reply->deleteLater(); return; }
+            if (!persistQueue()) { m_queue.insert(queueIndex,entry); m_retryTimer.start(15000); reply->deleteLater(); return; }
             file->close(); QFile::remove(filePath); m_retrySeconds = 1;
             emit videoUploadedSuccessfully(filePath);
             QTimer::singleShot(0, this, [this] { pumpUploads(); });

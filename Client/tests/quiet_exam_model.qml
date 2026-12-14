@@ -13,16 +13,23 @@ QtObject {
     property string technicalStatus: ""
     property string uploadStatus: "Матеріалів у черзі: 12"
     property int pendingVideoUploads: 12
+    signal resumeRequired(int sessionId)
+    signal resumeMessage(string message)
     signal examLoaded()
     signal submitFinished(bool success, string message)
     signal examLoadFailed(string message)
+    signal answersSaving()
     signal answersSaved(bool success)
     signal sessionTerminated()
     signal prohibitedProcessAlert(string processName)
     function loadExam() {}
+    property var pendingConflicts: ({})
+    function answerConflicts() { return pendingConflicts }
+    function resolveAnswer(question) { pendingConflicts = ({}) }
     function saveAnswers(answers) {}
     function heartbeat() {}
-    function submitAnswers(answers) {}
+    property int submissions: 0
+    function submitAnswers(answers) { submissions++ }
     function enterExamMode() {}
-    function exitExamMode() {}
+    function exitExamMode() { isExamActive = false }
 }
