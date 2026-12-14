@@ -7,36 +7,13 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { ExamService, ExamDto } from '../../../services/exam.service';
-import { StudentService, StudentDto } from '../../../services/student.service';
 import { ViolationService, ViolationAlertDto } from '../../../services/violation.service';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 import { SessionService } from '../../../services/session.service';
 
-export interface StudentSessionView {
-  sessionId: number;
-  studentId: string;
-  name: string;
-  progress: string;
-  status: 'ok' | 'warn' | 'offline';
-  violationCount: number;
-  analysisStatus: string;
-  evidenceStatus: string;
-  audioStatus: string;
-  score?: number;
-  isFinished?: boolean;
-  resumeRequested?: boolean;
-}
-
-export interface AlertView {
-  id: string;
-  sessionId: number;
-  time: string;
-  type: string;
-  studentName: string;
-  conf: number;
-  relativeSec: number;
-  raw: ViolationAlertDto;
-}
+import { AlertQueue, AlertView } from './alert-queue';
+import { AttemptDecisions } from './attempt-decisions';
+import { liveRoster, StudentSessionView } from './live-roster';
 
 @Component({
   selector: 'app-monitor',
@@ -59,18 +36,10 @@ export class MonitorComponent implements OnInit, OnDestroy {
   
   students: StudentSessionView[] = [];
   selectedSession: StudentSessionView | null = null;
-  alerts: AlertView[] = [];
-  alertsError = '';
-  alertsUpdatedAt: Date | null = null;
-  alertsLoading = false;
-  queueFilter = 'new';
-  queueSearch = '';
-  get visibleAlerts(): AlertView[] {
-    const search = this.queueSearch.trim().toLocaleLowerCase();
-    return this.alerts.filter(a => (!search || `${a.studentName} ${a.type}`.toLocaleLowerCase().includes(search)) &&
-      (this.queueFilter === 'all' || (this.queueFilter === 'waiting' ? a.raw.reviewDecision === 'InsufficientEvidence' : a.raw.reviewDecision !== 'InsufficientEvidence')));
-  }
-  
+  readonly queue: AlertQueue;
+  readonly decisions: AttemptDecisions;
+  rosterError = '';
+
   // Video & Timeline states
   sessionViolations: ViolationAlertDto[] = [];
   readonly player: EvidencePlayer;
@@ -83,20 +52,21 @@ export class MonitorComponent implements OnInit, OnDestroy {
   private previewRequest?: Subscription;
   private finalPreviewLoaded = false;
   private initialSessionId: number | null = null;
-  isLoading = true;
   private readonly destroyed = new Subject<void>();
   private observationsRequest?: Subscription;
-  private sessionsPending = false;
+  private rosterRequest?: Subscription;
   private pollInterval: any = null;
 
   constructor(
     private route: ActivatedRoute,
     private examService: ExamService,
-    private studentService: StudentService,
     private violationService: ViolationService,
     private sessionService: SessionService,
     private cdr: ChangeDetectorRef
   ) {
+    const changed = () => this.cdr.detectChanges();
+    this.queue = new AlertQueue(violationService, type => this.getViolationLabel(type), this.destroyed, changed);
+    this.decisions = new AttemptDecisions(sessionService, this.destroyed, changed, () => this.reloadAfterDecision());
     this.player = new EvidencePlayer(
       violationService,
       () => this.videoRef?.nativeElement,
@@ -123,7 +93,6 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   loadData() {
-    this.isLoading = true;
     const numId = this.examId ? parseInt(this.examId, 10) : NaN;
     if (!isNaN(numId)) {
       this.examService.getById(numId).pipe(takeUntil(this.destroyed)).subscribe({
@@ -140,52 +109,54 @@ export class MonitorComponent implements OnInit, OnDestroy {
     }
   }
 
-  private loadSessions(examIdNum: number) {
-    if (this.sessionsPending) return;
-    this.sessionsPending = true;
-    this.sessionService.getLiveAttempts(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
+  private reloadAfterDecision(): void {
+    // An earlier poll can still contain the pre-decision status.
+    this.rosterRequest?.unsubscribe();
+    this.loadSessions(Number(this.examId));
+  }
+
+  private loadSessions(examIdNum: number): void {
+    if (this.rosterRequest && !this.rosterRequest.closed) return;
+    this.rosterRequest = this.sessionService.getLiveAttempts(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
       next: (sessions) => {
-        this.sessionsPending = false;
-        const relevant = examIdNum > 0 ? sessions.filter(s => s.examId === examIdNum) : sessions;
-        if (relevant && relevant.length > 0) {
-          this.students = relevant.map((s, idx) => ({
-            sessionId: s.id, studentId: s.studentId,
-            resumeRequested: s.status === 'ResumeRequested',
-            name: s.studentName || `Студент #${s.studentId.substring(0, 8)}`,
-            progress: s.isFinished ? 'Завершено' : 'Складання',
-            status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : s.pendingObservationCount + s.confirmedObservationCount > 0 ? 'warn' : 'ok',
-            violationCount: s.violationCount,
-            analysisStatus: s.isFinished && s.lastAnalysisAt ? "Кадри надходили; перевірте записи" : s.lastAnalysisAt && Date.now()-Date.parse(s.lastAnalysisAt) < 30000 ? "Камера аналізується" : "Аналіз камери не підтверджено",
-            evidenceStatus: s.evidenceStatus,
-            audioStatus: s.isFinished && s.lastAudioAt ? "Аудіо надходило; перевірте записи" : s.lastAudioAt && Date.now()-Date.parse(s.lastAudioAt) < 30000 ? "Аудіо аналізується" : "Аудіоаналіз не підтверджено",
-            isFinished: s.isFinished, score: s.score ?? undefined
-          }));
-          if (this.selectedSession) {
-            this.selectedSession = this.students.find(s => s.sessionId === this.selectedSession!.sessionId) || null;
-            this.refreshSelectedEvidence();
-          }
-          // Auto select first session
-          if (!this.selectedSession && this.students.length > 0) {
-            this.selectSession(this.students.find(s => s.sessionId === this.initialSessionId) || this.students[0]);
-          }
-        } else {
-          this.students = [];
-          this.selectedSession = null;
-          this.observationsRequest?.unsubscribe();
-          this.player.clear();
-          this.sessionViolations = [];
-          this.activeViolationMarker = null;
-          this.clearPreview();
-        }
-        this.refreshAlerts();
+        this.rosterError = '';
+        this.students = liveRoster(sessions, examIdNum);
+        this.queue.setRoster(this.students);
+        this.syncSelection();
+        this.queue.refresh();
+        this.cdr.detectChanges();
       },
       error: () => {
-        this.sessionsPending = false;
-        this.evidenceError = "Дані сесій тимчасово недоступні.";
-        this.students = [];
-        this.refreshAlerts();
+        this.rosterError = "Дані сесій тимчасово недоступні.";
+        this.cdr.detectChanges();
       }
     });
+  }
+
+  private syncSelection(): void {
+    const current = this.students.find(s => s.sessionId === this.selectedSession?.sessionId);
+    if (current) {
+      if (this.selectedSession?.resumeRequested && !current.resumeRequested) {
+        this.decisions.select(current.sessionId);
+      }
+      this.selectedSession = current;
+      this.refreshSelectedEvidence();
+      return;
+    }
+
+    const next = this.students.find(s => s.sessionId === this.initialSessionId) ?? this.students[0];
+    if (next) {
+      this.selectSession(next);
+      return;
+    }
+
+    this.selectedSession = null;
+    this.decisions.select();
+    this.observationsRequest?.unsubscribe();
+    this.player.clear();
+    this.sessionViolations = [];
+    this.activeViolationMarker = null;
+    this.clearPreview();
   }
 
   selectSession(st: StudentSessionView, target?: ViolationAlertDto) {
@@ -193,6 +164,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
     this.clearPreview();
     this.evidenceError = '';
     this.selectedSession = st;
+    this.decisions.select(st.sessionId);
     this.sessionViolations = [];
     this.activeViolationMarker = target ?? null;
     this.player.load(st.sessionId, this.player.stream, target?.relativeTimestampSeconds);
@@ -225,40 +197,6 @@ export class MonitorComponent implements OnInit, OnDestroy {
     this.activeViolationMarker = null;
   }
 
-  refreshAlerts() {
-    if (this.alertsLoading) return;
-    this.alertsLoading = true;
-    this.violationService.getUnreviewed().pipe(takeUntil(this.destroyed)).subscribe({
-      next: (unreviewed) => {
-        this.alertsLoading = false; this.alertsError = ''; this.alertsUpdatedAt = new Date();
-        this.isLoading = false;
-        if (unreviewed && unreviewed.length > 0) {
-          const rank = {Intervention: 0, Warning: 1, Observation: 2};
-          this.alerts = unreviewed.filter(u => this.students.some(s => s.sessionId === u.examSessionId))
-            .sort((a,b) => rank[observationPriority(a)]-rank[observationPriority(b)] || Date.parse(a.timestamp)-Date.parse(b.timestamp)).map(u => ({
-            id: u.id.toString(),
-            sessionId: u.examSessionId,
-            time: new Date(u.timestamp).toLocaleTimeString(),
-            type: this.getViolationLabel(u.violationType),
-            studentName: this.students.find(s => s.sessionId === u.examSessionId)?.name || `Сесія #${u.examSessionId}`,
-            conf: Math.round(u.confidence * 100),
-            relativeSec: u.relativeTimestampSeconds,
-            raw: u
-          }));
-        } else {
-          this.alerts = [];
-        }
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.alertsLoading = false;
-        this.alertsError = "Не вдалося оновити чергу. Показано останні отримані дані.";
-        this.isLoading = false;
-        this.cdr.detectChanges();
-      }
-    });
-  }
-
   seekToViolation(v: ViolationAlertDto): void {
     this.evidenceError = '';
     if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
@@ -282,28 +220,16 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }
-  appeal?: { id: number; reason: string; photo?: string; at: string };
-
-  showAppeal(id: number): void {
-    this.sessionService.appeal(id).pipe(takeUntil(this.destroyed)).subscribe({
-      next: data => { this.appeal = {id, ...data}; this.cdr.detectChanges(); },
-      error: () => { this.evidenceError = 'Cannot load request.'; this.cdr.detectChanges(); }
-    });
-  }
-
   decideAppeal(id: number, allow: boolean): void {
     const notes = prompt(allow ? 'Reason for allowing continuation' : 'Reason for failing this exam and closing access');
-    if (!notes?.trim() || this.appeal?.id !== id) return;
-    this.sessionService.decideAppeal(id, allow, notes.trim(), this.appeal.at).pipe(takeUntil(this.destroyed)).subscribe({
-      next: () => { this.appeal = undefined; this.loadSessions(Number(this.examId)); },
-      error: () => { this.evidenceError = 'Decision not saved. Refresh the request.'; this.cdr.detectChanges(); }
-    });
+    this.decisions.decide(id, allow, notes ?? '');
   }
 
   terminateSelected(): void {
     if (!this.selectedSession || !confirm('Припинити цю спробу? Відповіді та докази залишаться у системі.')) return;
-    this.sessionService.terminate(this.selectedSession.sessionId).pipe(takeUntil(this.destroyed)).subscribe({next: () => this.loadSessions(Number(this.examId)),error: () => { this.evidenceError = 'Не вдалося припинити спробу.'; this.cdr.detectChanges(); }});
+    this.decisions.terminate(this.selectedSession.sessionId);
   }
+
   private clearPreview(): void {
     this.previewRequest?.unsubscribe();
     this.finalPreviewLoaded = false;

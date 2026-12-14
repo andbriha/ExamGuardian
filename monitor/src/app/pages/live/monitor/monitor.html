@@ -6,10 +6,12 @@
     </div>
     <div class="stats">
       <span>Учасників: <strong>{{ students.length }}</strong></span>
-      <span>Сигналів до перевірки: <strong style="color: #ef4444;">{{ alerts.length }}</strong></span>
+      <span>Сигналів до перевірки: <strong style="color: #ef4444;">{{ queue.alerts().length }}</strong></span>
     </div>
   </div>
 
+  <p *ngIf="rosterError" role="alert">{{ rosterError }}</p>
+  <p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
   <div class="grid-layout">
     <!-- 1. Left Panel: Students & Sessions -->
     <div class="panel students-panel">
@@ -57,16 +59,16 @@
       </div>
 
       <div *ngIf="previewUrl"><h3>Останній кадр камери</h3><img [src]="previewUrl" alt="Останній отриманий кадр вибраної сесії" style="max-width:100%;max-height:240px"><p>Час отримання: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'невідомий' }}. Кадр може бути застарілим при втраті зв’язку.</p></div>
-      <button *ngIf="!selectedSession?.resumeRequested && selectedSession?.progress === 'Складання'" (click)="terminateSelected()">Припинити спробу</button>
+      <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" (click)="terminateSelected()">Припинити спробу</button>
       <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Запис екрана</button></div>
       <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
       @if (selectedSession?.resumeRequested) {
-        <button (click)="showAppeal(selectedSession!.sessionId)">Review interruption</button>
-        @if (appeal && appeal.id === selectedSession?.sessionId) {
-          <p>{{ appeal.at | date:'medium' }} · {{ appeal.reason }}</p>
-          @if (appeal.photo) { <img [src]="'data:image/jpeg;base64,' + appeal.photo" alt="Student attachment" style="max-width:100%;max-height:240px"> }
-          <button (click)="decideAppeal(appeal.id, true)">Allow continuation</button>
-          <button (click)="decideAppeal(appeal.id, false)">Fail and close access</button>
+        <button [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(selectedSession!.sessionId)">Review interruption</button>
+        @if (decisions.appeal && decisions.appeal.id === selectedSession?.sessionId) {
+          <p>{{ decisions.appeal.at | date:'medium' }} · {{ decisions.appeal.reason }}</p>
+          @if (decisions.appeal.photo) { <img [src]="'data:image/jpeg;base64,' + decisions.appeal.photo" alt="Student attachment" style="max-width:100%;max-height:240px"> }
+          <button [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, true)">Allow continuation</button>
+          <button [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, false)">Fail and close access</button>
         }
       }
       @for (clip of player.chunks; track clip.chunkIndex) {
@@ -191,13 +193,13 @@
     <div class="panel alert-panel">
       <h3>Спостереження до перевірки</h3>
       <p>Пріоритет означає потребу в увазі, а не доведене порушення. Студент цих сигналів не бачить.</p>
-      <label>Пошук<input [(ngModel)]="queueSearch" placeholder="Студент або спостереження"></label>
-      <label>Черга<select [(ngModel)]="queueFilter"><option value="new">Нові</option><option value="waiting">Очікують матеріалів</option><option value="all">Усі відкриті</option></select></label>
-      <p *ngIf="alertsError" role="alert">{{ alertsError }} <button (click)="refreshAlerts()" [disabled]="alertsLoading">Повторити</button></p>
-      <p *ngIf="alertsUpdatedAt">Оновлено: {{ alertsUpdatedAt | date:'HH:mm:ss' }}</p>
-      <p *ngIf="alertsLoading && !alertsUpdatedAt" role="status">Завантаження черги…</p>
+      <label>Пошук<input [(ngModel)]="queue.search" placeholder="Студент або спостереження"></label>
+      <label>Черга<select [(ngModel)]="queue.filter"><option value="new">Нові</option><option value="waiting">Очікують матеріалів</option><option value="all">Усі відкриті</option></select></label>
+      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button (click)="queue.refresh()" [disabled]="queue.loading">Повторити</button></p>
+      <p *ngIf="queue.updatedAt">Оновлено: {{ queue.updatedAt | date:'HH:mm:ss' }}</p>
+      <p *ngIf="queue.loading && !queue.updatedAt" role="status">Завантаження черги…</p>
       <div class="list">
-        @for (a of visibleAlerts; track a.id) {
+        @for (a of queue.visible(); track a.id) {
           <div class="alert-card" [attr.data-priority]="observationPriority(a.raw)" (click)="onAlertClicked(a)">
             <div class="priority-label">{{ priorityLabel(a.raw) }}</div>
             <div class="a-top">
@@ -218,7 +220,7 @@
             </div>
           </div>
         }
-        @if (visibleAlerts.length === 0 && !alertsError && !alertsLoading) {
+        @if (queue.visible().length === 0 && !queue.error && !queue.loading) {
           <div style="padding: 32px; text-align: center; color: #64748b;">
             У вибраній черзі немає спостережень за цими умовами. Повноту записів перевіряйте окремо.
           </div>
