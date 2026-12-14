@@ -298,6 +298,10 @@ The [attempt isolation test](tests/test_core_contract.py) starts a second attemp
 
 | Responsibility | Implementation |
 |---|---|
+| Starting an attempt, rotating recordings and waiting for both streams to close | [ExamSession](Client/qml/session/ExamSession.qml) |
+| Camera preview, microphone and screen capture | [ExamCapture](Client/qml/session/ExamCapture.qml) |
+| Reserving and closing individual camera or screen files | [RecordingStream](Client/qml/session/RecordingStream.qml) |
+| Periodic environment checks during an attempt | [EnvironmentMonitor](Client/qml/session/EnvironmentMonitor.qml) |
 | Exam cards, selection lookup and server time | [ExamCatalog](Client/src/network/exams/exam_catalog.cpp) |
 | A student's explanation and optional photo after an interruption | [InterruptionClient](Client/src/network/exams/interruption_client.cpp) |
 | Queues by server and student, saved delivery tokens and upload order | [UploadStore](Client/src/network/recordings/upload_store.cpp) |
@@ -305,6 +309,8 @@ The [attempt isolation test](tests/test_core_contract.py) starts a second attemp
 | Sending clips, observations and finalization requests, then checking receipts | [CoreApiClient](Client/src/network/core_api_client.cpp) |
 
 The [catalog tests](Client/tests/exam_catalog_test.cpp) check that a clock update leaves unchanged exam cards in place. The [recording tests](Client/tests/upload_queue_test.cpp) cover interrupted uploads, switching students and independent camera and screen numbering. A local clip is removed only after the server confirms its contents and the client saves the updated queue.
+
+The [recording lifecycle tests](Client/tests/session/tst_recording.qml) use simulated recorders to reproduce delayed stops, a full disk and a deadline that passes before recording starts. They check that finalization happens once, with the last allocated index for each stream.
 
 ### Following a camera frame from Qt to Python
 

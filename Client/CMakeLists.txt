@@ -29,10 +29,6 @@ if(EXAMGUARDIAN_FLAVOR STREQUAL "production")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/qml/Main.qml" production_main)
     string(REGEX REPLACE "    function bypass[^\n]*\n" "" production_main "${production_main}")
     string(REPLACE " && !bypass(\"focusEnforcement\")" "" production_main "${production_main}")
-    string(REPLACE " && !mainWindow.bypass(\"screenRequired\")" "" production_main "${production_main}")
-    string(REPLACE "mainWindow.bypass(\"microphoneRequired\") ? null : examAudioInput" "examAudioInput" production_main "${production_main}")
-    string(REPLACE "if (!bypass(\"screenRequired\")) screenRecorder.record(); else { screenStopped=true; screenVideoPath=\"\"; screenChunkIndex=0 }" "screenRecorder.record()" production_main "${production_main}")
-    string(REPLACE "if (!bypass(\"cameraRequired\")) globalRecorder.record(); else { cameraStopped=true; currentVideoPath=\"\"; currentChunkIndex=0 }" "globalRecorder.record()" production_main "${production_main}")
     string(REPLACE "        if (!bypass(\"focusEnforcement\")) {\n            mainWindow.flags = Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint\n            mainWindow.showFullScreen()\n        }" "        mainWindow.flags = Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint\n        mainWindow.showFullScreen()" production_main "${production_main}")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/qml/screens/ProcessCheckScreen.qml" production_process)
     string(REPLACE [=[text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "Усі перевірки пройдено успішно! Ви можете перейти до перевірки камери."]=] [=[text: "Environment checks passed. Continue to camera verification."]=] production_process "${production_process}")
@@ -92,6 +88,10 @@ qt_add_qml_module(appClient
     VERSION 0.1
     QML_FILES
         ${client_main_qml}
+        qml/session/ExamCapture.qml
+        qml/session/ExamSession.qml
+        qml/session/RecordingStream.qml
+        qml/session/EnvironmentMonitor.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
         qml/screens/AgreementScreen.qml
@@ -156,7 +156,12 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     add_executable(pcm_resampler_test tests/pcm_resampler_test.cpp)
     target_include_directories(pcm_resampler_test PRIVATE src/core)
     add_test(NAME pcm_resampling COMMAND pcm_resampler_test)
-    find_package(Qt6 REQUIRED COMPONENTS Test)
+    find_package(Qt6 REQUIRED COMPONENTS Test QuickTest)
+    qt_add_executable(exam_session_test tests/exam_session_test.cpp)
+    target_link_libraries(exam_session_test PRIVATE Qt6::QuickTest Qt6::Multimedia)
+    add_test(NAME exam_recording_lifecycle COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/session")
+    set_tests_properties(exam_recording_lifecycle PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     qt_add_executable(continuous_frame_test tests/continuous_frame_test.cpp
         ${inference_sources})
     target_compile_definitions(continuous_frame_test PRIVATE EXAMGUARDIAN_TEST_LOOPBACK)

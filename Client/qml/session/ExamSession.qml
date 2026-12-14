@@ -1,0 +1,133 @@
+import QtQuick
+
+QtObject {
+    id: session
+
+    required property var media
+    required property var exam
+    required property var processes
+    required property var cameraRecorder
+    required property var screenRecorder
+    signal entered()
+    signal exited()
+    signal failed(string message)
+
+    enum Phase { Idle, Preparing, Running, Stopping, Finished }
+    property int phase: ExamSession.Idle
+    property bool faulted: false
+    readonly property bool active: phase === ExamSession.Running && !faulted
+
+    readonly property RecordingStream camera: RecordingStream {
+        name: "camera"
+        recorder: session.cameraRecorder
+        media: session.media
+        exam: session.exam
+        onAllocationFailed: session.failAllocation()
+        onClosed: function(rotationRequested) {
+            session.streamClosed(rotationRequested)
+        }
+    }
+    readonly property RecordingStream screen: RecordingStream {
+        name: "screen"
+        recorder: session.screenRecorder
+        media: session.media
+        exam: session.exam
+        onAllocationFailed: session.failAllocation()
+        onClosed: function(rotationRequested) {
+            session.streamClosed(rotationRequested)
+        }
+    }
+
+    readonly property Timer rotation: Timer {
+        interval: 30000
+        repeat: true
+        running: session.active
+        onTriggered: {
+            session.camera.rotate()
+            if (session.active) session.screen.rotate()
+        }
+    }
+
+    readonly property Connections events: Connections {
+        target: session.media
+        function onRecordingReady(cameraIndex, screenIndex) {
+            session.begin(cameraIndex, screenIndex)
+        }
+    }
+
+    function prepare() {
+        if (phase !== ExamSession.Idle) return
+        phase = ExamSession.Preparing
+        media.prepareRecording()
+    }
+
+    function begin(cameraIndex, screenIndex) {
+        if (phase !== ExamSession.Preparing) return
+        if (exam.durationSeconds <= 0) {
+            phase = ExamSession.Idle
+            return
+        }
+        processes.runFullScan()
+        if (!exam.setKeyBlock(true)) {
+            phase = ExamSession.Idle
+            return
+        }
+        camera.reset(cameraIndex)
+        screen.reset(screenIndex)
+        media.startContinuousProctoring(Math.floor(exam.elapsedSeconds()))
+        phase = ExamSession.Running
+        if (faulted) return
+        const cameraStarted = camera.openNext()
+        if (faulted) return
+        if (!cameraStarted || !screen.openNext()) {
+            failed("Запис неможливий: перевірте вільне місце та права запису.")
+            stop()
+            return
+        }
+        if (!faulted) entered()
+    }
+
+    function failAllocation() {
+        failed(qsTr("Recording stopped. Check disk space and permissions. Contact your teacher before continuing."))
+        stop()
+    }
+
+    function streamClosed(rotationRequested) {
+        if (active && !rotationRequested)
+            recordingError(qsTr("Recording stopped unexpectedly. Contact your teacher."))
+        finalizeIfDrained()
+    }
+
+    function recordingError(message) {
+        if (!active) return
+        camera.rotating = false
+        screen.rotating = false
+        faulted = true
+        failed(message)
+        Qt.callLater(session.stop)
+    }
+
+    function stop() {
+        if (phase === ExamSession.Preparing) {
+            phase = ExamSession.Idle
+            return
+        }
+        if (phase !== ExamSession.Running) return
+        // Deactivating the screen source can synchronously stop its recorder.
+        camera.rotating = false
+        screen.rotating = false
+        phase = ExamSession.Stopping
+        exam.setKeyBlock(false)
+        media.stopContinuousProctoring()
+        camera.stop()
+        screen.stop()
+        finalizeIfDrained()
+        exited()
+    }
+
+    function finalizeIfDrained() {
+        if (phase !== ExamSession.Stopping || !camera.drained || !screen.drained) return
+        phase = ExamSession.Finished
+        media.finalizeEvidence(camera.lastIndex, screen.lastIndex)
+    }
+}

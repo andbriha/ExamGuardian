@@ -26,7 +26,12 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName("Client");
     if(app.arguments().contains("--verify-production")) {
         if(QFile::exists(":/development/qml/development/DevelopmentWindow.qml")) return 1;
-        for(const auto &path : {":/qt/qml/Client/qml/Main.qml",":/qt/qml/Client/qml/screens/ProcessCheckScreen.qml"}) {
+        for (const auto &path : {":/qt/qml/Client/qml/Main.qml",
+                                 ":/qt/qml/Client/qml/screens/ProcessCheckScreen.qml",
+                                 ":/qt/qml/Client/qml/session/ExamCapture.qml",
+                                 ":/qt/qml/Client/qml/session/ExamSession.qml",
+                                 ":/qt/qml/Client/qml/session/RecordingStream.qml",
+                                 ":/qt/qml/Client/qml/session/EnvironmentMonitor.qml"}) {
             QFile source(path); if(!source.open(QIODevice::ReadOnly)) return 1;
             const auto bytes=source.readAll(); if(bytes.contains("DevVM") || bytes.contains("bypass(")) return 1;
         }
