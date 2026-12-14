@@ -1,5 +1,5 @@
-using BusinessLayer.DTOs.Exam;
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.DTOs.Exam;
+using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.ExamSession;
 using Microsoft.AspNetCore.Authorization;
@@ -17,14 +17,17 @@ public class ExamsController : ControllerBase
     private readonly IExamService _examService;
     private readonly SessionAccess _access;
     private readonly RosterAccess _roster;
+    private readonly IExamSessionQueries _queries;
     private readonly IExamSessionService _sessionService;
 
     public ExamsController(
         IExamService examService,
-        IExamSessionService sessionService, SessionAccess access, RosterAccess roster)
+        IExamSessionService sessionService, IExamSessionQueries queries,
+        SessionAccess access, RosterAccess roster)
     {
         _examService = examService;
         _sessionService = sessionService;
+        _queries = queries;
         _access = access; _roster = roster;
     }
 
@@ -44,12 +47,16 @@ public class ExamsController : ControllerBase
     [Authorize(Roles = $"{SystemRoles.Examiner},{SystemRoles.Student}")]
     public async Task<IActionResult> GetById(int id)
     {
-        if (User.IsInRole(SystemRoles.Examiner) && !await _access.OwnsExamAsync(User, id)) return NotFound();
-        if (User.IsInRole(SystemRoles.Student)) {
-            var own = (await _sessionService.GetByStudentAsync(SessionAccess.UserId(User))).Where(s => s.ExamId == id).OrderByDescending(s => s.StartTime).FirstOrDefault();
-            if (own is null || !await _access.CanCommandAsync(User,own.Id,Request.Headers["X-Session-Token"])) return NotFound();
+        if (User.IsInRole(SystemRoles.Student))
+        {
+            var attempt = await _access.LatestAttemptAsync(User, id, Request.Headers["X-Session-Token"]);
+            if (attempt is not { } current) return NotFound();
+            var snapshot = await _queries.GetExamForSessionAsync(SessionAccess.UserId(User), id, current.Id, current.ClientId);
+            return snapshot is null ? NotFound() : Ok(snapshot);
         }
-        var exam = User.IsInRole(SystemRoles.Student) ? await _sessionService.GetExamForSessionAsync(SessionAccess.UserId(User),id) : await _examService.GetForStudentAsync(id);
+
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        var exam = await _examService.GetForStudentAsync(id);
         return exam is null ? NotFound() : Ok(exam);
     }
 
@@ -103,9 +110,6 @@ public class ExamsController : ControllerBase
             if (!await _access.OwnsSessionAsync(User, dto.SessionId)) return NotFound();
             dto.ClientId=await _access.CommandClientIdAsync(User,dto.SessionId,Request.Headers["X-Session-Token"]);
             if (dto.ClientId is null) return Forbid();
-            var existing = await _sessionService.GetByIdAsync(dto.SessionId);
-            if (existing is null || existing.ExamId != id) return BadRequest(new { message = "Session does not belong to this exam." });
-            if (existing.IsFinished) return Ok(new { score = existing.Score, session = existing });
             var session = await _sessionService.SubmitAsync(SessionAccess.UserId(User), id, dto);
             var score = session.Score;
             return Ok(new { score, session });

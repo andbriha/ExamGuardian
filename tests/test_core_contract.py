@@ -498,6 +498,26 @@ class CoreContracts(unittest.TestCase):
         self.assertEqual(repeated["score"], 100)
         self.assertEqual(self.start()[0], 409)
 
+    def test_exam_questions_require_latest_attempt_for_this_student(self):
+        exam_id = self.exam["id"]
+        path = f"/api/Exams/{exam_id}"
+        token = self.students[0][1]
+        self.execute_fixture_sql(f'UPDATE "Exams" SET "MaxAttempts"=2 WHERE "Id"={exam_id}')
+        status, first = self.start()
+        self.assertEqual(status, 200, first)
+        self.assertEqual(request(path + "/submit", "POST", {"sessionId": first["id"], "answers": {}}, token)[0], 200)
+        status, second = self.start()
+        self.assertEqual(status, 200, second)
+        self.assertNotEqual(first["id"], second["id"])
+        status, other = self.start(student=1)
+        self.assertEqual(status, 200, other)
+        for attempt in (first, other):
+            headers = {"X-Session-Token": attempt["attemptToken"]}
+            self.assertEqual(request(path, token=token, extra_headers=headers)[0], 404)
+        status, exam = request(path, token=token)
+        self.assertEqual(status, 200, exam)
+        self.assertEqual(exam["questions"][0]["text"], "Select the first answer")
+
     def test_attempt_capability_required_and_rotated(self):
         _, session = self.start()
         sid = session["id"]

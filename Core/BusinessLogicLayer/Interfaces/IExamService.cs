@@ -1,6 +1,6 @@
-﻿using BusinessLayer.DTOs.Exam;
+﻿using BusinessLogicLayer.DTOs.Exam;
 
-namespace BusinessLayer.Interfaces;
+namespace BusinessLogicLayer.Interfaces;
 
 public interface IExamService
 {

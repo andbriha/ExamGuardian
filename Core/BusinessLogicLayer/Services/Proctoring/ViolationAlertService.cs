@@ -2,13 +2,13 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using DataAccessLayer.Data;
 // BusinessLogicLayer/Services/ViolationAlertService.cs
-using BusinessLayer.DTOs.Violation;
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.DTOs.Violation;
+using BusinessLogicLayer.Interfaces;
 using DataAccessLayer.Entities;
 using DataAccessLayer.Interfaces;
 using DataAccessLayer.Repositories.Interfaces;
 
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Proctoring;
 
 public class ViolationAlertService : IViolationAlertService
 {

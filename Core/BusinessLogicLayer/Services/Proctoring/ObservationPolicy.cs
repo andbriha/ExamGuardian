@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Proctoring;
 
 public static class ObservationPolicy
 {

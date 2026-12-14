@@ -1,4 +1,3 @@
-// BusinessLogicLayer/Services/UserService.cs
 using BCrypt.Net;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.User;
@@ -7,7 +6,7 @@ using DataAccessLayer.Entities;
 using DataAccessLayer.Interfaces;
 using DataAccessLayer.Repositories.Interfaces;
 
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Users;
 
 public class UserService : IUserService
 {

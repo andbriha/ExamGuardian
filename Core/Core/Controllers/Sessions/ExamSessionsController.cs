@@ -1,6 +1,6 @@
 using Core.Services.Recordings;
 using Core.Services.Sessions;
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.DTOs.ExamSession;
 using BusinessLogicLayer.Constants;
 using Core.Security;
@@ -11,34 +11,40 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Controllers.Sessions;
 
 [ApiController, Route("api/[controller]"), Authorize]
-public class ExamSessionsController(IExamSessionService sessions, SessionAccess access, AdmissionValidator admission, AttemptTokens tokens) : ControllerBase
+public class ExamSessionsController(
+    IExamSessionService sessions,
+    IExamSessionQueries queries,
+    ISessionReviewService reviews,
+    SessionAccess access,
+    AdmissionValidator admission,
+    AttemptTokens tokens) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
         var ids = await access.VisibleSessions(User).Select(s => s.Id).ToListAsync();
-        return Ok(await sessions.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids));
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
         if (!await access.CanReadAsync(User, id)) return NotFound();
-        return Ok(await sessions.GetByIdAsync(id));
+        return Ok(await queries.GetByIdAsync(id));
     }
 
     [HttpGet("by-student/{studentId:guid}")]
     public async Task<IActionResult> GetByStudent(Guid studentId)
     {
         var ids = await access.VisibleSessions(User).Where(s => s.StudentId == studentId).Select(s => s.Id).ToListAsync();
-        return Ok(await sessions.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids));
     }
 
     [HttpGet("by-exam/{examId:int}")]
     public async Task<IActionResult> GetByExam(int examId)
     {
         var ids = await access.VisibleSessions(User).Where(s => s.ExamId == examId).Select(s => s.Id).ToListAsync();
-        return Ok(await sessions.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids));
     }
 
     [HttpPost("start"), Authorize(Roles = SystemRoles.Student)]
@@ -50,13 +56,17 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
         dto.LoginSession = User.FindFirst("sid")!.Value;
-        var active = await access.VisibleSessions(User).AsNoTracking()
-            .Where(s => s.ExamId == dto.ExamId && !s.IsFinished).FirstOrDefaultAsync();
-        if (active != null && tokens.Validate(Request.Headers["X-Session-Token"], active, false, dto.LoginSession))
-            dto.CurrentClientId = active.ActiveClientId;
-        try { var session = await sessions.StartSessionAsync(dto); session.AttemptToken = tokens.Issue(session.StudentId,session.Id,session.ActiveClientId,false,dto.LoginSession); session.EvidenceToken = tokens.Issue(session.StudentId,session.Id,session.EvidenceClientId!,true); return Ok(session); }
+        var active = await access.LatestAttemptAsync(User, dto.ExamId, Request.Headers["X-Session-Token"], activeOnly: true);
+        dto.CurrentClientId = active?.ClientId;
+        try
+        {
+            var session = await sessions.StartSessionAsync(dto);
+            session.AttemptToken = tokens.Issue(session.StudentId, session.Id, session.ActiveClientId, false, dto.LoginSession);
+            session.EvidenceToken = tokens.Issue(session.StudentId, session.Id, session.EvidenceClientId!, true);
+            return Ok(session);
+        }
         catch (KeyNotFoundException) { return NotFound(); }
-        catch (BusinessLogicLayer.Services.ResumeRequiredException ex) {
+        catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
         }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
@@ -125,7 +135,7 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
                     $"Review camera clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
         }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
-        try { return Ok(await sessions.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
+        try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }

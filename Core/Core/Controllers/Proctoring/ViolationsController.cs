@@ -1,5 +1,5 @@
-using BusinessLayer.DTOs.Violation;
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.DTOs.Violation;
+using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using Core.Attributes;
 using Core.Security;

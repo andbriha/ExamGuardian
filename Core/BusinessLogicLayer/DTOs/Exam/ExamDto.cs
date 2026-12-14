@@ -1,4 +1,4 @@
-namespace BusinessLayer.DTOs.Exam;
+namespace BusinessLogicLayer.DTOs.Exam;
 
 public class ExamDto
 {

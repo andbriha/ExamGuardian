@@ -1,5 +1,5 @@
 using BusinessLogicLayer.Common;
-using BusinessLogicLayer.Dtos.Auth;
+using BusinessLogicLayer.DTOs.Auth;
 using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Security;
 using DataAccessLayer.Data;
@@ -12,7 +12,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Authentication;
 public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys keys) : IAuthService {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> attempts = new();
     private static readonly object attemptLock = new();

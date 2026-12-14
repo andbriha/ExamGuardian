@@ -1,4 +1,4 @@
-﻿namespace BusinessLayer.DTOs.Student
+﻿namespace BusinessLogicLayer.DTOs.Student
 {
     public class StudentDto
     {

@@ -1,6 +1,5 @@
-using BusinessLogicLayer.DTOs.Exam;
 
-namespace BusinessLayer.DTOs.Exam;
+namespace BusinessLogicLayer.DTOs.Exam;
 
 public class CreateExamDto
 {

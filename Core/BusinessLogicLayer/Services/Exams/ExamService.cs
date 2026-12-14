@@ -1,12 +1,12 @@
 using System.Text.Json;
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
-using BusinessLayer.DTOs.Exam;
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.DTOs.Exam;
+using BusinessLogicLayer.Interfaces;
 using DataAccessLayer.Entities;
 using DataAccessLayer.Interfaces;
 
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Exams;
 
 public class ExamService : IExamService
 {

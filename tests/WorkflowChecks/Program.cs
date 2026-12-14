@@ -6,10 +6,10 @@ using DataAccessLayer.Entities;
 using Microsoft.AspNetCore.DataProtection;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
-Check(BusinessLogicLayer.Services.ObservationPolicy.IsCleared("NoViolation"), "Real but innocent events permit acceptance");
-Check(!BusinessLogicLayer.Services.ObservationPolicy.IsCleared("InsufficientEvidence"), "Unknown events cannot become cleared");
-Check(BusinessLogicLayer.Services.ObservationPolicy.Priority("cell_phone") == "Warning", "Object evidence is a warning");
-Check(BusinessLogicLayer.Services.ObservationPolicy.EpisodeRevision("{\"episode\":{\"revision\":2}}") == 2, "Episode revisions support idempotent updates");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("NoViolation"), "Real but innocent events permit acceptance");
+Check(!BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("InsufficientEvidence"), "Unknown events cannot become cleared");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.Priority("cell_phone") == "Warning", "Object evidence is a warning");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.EpisodeRevision("{\"episode\":{\"revision\":2}}") == 2, "Episode revisions support idempotent updates");
 var rows = RosterParser.Parse("full_name;username\r\n\"Коваль, Марія\";mary\r\nAlex Smith;\r\n");
 Check(rows.Count == 2 && rows[0].FullName == "Коваль, Марія" && rows[1].Login == "", "CSV quotes/empty login");
 Check(RosterParser.Parse("ПІБ\tЛогін\nМарія Коваль\tmary")[0].Login == "mary", "Excel paste");

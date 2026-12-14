@@ -1,7 +1,7 @@
 using Core.Configuration;
 using Core.Services.Recordings;
 using BusinessLogicLayer.Security;
-using BusinessLogicLayer.Services;
+using BusinessLogicLayer.Services.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Threading.RateLimiting;

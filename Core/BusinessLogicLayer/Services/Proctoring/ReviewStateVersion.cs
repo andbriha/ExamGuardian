@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DataAccessLayer.Entities;
-namespace BusinessLogicLayer.Services;
+namespace BusinessLogicLayer.Services.Proctoring;
 public static class ReviewStateVersion {
     public static string Session(ExamSession value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
         value.Id, value.IsFinished, value.EvidenceStatus, value.EvidenceRevision, value.EvidenceManifestJson, value.IntegrityHistoryJson,

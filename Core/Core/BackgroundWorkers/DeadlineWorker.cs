@@ -1,4 +1,4 @@
-using BusinessLayer.Interfaces;
+using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.DTOs.ExamSession;
 using DataAccessLayer.Data;
 using Microsoft.EntityFrameworkCore;

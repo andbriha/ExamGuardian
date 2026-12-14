@@ -18,7 +18,7 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
             .Select(s => new { s.RevokedAt, s.ExpiresAt, s.CredentialStamp, s.User.Role, s.User.PasswordHash })
             .SingleOrDefaultAsync(HttpContext.RequestAborted);
         return session is not null && session.RevokedAt is null && session.ExpiresAt > DateTime.UtcNow && session.Role == "Student" &&
-            session.CredentialStamp == BusinessLogicLayer.Services.AuthService.Hash(session.PasswordHash) ? NoContent() : Unauthorized();
+            session.CredentialStamp == BusinessLogicLayer.Services.Authentication.AuthService.Hash(session.PasswordHash) ? NoContent() : Unauthorized();
     }
     [HttpGet("sessions/{id:int}")]
     public async Task<IActionResult> Session(int id, [FromQuery] Guid studentId)

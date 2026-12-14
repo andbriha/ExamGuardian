@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.RateLimiting;
-using BusinessLogicLayer.Dtos.Auth;
+using BusinessLogicLayer.DTOs.Auth;
 using BusinessLogicLayer.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
