@@ -3,8 +3,6 @@
 #endif
 #include "client_config.h"
 #include <QUrl>
-#include <QImageReader>
-#include <QBuffer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
@@ -17,7 +15,14 @@
 #include <QJsonObject>
 #include <QDebug>
 
-ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
+ExamViewModel::ExamViewModel(QObject *parent)
+    : QObject(parent), m_catalog(m_net, this), m_interruptions(m_net, this) {
+    connect(&m_catalog, &ExamCatalog::loadingChanged, this, &ExamViewModel::catalogLoadingChanged);
+    connect(&m_catalog, &ExamCatalog::loaded, this, &ExamViewModel::catalogLoaded);
+    connect(&m_catalog, &ExamCatalog::loadFailed, this, &ExamViewModel::catalogLoadFailed);
+    connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::availableExamsChanged);
+    connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::selectedExamChanged);
+    connect(&m_interruptions, &InterruptionClient::finished, this, &ExamViewModel::resumeMessage);
     connect(&m_answerSync, &AnswerSync::saving, this, &ExamViewModel::answersSaving);
     connect(&m_answerSync, &AnswerSync::saved, this, &ExamViewModel::answersSaved);
     m_net.setTransferTimeout(15000);
@@ -71,66 +76,11 @@ bool ExamViewModel::configureServer(const QString &value) {
     emit userChanged(); return true;
 }
 void ExamViewModel::loadAvailableExams() {
-    if (m_catalogLoading || m_token.isEmpty()) return;
-    m_catalogLoading = true;
-    emit catalogLoadingChanged();
-    QNetworkRequest req(QUrl(clientServerUrl() + "/api/Exams"));
-    req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    auto *reply = m_net.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this,reply]() {
-        m_catalogLoading = false;
-        emit catalogLoadingChanged();
-        QJsonParseError error;
-        const auto document = QJsonDocument::fromJson(reply->readAll(), &error);
-        if (reply->error() == QNetworkReply::NoError && error.error == QJsonParseError::NoError && document.isArray()) {
-            auto exams = document.array().toVariantList();
-            if (!exams.isEmpty()) {
-                const auto serverTime = QDateTime::fromString(exams.first().toMap()["serverTimeUtc"].toString(), Qt::ISODateWithMs);
-                if (serverTime.isValid()) { m_catalogServerTime = serverTime.toMSecsSinceEpoch(); m_catalogClock.start(); }
-            }
-            // Server time changes on every poll; do not rebuild unchanged cards or lose keyboard focus.
-            for (auto &value : exams) {
-                auto exam = value.toMap();
-                exam.remove("serverTimeUtc");
-                value = exam;
-            }
-            if (m_availableExams != exams) {
-                m_availableExams = exams;
-                emit availableExamsChanged();
-                emit selectedExamChanged();
-            }
-            emit catalogLoaded();
-        } else {
-            emit catalogLoadFailed(QStringLiteral("Не вдалося оновити список. Перевірте з’єднання із сервером; повторна спроба відбудеться автоматично."));
-        }
-        reply->deleteLater();
-    });
+    m_catalog.refresh(m_token);
 }
+
 void ExamViewModel::requestResume(int sessionId, const QString &reason, const QUrl &photo) {
-    if (sessionId <= 0 || reason.trimmed().isEmpty() || m_token.isEmpty()) return;
-    QJsonObject body{{"reason", reason.trimmed()}};
-    if (!photo.isEmpty()) {
-        QImageReader reader(photo.toLocalFile());
-        reader.setAutoTransform(true);
-        reader.setScaledSize(reader.size().scaled(1280, 1280, Qt::KeepAspectRatio));
-        QBuffer jpeg;
-        jpeg.open(QIODevice::WriteOnly);
-        if (!photo.isLocalFile() || !reader.read().save(&jpeg, "JPEG", 80)) {
-            emit resumeMessage(tr("Cannot read the selected photo."));
-            return;
-        }
-        body["photo"] = QString::fromLatin1(jpeg.data().toBase64());
-    }
-    QNetworkRequest request(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/interruption").arg(sessionId)));
-    request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    auto *reply = m_net.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        emit resumeMessage(reply->error() == QNetworkReply::NoError
-            ? tr("Request sent. After approval, repeat verification to continue.")
-            : tr("Request not confirmed. Check the connection or contact your teacher."));
-        reply->deleteLater();
-    });
+    m_interruptions.requestResume(m_token, sessionId, reason, photo);
 }
 
 void ExamViewModel::loadExam() {

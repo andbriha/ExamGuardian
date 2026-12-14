@@ -292,6 +292,20 @@ For video uploads, [RecordingService](Core/Core/Services/Recordings/RecordingSer
 
 The [attempt isolation test](tests/test_core_contract.py) starts a second attempt for one student while another student takes the same exam. It verifies that only the first student's current attempt token opens their questions. An earlier token and the other student's token both fail.
 
+### Finding Qt exam and recording code
+
+[ExamViewModel](Client/src/viewmodels/exam_viewmodel.cpp) exposes the exam to QML. The following components handle catalog updates, requests to resume an attempt and recording delivery.
+
+| Responsibility | Implementation |
+|---|---|
+| Exam cards, selection lookup and server time | [ExamCatalog](Client/src/network/exams/exam_catalog.cpp) |
+| A student's explanation and optional photo after an interruption | [InterruptionClient](Client/src/network/exams/interruption_client.cpp) |
+| Queues by server and student, saved delivery tokens and upload order | [UploadStore](Client/src/network/recordings/upload_store.cpp) |
+| Checking unfinished recordings one at a time after restart | [RecordingRecovery](Client/src/network/recordings/recording_recovery.cpp) |
+| Sending clips, observations and finalization requests, then checking receipts | [CoreApiClient](Client/src/network/core_api_client.cpp) |
+
+The [catalog tests](Client/tests/exam_catalog_test.cpp) check that a clock update leaves unchanged exam cards in place. The [recording tests](Client/tests/upload_queue_test.cpp) cover interrupted uploads, switching students and independent camera and screen numbering. A local clip is removed only after the server confirms its contents and the client saves the updated queue.
+
 ### Following a camera frame from Qt to Python
 
 The Qt client uses separate workflows for identity verification and live monitoring. Both use [MlApiClient](Client/src/network/ml_api_client.h) and share [one HTTP connection manager](Client/src/network/inference/inference_transport.h).

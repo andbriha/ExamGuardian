@@ -28,6 +28,42 @@ class UploadQueueTest : public QObject {
         return "header." + QString::fromLatin1(claims) + ".signature";
     }
 private slots:
+    void finalizationWaitsOnlyForPendingWorkInItsOwnAttempt() {
+        UploadStore store;
+        store.evidenceTokens = {{"1", "first"}, {"2", "second"}};
+        store.entries = QJsonArray{
+            QJsonObject{{"sessionId", "1"}, {"ready", false}},
+            QJsonObject{{"sessionId", "1"}, {"kind", "finalize"}},
+            QJsonObject{{"sessionId", "2"}, {"blocked", true}},
+            QJsonObject{{"sessionId", "2"}, {"unrecoverable", true}},
+            QJsonObject{{"sessionId", "2"}, {"kind", "finalize"}},
+        };
+        QCOMPARE(store.nextUpload({}), 4);
+        QCOMPARE(store.nextUpload({"2"}), -1);
+        store.entries.append(QJsonObject{{"sessionId", "3"}, {"ready", true}});
+        QCOMPARE(store.nextUpload({"2"}), -1);
+        store.evidenceTokens["3"] = "third";
+        QCOMPARE(store.nextUpload({"2"}), 5);
+        store.entries.removeFirst();
+        QCOMPARE(store.nextUpload({}), 0);
+    }
+
+    void cancelledRecoveryDoesNotReportIntoNextQueue() {
+        RecordingRecovery recovery;
+        QSignalSpy inspected(&recovery, &RecordingRecovery::inspected);
+        const QJsonObject oldClip{{"path", "missing-first.mp4"}, {"ready", false}};
+        const QJsonObject newClip{{"path", "missing-second.mp4"}, {"ready", false}};
+        recovery.start({oldClip, oldClip});
+        recovery.cancel();
+        inspected.clear();
+        recovery.start({newClip});
+        QTRY_COMPARE_WITH_TIMEOUT(inspected.count(), 1, 17000);
+        QCOMPARE(inspected.first().first().toJsonObject(), newClip);
+        QCOMPARE(inspected.first().last().toLongLong(), 0LL);
+        QTest::qWait(100);
+        QCOMPARE(inspected.count(), 1);
+    }
+
     void unfinishedAttemptDoesNotBlockLaterMedia() {
         QStandardPaths::setTestModeEnabled(true);
         QTcpServer server;
