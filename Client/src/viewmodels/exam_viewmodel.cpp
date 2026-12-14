@@ -23,7 +23,10 @@ ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
     m_net.setTransferTimeout(15000);
     m_net.setRedirectPolicy(QNetworkRequest::SameOriginRedirectPolicy);
     m_refreshTimer.setSingleShot(true);
-    connect(&m_refreshTimer,&QTimer::timeout,this,[this]{m_auth.refresh(clientServerUrl());});
+    connect(&m_refreshTimer, &QTimer::timeout, this, &ExamViewModel::refreshAuthorization);
+    connect(&m_auth, &AuthService::refreshDeferred, this, [this] {
+        if (!m_token.isEmpty()) m_refreshTimer.start(10000);
+    });
     connect(&m_auth, &AuthService::loginSucceeded,
             this, [this](const UserCredentials &creds) {
                 if (creds.role != "Student") { emit loginFailed("Для складання іспиту використайте обліковий запис студента."); return; }
@@ -39,6 +42,11 @@ ExamViewModel::ExamViewModel(QObject *parent) : QObject(parent) {
 
     connect(&m_auth, &AuthService::loginFailed,
             this, &ExamViewModel::loginFailed);
+}
+
+void ExamViewModel::refreshAuthorization() {
+    m_refreshTimer.stop();
+    m_auth.refresh(clientServerUrl());
 }
 
 bool ExamViewModel::setKeyBlock(bool enable) {
@@ -195,8 +203,13 @@ void ExamViewModel::heartbeat() {
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
     auto *reply = m_net.post(req, QByteArray());
-    connect(reply, &QNetworkReply::finished, this, [this,reply]() {
-        if (reply->error() == QNetworkReply::NoError && QJsonDocument::fromJson(reply->readAll()).object()["isFinished"].toBool()) emit sessionTerminated();
+    connect(reply, &QNetworkReply::finished, this, [this,reply,attempt=m_attemptToken]() {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool finished = status == 200 && QJsonDocument::fromJson(reply->readAll()).object()["isFinished"].toBool();
+        if (!m_submitted && attempt == m_attemptToken && (finished || status == 403 || status == 409)) {
+            m_submitted = true;
+            emit sessionTerminated();
+        }
         reply->deleteLater();
     });
 }
@@ -224,7 +237,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
 
     QNetworkReply *reply = m_net.post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, attempt = m_attemptToken]() {
-        if (attempt != m_attemptToken) {
+        if (attempt != m_attemptToken || m_submitted) {
             reply->deleteLater();
             return;
         }
@@ -248,7 +261,12 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
             emit examScoreReceived(score, total);
             emit submitFinished(true, QString("Відповіді прийнято. Результат: %1 / 100. Висновок прокторингу надасть викладач.").arg(score));
         } else {
-            emit submitFinished(false, reply->errorString());
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403) {
+                m_submitted = true;
+                emit sessionTerminated();
+            } else {
+                emit submitFinished(false, reply->errorString());
+            }
         }
         reply->deleteLater();
     });

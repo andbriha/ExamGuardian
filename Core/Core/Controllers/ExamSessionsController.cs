@@ -47,11 +47,12 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
         var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
+        dto.LoginSession = User.FindFirst("sid")!.Value;
         var active = await access.VisibleSessions(User).AsNoTracking()
             .Where(s => s.ExamId == dto.ExamId && !s.IsFinished).FirstOrDefaultAsync();
-        if (active != null && tokens.Validate(Request.Headers["X-Session-Token"], active, false))
+        if (active != null && tokens.Validate(Request.Headers["X-Session-Token"], active, false, dto.LoginSession))
             dto.CurrentClientId = active.ActiveClientId;
-        try { var session = await sessions.StartSessionAsync(dto); session.AttemptToken = tokens.Issue(session.StudentId,session.Id,session.ActiveClientId,false); session.EvidenceToken = tokens.Issue(session.StudentId,session.Id,session.EvidenceClientId!,true); return Ok(session); }
+        try { var session = await sessions.StartSessionAsync(dto); session.AttemptToken = tokens.Issue(session.StudentId,session.Id,session.ActiveClientId,false,dto.LoginSession); session.EvidenceToken = tokens.Issue(session.StudentId,session.Id,session.EvidenceClientId!,true); return Ok(session); }
         catch (KeyNotFoundException) { return NotFound(); }
         catch (BusinessLogicLayer.Services.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });

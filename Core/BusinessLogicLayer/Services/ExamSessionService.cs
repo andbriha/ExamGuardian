@@ -65,10 +65,11 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         else
         {
             if (session.DeadlineUtc <= now) throw new InvalidOperationException("The attempt has expired.");
-            if (session.Status == "ResumeRequested" ||
-                (dto.CurrentClientId != session.ActiveClientId && session.Status != "ResumeApproved"))
+            var approvedInterruption = session.Status == "ResumeApproved"
+                && session.ActiveClientId == "resume:" + dto.LoginSession;
+            var sameClient = session.Status == "InProgress" && dto.CurrentClientId == session.ActiveClientId;
+            if (!sameClient && !approvedInterruption)
                 throw new ResumeRequiredException(session.Id);
-            var approvedInterruption = session.Status == "ResumeApproved";
             session.Status = "InProgress";
             var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? new();
             history.Add(new { verdict = "Resumed", at = now, approvedInterruption, lastSeenAt = session.LastSeenAt,

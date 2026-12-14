@@ -48,7 +48,16 @@ export class ReportsHubComponent implements OnInit {
   reviewNotes = '';
   reviewError = '';
   reviewSuccess = '';
-  reviewHistory: { verdict: string; notes: string; at: string; reviewerId: string }[] = [];
+  reviewHistory: {
+    verdict: string; at: string; notes?: string; reviewerId?: string;
+    approvedInterruption?: boolean; lastSeenAt?: string; lastCameraAt?: string; lastAudioAt?: string;
+  }[] = [];
+
+  contactGap(start: string, end: string): string {
+    const seconds = Math.round((Date.parse(end) - Date.parse(start)) / 1000);
+    if (!Number.isFinite(seconds) || seconds < 0) return 'unknown';
+    return Math.floor(seconds / 60) + ' min ' + seconds % 60 + ' s';
+  }
 
   openReview(id: string) {
     if (this.reviewSaving || this.reviewLoading) return;

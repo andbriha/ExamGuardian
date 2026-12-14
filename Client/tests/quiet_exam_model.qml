@@ -28,7 +28,8 @@ QtObject {
     function resolveAnswer(question) { pendingConflicts = ({}) }
     function saveAnswers(answers) {}
     function heartbeat() {}
-    function submitAnswers(answers) {}
+    property int submissions: 0
+    function submitAnswers(answers) { submissions++ }
     function enterExamMode() {}
-    function exitExamMode() {}
+    function exitExamMode() { isExamActive = false }
 }

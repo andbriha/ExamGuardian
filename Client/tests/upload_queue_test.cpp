@@ -10,11 +10,181 @@
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUuid>
+#include <QProcess>
+#include <QMediaCaptureSession>
+#include <QMediaRecorder>
+#include <QMediaFormat>
+#include <QVideoFrameInput>
+#include <QVideoFrame>
+#include <QImage>
+#include <cstdlib>
 #include "core_api_client.h"
 
 class UploadQueueTest : public QObject {
     Q_OBJECT
+    static QString testToken() {
+        const auto claims = QJsonDocument(QJsonObject{{"sub", QUuid::createUuid().toString(QUuid::WithoutBraces)}})
+            .toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        return "header." + QString::fromLatin1(claims) + ".signature";
+    }
 private slots:
+    void unfinishedAttemptDoesNotBlockLaterMedia() {
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:" + QString::number(server.serverPort())).toUtf8());
+        CoreApiClient client;
+        client.setAuthToken(testToken());
+        client.setAttemptTokens(88,"attempt","delivery");
+        client.finalizeEvidence(88,1,1);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *first = server.nextPendingConnection();
+        QTRY_VERIFY(first->peek(8192).contains("\"screen\""));
+        first->readAll();
+        auto path = QUrl(client.beginRecording(88,"camera",2,30)).toLocalFile();
+        QFile video(path);
+        QVERIFY(video.open(QIODevice::WriteOnly));
+        video.write("queued-clip");
+        video.close();
+        client.uploadVideoChunk("88",2,path,"camera",30,1);
+        first->write("HTTP/1.1 409 Conflict\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        first->disconnectFromHost();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto *next = server.nextPendingConnection();
+        QTRY_VERIFY(next->peek(8192).contains("queued-clip"));
+        QCOMPARE(client.pendingUploads(), 2);
+        client.setAuthToken({});
+        video.remove();
+        auto directory = QFileInfo(path).absolutePath();
+        QFile::remove(directory+"/uploads.json");
+        QFile::remove(directory+"/evidence-tokens.json");
+    }
+
+    void restartUsesIndependentStreamIndices() {
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:" + QString::number(server.serverPort())).toUtf8());
+        CoreApiClient client;
+        client.setAuthToken(testToken());
+        client.setAttemptTokens(88,"attempt","delivery");
+        auto path = QUrl(client.beginRecording(88,"camera",4,90)).toLocalFile();
+        QVERIFY(!path.isEmpty());
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                if (!socket->peek(8192).contains("\r\n\r\n")) return;
+                const auto request = socket->readAll();
+                const int last = request.contains("stream=camera") ? 3 : 7;
+                const auto json = QJsonDocument(QJsonArray{QJsonObject{{"chunkIndex", last}}}).toJson();
+                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                              QByteArray::number(json.size()) + "\r\n\r\n" + json);
+                socket->disconnectFromHost();
+            });
+        });
+        QSignalSpy ready(&client, &CoreApiClient::recordingReady);
+        client.fetchNextChunkIndex(88);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(ready.first().at(0).toInt(), 5);
+        QCOMPARE(ready.first().at(1).toInt(), 8);
+        auto directory = QFileInfo(path).absolutePath();
+        QFile::remove(directory+"/uploads.json");
+        QFile::remove(directory+"/evidence-tokens.json");
+    }
+
+    void lowSpaceLeavesExistingQueueIntact() {
+        class LimitedStorage : public CoreApiClient {
+        public:
+            qint64 remaining = 512LL << 20;
+            qint64 availableRecordingBytes() const override { return remaining; }
+        } client;
+        QStandardPaths::setTestModeEnabled(true);
+        client.setAuthToken(testToken());
+        auto path = QUrl(client.beginRecording(88, "camera", 1, 0)).toLocalFile();
+        QVERIFY(!path.isEmpty());
+        QFile queue(QFileInfo(path).absolutePath()+"/uploads.json");
+        QVERIFY(queue.open(QIODevice::ReadOnly));
+        auto before = queue.readAll();
+        queue.close();
+        client.remaining = 1024;
+        QSignalSpy failed(&client, &CoreApiClient::videoUploadFailed);
+        QVERIFY(client.beginRecording(88,"screen",1,0).isEmpty());
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(client.pendingUploads(), 1);
+        QVERIFY(queue.open(QIODevice::ReadOnly));
+        QCOMPARE(queue.readAll(), before);
+        queue.remove();
+    }
+
+    void interruptedRecorderRecovery() {
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setApplicationName("InterruptedRecorder");
+        qputenv("EXAMGUARDIAN_URL","http://127.0.0.1:0");
+        const QString childToken = qEnvironmentVariable("EXAMGUARDIAN_TEST_CRASH_TOKEN");
+        if (!childToken.isEmpty()) {
+            CoreApiClient client;
+            client.setAuthToken(childToken);
+            QMediaCaptureSession capture;
+            QVideoFrameInput source;
+            QMediaRecorder recorder;
+            capture.setVideoFrameInput(&source);
+            capture.setRecorder(&recorder);
+            recorder.setMediaFormat(QMediaFormat(QMediaFormat::MPEG4));
+            for (int index : {1, 2}) {
+                auto url = QUrl(client.beginRecording(88,"camera",index,index-1));
+                recorder.setOutputLocation(url);
+                recorder.record();
+                for (int n = 0; n < 30; ++n) {
+                    QImage image(320,240,QImage::Format_RGB32);
+                    image.fill(QColor(n * 7, 60, 120));
+                    QVideoFrame frame(image);
+                    frame.setStartTime(n * 40000);
+                    frame.setEndTime((n+1) * 40000);
+                    bool sent = false;
+                    QTRY_VERIFY_WITH_TIMEOUT(sent || (sent = source.sendVideoFrame(frame)), 2000);
+                    QTest::qWait(5);
+                }
+                if (index == 2) {
+                    QTRY_VERIFY(QFileInfo(url.toLocalFile()).exists());
+                    std::_Exit(42); // bypass destructors while the second MP4 is still open
+                }
+                recorder.stop();
+                QTRY_COMPARE(recorder.recorderState(), QMediaRecorder::StoppedState);
+            }
+        }
+        const auto token = testToken();
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("EXAMGUARDIAN_TEST_CRASH_TOKEN", token);
+        child.setProcessEnvironment(env);
+        child.start(QCoreApplication::applicationFilePath(), {"interruptedRecorderRecovery"});
+        QVERIFY(child.waitForFinished(25000));
+        QVERIFY2(child.exitCode() == 42, (child.readAllStandardOutput()+child.readAllStandardError()).constData());
+        CoreApiClient restarted;
+        restarted.setAuthToken(token);
+        QCOMPARE(restarted.pendingUploads(), 2);
+        const auto extra = QUrl(restarted.beginRecording(88,"screen",1,0)).toLocalFile();
+        QFile queue(QFileInfo(extra).absolutePath()+"/uploads.json");
+        auto readQueue = [&]() {
+            if (!queue.open(QIODevice::ReadOnly)) return QJsonArray{};
+            const auto entries = QJsonDocument::fromJson(queue.readAll()).array();
+            queue.close();
+            return entries;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(readQueue().at(0).toObject()["ready"].toBool(), 18000);
+        QTRY_VERIFY_WITH_TIMEOUT(readQueue().at(1).toObject().contains("unrecoverable")
+                                 || readQueue().at(1).toObject()["ready"].toBool(), 18000);
+        const auto entries = readQueue();
+        QCOMPARE(entries.size(), 3);
+        QVERIFY(!entries[2].toObject()["ready"].toBool());
+        for (int i : {0, 1}) {
+            auto path = entries[i].toObject()["path"].toString();
+            QVERIFY(QFile::exists(path));
+            QFile::remove(path);
+        }
+        queue.remove();
+    }
+
     void offlineCameraAndScreenDrainBeforeFinalization() {
         QCoreApplication::setApplicationName("Offline-" + QUuid::createUuid().toString());
         QStandardPaths::setTestModeEnabled(true);

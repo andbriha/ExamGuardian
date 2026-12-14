@@ -13,7 +13,7 @@ import cv2
 log = logging.getLogger(__name__)
 
 
-def inspect_clip(path, duration, analyzer, stopped):
+def inspect_clip(path, duration, analyzer, stopped, live_busy=None):
     video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     intervals = []
     samples = 0
@@ -29,6 +29,14 @@ def inspect_clip(path, duration, analyzer, stopped):
                 break
             if frame < round(samples * fps):
                 continue
+            # Share one face detector. Yield at sample boundaries while live work
+            # queues up, but still make progress during a sustained busy exam.
+            if live_busy:
+                for _ in range(10):
+                    if not live_busy():
+                        break
+                    if stopped.wait(.025):
+                        return None
             ok, image = video.retrieve()
             if not ok:
                 raise ValueError("Frame unavailable")
@@ -49,7 +57,7 @@ def inspect_clip(path, duration, analyzer, stopped):
         video.release()
 
 
-def process_job(job, recordings, analyzer, stopped):
+def process_job(job, recordings, analyzer, stopped, live_busy=None):
     match = re.fullmatch(r"([1-9]\d*)-([1-9]\d*)\.pending", job.name)
     if not match:
         return
@@ -59,7 +67,7 @@ def process_job(job, recordings, analyzer, stopped):
         duration = float(job.read_text())
         if not 0 < duration <= 180:
             raise ValueError("Invalid duration")
-        result = inspect_clip(path, duration, analyzer, stopped)
+        result = inspect_clip(path, duration, analyzer, stopped, live_busy)
         if result is None:
             return
     except (ValueError, cv2.error, RuntimeError):
@@ -71,7 +79,7 @@ def process_job(job, recordings, analyzer, stopped):
     job.unlink(missing_ok=True)
 
 
-def review_loop(analyzer, stopped):
+def review_loop(analyzer, stopped, live_busy):
     recordings = Path(os.environ["RECORDING_REVIEW_PATH"])
     queue = Path(os.environ["INFERENCE_IMAGES_PATH"]) / "recording-review"
     while not stopped.is_set():
@@ -80,7 +88,7 @@ def review_loop(analyzer, stopped):
                 if stopped.is_set():
                     return
                 try:
-                    process_job(job, recordings, analyzer, stopped)
+                    process_job(job, recordings, analyzer, stopped, live_busy)
                 except Exception:
                     log.exception("Will retry recording review for %s", job.name)
         except Exception:
@@ -88,11 +96,11 @@ def review_loop(analyzer, stopped):
         stopped.wait(2)
 
 
-async def run_reviews(analyzer):
+async def run_reviews(analyzer, live_busy):
     if not os.getenv("RECORDING_REVIEW_PATH"):
         return
     stopped = threading.Event()
-    worker = asyncio.create_task(asyncio.to_thread(review_loop, analyzer, stopped))
+    worker = asyncio.create_task(asyncio.to_thread(review_loop, analyzer, stopped, live_busy))
     try:
         await asyncio.shield(worker)
     finally:

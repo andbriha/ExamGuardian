@@ -43,12 +43,12 @@ public sealed class SessionAccess(AppDbContext db, AttemptTokens tokens)
 
     public async Task<string?> CommandClientIdAsync(ClaimsPrincipal user,int sessionId,string? token) {
         var session=await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id==sessionId && s.StudentId==UserId(user));
-        return session is not null && tokens.Validate(token,session,false) ? session.ActiveClientId : null;
+        return session is not null && tokens.Validate(token,session,false,user.FindFirst("sid")?.Value) ? session.ActiveClientId : null;
     }
     public async Task<bool> CanCommandAsync(ClaimsPrincipal user, int sessionId, string? token, bool evidence = false) {
         var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId && s.StudentId == UserId(user));
         return session is not null && (evidence || session.IntegrityVerdict != ExamSession.Retake)
-            && tokens.Validate(token,session,evidence);
+            && tokens.Validate(token,session,evidence,user.FindFirst("sid")?.Value);
     }
     public async Task<bool> CanReadEvidenceAsync(ClaimsPrincipal user,int sessionId,string? token) =>
         user.IsInRole(SystemRoles.Examiner) ? await CanReadAsync(user,sessionId) : await CanCommandAsync(user,sessionId,token,true);

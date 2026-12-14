@@ -10,6 +10,24 @@ from core.recording_review import inspect_clip, process_job
 
 class CameraReviewTests(unittest.TestCase):
     @patch("core.recording_review.cv2.VideoCapture")
+    def test_live_camera_gets_priority_without_starving_recordings(self, capture):
+        video = capture.return_value
+        video.get.return_value = 1
+        video.retrieve.return_value = (True, object())
+        analyzer = Mock()
+        analyzer.analyze_continuous.return_value = {"has_face": True}
+        stopped = Mock()
+        stopped.is_set.return_value = False
+        stopped.wait.return_value = False
+        report = inspect_clip("camera.mp4", 1, analyzer, stopped, live_busy=lambda: True)
+        self.assertEqual(report["status"], "clear")
+        self.assertEqual(stopped.wait.call_count, 10)
+        analyzer.analyze_continuous.assert_called_once()
+        stopped.wait.return_value = True
+        self.assertIsNone(inspect_clip("camera.mp4", 1, analyzer, stopped, live_busy=lambda: True))
+        analyzer.analyze_continuous.assert_called_once()
+
+    @patch("core.recording_review.cv2.VideoCapture")
     def test_distinguishes_absence_from_poor_visibility(self, capture):
         video = capture.return_value
         video.get.return_value = 2

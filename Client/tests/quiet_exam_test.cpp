@@ -52,6 +52,15 @@ private slots:
             const auto capture=window.grabWindow();
             QVERIFY(!capture.isNull());
             QVERIFY(capture.save(QString(screen)+"-quiet.png"));
+            if (QString(screen)=="ExamScreen") {
+                model->setProperty("durationSeconds", 0);
+                QTRY_COMPARE(model->property("submissions").toInt(), 1);
+                QVERIFY(!model->property("isExamActive").toBool());
+                QVERIFY(!object->property("showQuestions").toBool());
+                QVERIFY(QMetaObject::invokeMethod(model.data(),"submitFinished",Q_ARG(bool,false),Q_ARG(QString,QString("offline"))));
+                QTRY_COMPARE_WITH_TIMEOUT(model->property("submissions").toInt(), 2, 13000);
+                QVERIFY(!object->property("canAnswer").toBool());
+            }
         }
     }
 };

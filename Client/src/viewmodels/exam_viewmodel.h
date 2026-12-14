@@ -89,8 +89,7 @@ signals:
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
 
 private:
-
-
+    Q_INVOKABLE void refreshAuthorization();
     InputBlocker m_inputBlocker;
     AuthService  m_auth;
     QTimer m_refreshTimer;

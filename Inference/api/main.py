@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from api.routes import frame, audio, verify_session
 from api.deps   import (get_liveness_analyzer, get_identity_analyzer,
-                         get_object_detector, get_audio_analyzer, capacity_status)
+                         get_object_detector, get_audio_analyzer, capacity_status, live_busy)
 from models.phoneme_analyzer import get_phoneme_analyzer
 from fastapi.concurrency import run_in_threadpool
 
@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
             await asyncio.get_running_loop().run_in_executor(frames, warmup)
             app.state.model_hashes=verify_weights(require_all=True)
             worker = asyncio.create_task(delivery_loop())
-            reviews = asyncio.create_task(run_reviews(liveness))
+            reviews = asyncio.create_task(run_reviews(liveness, live_busy))
             try:
                 yield {"frames": frames, "faces": faces}
             finally:

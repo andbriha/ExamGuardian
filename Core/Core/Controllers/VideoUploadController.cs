@@ -136,6 +136,14 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
         if (!await access.CanCommandAsync(User,sessionId,Request.Headers["X-Evidence-Token"],true)) return Forbid();
         var session = await db.Sessions.FindAsync(sessionId);
         if (session is null || !session.IsFinished) return Conflict(new { message = "Submit answers before finalizing evidence." });
+        // An earlier client can reconnect after a resumed attempt has already delivered
+        // more clips. A stale manifest must never erase the higher known stream counts.
+        if (session.EvidenceManifestJson is { } previous)
+        {
+            var known = JsonSerializer.Deserialize<Dictionary<string,int>>(previous)!;
+            foreach (var stream in new[] { "camera", "screen" })
+                manifest[stream] = Math.Max(manifest[stream], known.GetValueOrDefault(stream));
+        }
         var interruptions = Core.Services.ApprovedInterruptions.Read(session);
         bool complete = true;
         foreach (var (stream,count) in manifest) {

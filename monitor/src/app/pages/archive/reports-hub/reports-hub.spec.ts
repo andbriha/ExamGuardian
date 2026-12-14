@@ -15,6 +15,19 @@ describe('Teacher review workflow', () => {
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
+  it('shows the server contact gap separately from the examiner decision', () => {
+    const {fixture, component} = setup();
+    component.reviewHistory = [{
+      verdict: 'Resumed', at: '2026-01-01T10:02:03Z', lastSeenAt: '2026-01-01T10:00:00Z',
+      approvedInterruption: true, lastCameraAt: '2026-01-01T09:59:58Z'
+    }];
+    fixture.detectChanges();
+    const history = fixture.nativeElement.querySelector('details').textContent;
+    expect(history).toContain('2 min 3 s');
+    expect(history).toContain('Continuation authorized');
+    expect(history).toContain('Last camera analysis');
+  });
+
   function setup() {
     const fixture = TestBed.createComponent(ReportsHubComponent); fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/grade-exports')).flush([]);

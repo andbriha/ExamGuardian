@@ -32,7 +32,8 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
             await System.IO.File.WriteAllBytesAsync(Photo(id), appeal.Photo, HttpContext.RequestAborted);
         } else if (System.IO.File.Exists(Photo(id))) System.IO.File.Delete(Photo(id));
         session.Status = "ResumeRequested";
-        session.ActiveClientId = Guid.NewGuid().ToString("N");
+        // No attempt token is issued while waiting. Only this login can consume approval.
+        session.ActiveClientId = "resume:" + User.FindFirst("sid")!.Value;
         Record(session, appeal.Reason.Trim());
         await db.SaveChangesAsync();
         await tx.CommitAsync();

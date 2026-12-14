@@ -43,7 +43,21 @@
       <button type="button" (click)="saveReview()" [disabled]="reviewSaving || !!reviewBlock(reviewVerdict) || !reviewNotes.trim()">{{ reviewSaving ? 'Збереження…' : 'Зберегти рішення' }}</button>
       <button type="button" (click)="closeReview()" [disabled]="reviewSaving">Повернутися до відомості</button>
       <details><summary>Історія рішень ({{ reviewHistory.length }})</summary>
-        @for (entry of reviewHistory; track $index) { <p>{{ entry.at | date:'medium' }} · {{ verdictLabel(entry.verdict) }} · {{ entry.reviewerId }}<br>{{ entry.notes }}</p> }
+        @for (entry of reviewHistory; track $index) {
+          <p>
+            <strong>{{ entry.at | date:'medium' }} · {{ verdictLabel(entry.verdict) }}</strong>
+            @if (entry.reviewerId) { · {{ entry.reviewerId }} }
+            @if (entry.notes) { <br>{{ entry.notes }} }
+            @if (entry.verdict === 'Resumed') {
+              @if (entry.approvedInterruption) { <br>Continuation authorized by the examiner }
+              @if (entry.lastSeenAt) {
+                <br>Last contact {{ entry.lastSeenAt | date:'medium' }} · time to reconnect {{ contactGap(entry.lastSeenAt, entry.at) }}
+              }
+              @if (entry.lastCameraAt) { <br>Last camera analysis {{ entry.lastCameraAt | date:'medium' }} }
+              @if (entry.lastAudioAt) { <br>Last audio analysis {{ entry.lastAudioAt | date:'medium' }} }
+            }
+          </p>
+        }
       </details>
     </section>
   }

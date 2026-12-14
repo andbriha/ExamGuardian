@@ -56,8 +56,8 @@ Page {
     property string resultMessage: ""
 
     property bool submitting: false
-    readonly property bool canAnswer: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess
-                                      && !root.submitting && root.totalSeconds > 0
+    readonly property bool showQuestions: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
+    readonly property bool canAnswer: showQuestions && !root.submitting
     Timer {
         id: deadlineRetry
         interval: 10000
@@ -165,7 +165,7 @@ Page {
         Button { text: "Повторити підключення"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
         RowLayout {
             Layout.fillWidth: true
-            visible: Object.keys(root.conflicts).length > 0
+            visible: root.showQuestions && Object.keys(root.conflicts).length > 0
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -231,6 +231,7 @@ Page {
         // Блок питання
         Rectangle {
             Layout.fillWidth: true
+            visible: root.showQuestions
             height: questionLabel.implicitHeight + 40
             color: "white"
             radius: 8
@@ -253,6 +254,7 @@ Page {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: root.showQuestions
             color: "transparent"
 
             Column {
@@ -303,7 +305,7 @@ Page {
 
             Button {
                 text: "← Назад"
-                enabled: root.currentIndex > 0
+                enabled: root.canAnswer && root.currentIndex > 0
                 onClicked: root.currentIndex--
             }
 
@@ -321,7 +323,7 @@ Page {
 
             Button {
                 text: "Далі →"
-                visible: root.currentIndex < root.questions.length - 1
+                visible: root.canAnswer && root.currentIndex < root.questions.length - 1
                 highlighted: true
                 onClicked: root.currentIndex++
             }

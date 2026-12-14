@@ -34,6 +34,10 @@ def capacity_status():
     return {name: gate.snapshot() for name, gate in _gates.items()}
 
 
+def live_busy():
+    return any(_gates[name].active or _gates[name].pending for name in ("analysis", "verification"))
+
+
 async def verification_slot():
     async with _gates["verification"].slot():
         yield

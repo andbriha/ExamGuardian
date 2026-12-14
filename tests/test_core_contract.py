@@ -361,6 +361,39 @@ class CoreContracts(unittest.TestCase):
         self.assertEqual(len({body["id"] if status == 200 else body["sessionId"]
                               for status, body in results}), 1)
 
+    def test_two_logins_cannot_share_commands_or_consume_the_same_approval(self):
+        _, first, login, password = self.students[0]
+        status, auth = request("/api/Auth/login", "POST", {"login":login, "password":password})
+        self.assertEqual(status, 200)
+        second = auth["response"]["accessToken"]
+        body = {"examId":self.exam["id"], "admissionToken":self.admission()}
+        def start(token):
+            return request("/api/ExamSessions/start", "POST", body, token, capabilities=False)
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(start, [first, second]))
+        self.assertEqual(sorted(code for code, _ in results), [200, 409])
+        winner = 0 if results[0][0] == 200 else 1
+        active, waiting = (first, second) if winner == 0 else (second, first)
+        session = results[winner][1]
+        path = f"/api/ExamSessions/{session['id']}"
+        headers = {"X-Session-Token":session["attemptToken"]}
+        def heartbeat(token):
+            return request(path+"/heartbeat", "POST", {}, token, extra_headers=headers)[0]
+        self.assertEqual(heartbeat(active), 200)
+        self.assertEqual(heartbeat(waiting), 403)
+        self.assertEqual(request(path+"/answers","PUT",{},waiting,extra_headers=headers)[0], 403)
+        self.assertEqual(request(path+"/interruption","POST",{"reason":"Changed device"},waiting)[0], 200)
+        self.assertEqual(heartbeat(active), 403)
+        _, appeal = request(path+"/interruption",token=self.teacher)
+        decision = {"allow":True,"notes":"Device checked","at":appeal["at"]}
+        self.assertEqual(request(path+"/interruption/decision","POST",decision,self.teacher)[0], 200)
+        self.assertEqual(start(active)[0], 409)
+        status, resumed = start(waiting)
+        self.assertEqual(status, 200)
+        self.assertEqual(resumed["id"], session["id"])
+        self.assertEqual(start(waiting)[0], 409)
+        self.assertEqual(heartbeat(active), 403)
+
     def test_closed_client_needs_teacher_and_denial_blocks_unused_attempts(self):
         self.execute_fixture_sql(f"""UPDATE "Exams" SET "MaxAttempts"=3 WHERE "Id"={int(self.exam['id'])}""")
         _, started = self.start()
@@ -383,6 +416,22 @@ class CoreContracts(unittest.TestCase):
         self.assertEqual(request(path+"/decision","POST",decision,self.teacher)[0], 200)
         self.assertEqual(self.start()[0], 409)
         self.assertNotIn(self.exam["id"], [e["id"] for e in request("/api/Exams",token=token)[1]])
+
+    def test_old_client_manifest_does_not_downgrade_resumed_recording(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        path = f"/api/video/{sid}/finalize"
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId":sid,"answers":{}},token)[0], 200)
+        for stream in ("camera","screen"):
+            for index in (1, 2):
+                self.assertEqual(upload_video(sid,index,token,stream,offset=index-1)[0],200)
+        self.assertEqual(request(path,"POST",{"camera":2,"screen":2},token)[1]["status"],"Delivered")
+        review = {"verdict":"Accepted","notes":"All four clips checked"}
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/review","POST",review,self.teacher)[0],200)
+        self.assertEqual(request(path,"POST",{"camera":1,"screen":1},token)[1]["status"],"Delivered")
+        _, final = request(f"/api/ExamSessions/{sid}",token=self.teacher)
+        self.assertEqual(final["integrityVerdict"], "Accepted")
 
     def test_interruption_deadline_closes_unused_attempts(self):
         _, session = self.start()
