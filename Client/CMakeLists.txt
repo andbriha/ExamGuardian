@@ -94,6 +94,8 @@ qt_add_qml_module(appClient
         qml/session/EnvironmentMonitor.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
+        qml/screens/CameraCheckDialog.qml
+        qml/screens/CameraPreview.qml
         qml/screens/AgreementScreen.qml
         ${client_process_qml}
         qml/screens/MediaCheckScreen.qml
@@ -160,6 +162,8 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     qt_add_executable(exam_session_test tests/exam_session_test.cpp)
     target_link_libraries(exam_session_test PRIVATE Qt6::QuickTest Qt6::Multimedia)
     add_test(NAME exam_recording_lifecycle COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/session")
+    add_test(NAME camera_preflight COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/cameras")
+    set_tests_properties(camera_preflight PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     set_tests_properties(exam_recording_lifecycle PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     qt_add_executable(continuous_frame_test tests/continuous_frame_test.cpp

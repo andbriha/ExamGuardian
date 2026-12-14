@@ -39,6 +39,10 @@ Page {
         }
         function onCatalogLoadFailed(message) { page.errorText = message }
     }
+    CameraCheckDialog {
+        id: cameraCheck
+        isBlocked: name => MediaVM.isVirtualCamera(name)
+    }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {
         anchors.fill: parent
@@ -49,6 +53,7 @@ Page {
         RowLayout {
             Layout.fillWidth: true
             Label { text: ExamVM.catalogLoading ? "Оновлення…" : "Автооновлення кожні 5 с" + (page.updatedAt ? " · Оновлено " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            Button { text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
             Button { text: "Оновити"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
         }
         Label { text: page.errorText; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
