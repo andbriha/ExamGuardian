@@ -2,6 +2,8 @@
 #include "ml_api_client.h"
 #include <QHttpMultiPart>
 #include <QBuffer>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrlQuery>
@@ -173,15 +175,60 @@ void MlApiClient::sendVerificationFrame(const QImage &currentFrame, const QStrin
     });
 }
 
-void MlApiClient::sendFrameForContinuousAnalysis(const QImage &image, int relativeSec) {
-    if (image.isNull() || m_sessionId <= 0 || m_analysisPending) return;
-    m_analysisPending = true;
+void MlApiClient::setSessionId(int sessionId) {
+    stopContinuousAnalysis();
+    m_sessionId = sessionId;
+}
 
-    QByteArray imageBytes;
-    QBuffer buffer(&imageBytes);
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, "JPG");
+void MlApiClient::startContinuousAnalysis() {
+    stopContinuousAnalysis();
+    m_analysisActive = true;
+}
 
+void MlApiClient::stopContinuousAnalysis() {
+    ++m_analysisEpoch;
+    m_analysisActive = false;
+    m_audioQueue.clear();
+    m_audioPending = false;
+    if (m_frameReply) {
+        auto *reply = m_frameReply.data();
+        m_frameReply.clear();
+        reply->abort();
+    }
+    // An encoder already running owns its image until completion, even across restarts.
+}
+
+static QByteArray encodeFrame(const QImage &image) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "JPG")) return {};
+    return bytes;
+}
+
+void MlApiClient::sendFrameForContinuousAnalysis(const QVideoFrame &frame, int relativeSec) {
+    if (!m_analysisActive || m_sessionId <= 0 || m_authToken.isEmpty() || m_attemptToken.isEmpty()
+        || m_encodingFrame || m_frameReply || !frame.isValid()) return;
+
+    // Map camera resources on the capture thread, only when ready to send.
+    const QImage image = frame.toImage();
+    const auto epoch = m_analysisEpoch;
+    m_encodingFrame = true;
+    auto *worker = new QFutureWatcher<QByteArray>(this);
+    connect(worker, &QFutureWatcher<QByteArray>::finished, this, [this, worker, epoch, relativeSec] {
+        worker->deleteLater();
+        m_encodingFrame = false;
+        if (epoch != m_analysisEpoch) return;
+        const auto bytes = worker->result();
+        if (bytes.isEmpty()) {
+            emit continuousAnalysisFinished(false, tr("Camera frame encoding failed."));
+            return;
+        }
+        postFrame(bytes, relativeSec);
+    });
+    worker->setFuture(QtConcurrent::run(encodeFrame, image));
+}
+
+void MlApiClient::postFrame(const QByteArray &imageBytes, int relativeSec) {
     QHttpMultiPart *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     QHttpPart imagePart;
     imagePart.setHeader(QNetworkRequest::ContentTypeHeader, QVariant("image/jpeg"));
@@ -191,44 +238,38 @@ void MlApiClient::sendFrameForContinuousAnalysis(const QImage &image, int relati
 
     QUrl url(clientServerUrl() + "/analyze/frame");
     QUrlQuery query;
-    if (m_sessionId > 0) {
-        query.addQueryItem("session_id", QString::number(m_sessionId));
-    }
+    query.addQueryItem("session_id", QString::number(m_sessionId));
     query.addQueryItem("relative_ts", QString::number(relativeSec));
     url.setQuery(query);
 
     QNetworkRequest request(url);
-
-    if (!m_authToken.isEmpty()) {
-        request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
+    request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
-    }
-
-    QNetworkReply *reply = m_manager->post(request, multiPart);
+    auto *reply = m_manager->post(request, multiPart);
     multiPart->setParent(reply);
+    m_frameReply = reply;
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        if (reply->error() == QNetworkReply::NoError) {
-            m_analysisPending = false;
-            QJsonDocument jsonDoc = QJsonDocument::fromJson(reply->readAll());
-            QJsonObject root = jsonDoc.object();
-
-            if (root["violation"].toBool()) {
+        reply->deleteLater();
+        if (m_frameReply != reply) return;
+        m_frameReply.clear();
+        const auto result = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() == QNetworkReply::NoError && result["status"].toString() == "processed"
+            && result["violation"].isBool()) {
+            if (result["violation"].toBool()) {
                 emit violationDetected("anomaly_detected");
                 emit continuousAnalysisFinished(false, "Знайдено порушення!");
             } else {
                 emit continuousAnalysisFinished(true, "Кадр проаналізовано. Автоматичних сигналів немає.");
             }
         } else {
-            m_analysisPending = false;
             emit continuousAnalysisFinished(false, "Аналіз недоступний. Дані очікують перевірки.");
         }
-        reply->deleteLater();
     });
 }
 
 void MlApiClient::sendAudioForAnalysis(const QByteArray &pcm, int relativeSeconds) {
-    if (!m_continuousAudioActive || m_sessionId <= 0 || pcm.isEmpty() || m_authToken.isEmpty()) return;
+    if (!m_analysisActive || m_sessionId <= 0 || pcm.isEmpty() || m_authToken.isEmpty()) return;
     // Retain at most ten seconds waiting for HTTP. Original timestamps expose
     // any overflow/failure as a gap to the server; never splice unrelated PCM.
     if (m_audioQueue.size() >= 2) m_audioQueue.dequeue();
@@ -237,11 +278,11 @@ void MlApiClient::sendAudioForAnalysis(const QByteArray &pcm, int relativeSecond
 }
 
 void MlApiClient::flushContinuousAudio() {
-    if (!m_continuousAudioActive || m_audioPending || m_audioQueue.isEmpty()) return;
+    if (!m_analysisActive || m_audioPending || m_audioQueue.isEmpty()) return;
     const auto chunk=m_audioQueue.dequeue();
     const auto &pcm=chunk.first;
     const int relativeSeconds=chunk.second;
-    const auto epoch=m_audioEpoch;
+    const auto epoch=m_analysisEpoch;
     auto *parts=new QHttpMultiPart(QHttpMultiPart::FormDataType);
     QHttpPart audio; audio.setHeader(QNetworkRequest::ContentTypeHeader,"application/octet-stream");
     audio.setHeader(QNetworkRequest::ContentDispositionHeader,"form-data; name=\"file\"; filename=\"audio.pcm\""); audio.setBody(pcm); parts->append(audio);
@@ -251,7 +292,7 @@ void MlApiClient::flushContinuousAudio() {
     m_audioPending=true;
     auto *reply=m_manager->post(req,parts); parts->setParent(reply);
     connect(reply,&QNetworkReply::finished,this,[this,reply,epoch] {
-        if (epoch!=m_audioEpoch) { reply->deleteLater(); return; }
+        if (epoch!=m_analysisEpoch) { reply->deleteLater(); return; }
         m_audioPending=false;
         if (reply->error()!=QNetworkReply::NoError) emit continuousAnalysisFinished(false,"Аудіоаналіз недоступний. Запис залишається матеріалом для перевірки.");
         reply->deleteLater();

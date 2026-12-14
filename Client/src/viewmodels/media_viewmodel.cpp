@@ -41,9 +41,7 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     // 2. Validator -> ML API
     connect(&m_media, &MediaValidator::requestChallenge, &m_mlApi, &MlApiClient::fetchChallenge);
     connect(&m_media, &MediaValidator::verifyIdentityAndLiveness, &m_mlApi, &MlApiClient::sendVerificationFrame);
-    connect(&m_media,&MediaValidator::frameCaptured,this,[this](const QImage &data,int seconds){
-        m_mlApi.sendFrameForContinuousAnalysis(data,seconds);
-    });
+    connect(&m_media, &MediaValidator::frameCaptured, &m_mlApi, &MlApiClient::sendFrameForContinuousAnalysis);
 
     // 3. ML API -> Validator
     connect(&m_mlApi, &MlApiClient::challengeReceived, &m_media, &MediaValidator::onChallengeReceived);
@@ -105,13 +103,13 @@ void MediaViewModel::setVideoSink(QVideoSink *sink) {
 
 void MediaViewModel::startContinuousProctoring(int elapsedSeconds) {
     stopVerificationSession();
-    m_mlApi.startContinuousAudio();
+    m_mlApi.startContinuousAnalysis();
     m_media.startContinuousProctoring(elapsedSeconds);
     m_audio.start(elapsedSeconds);
 }
 
 void MediaViewModel::stopContinuousProctoring() {
-    m_mlApi.stopContinuousAudio();
+    m_mlApi.stopContinuousAnalysis();
     m_media.stopContinuousProctoring();
     m_audio.stop();
 }

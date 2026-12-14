@@ -11,6 +11,7 @@ import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from fastapi import HTTPException
 import cv2
 import numpy as np
 from core import frame_pipeline, outbox
@@ -37,7 +38,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.gate = CapacityGate("analysis")
         worker = self.enterContext(ThreadPoolExecutor(max_workers=1))
         faces = self.enterContext(ThreadPoolExecutor(max_workers=1))
-        self.request = types.SimpleNamespace(state=types.SimpleNamespace(frames=worker, faces=faces))
+        self.request = types.SimpleNamespace(is_disconnected=AsyncMock(return_value=False), state=types.SimpleNamespace(frames=worker, faces=faces))
         self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
         self.session={}
         for route in (self.frame,self.audio):
@@ -52,7 +53,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
     async def frame_at(self,tick,objects=(),quality=None,content=None):
         if content is None:
             content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
-        file=types.SimpleNamespace(read=AsyncMock(return_value=content))
+        file=types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
         return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
@@ -81,6 +82,28 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['eventId'],first['eventId'])
         self.assertEqual(json.loads(rows[0]['metadata'])['episode']['status'],'ended')
         self.assertTrue((Path(self.folder.name)/'evidence'/(first['eventId']+'.jpg')).is_file())
+
+    async def test_disconnected_student_does_not_start_inference_or_block_next_frame(self):
+        for states in ([True], [False, True]):
+            self.request.is_disconnected.side_effect = states
+            with patch.object(self.frame, "process_frame") as model:
+                with self.assertRaises(HTTPException) as caught:
+                    await self.frame_at(0)
+                self.assertEqual(caught.exception.status_code, 499)
+                model.assert_not_called()
+                self.frame.acknowledge_analysis.assert_not_awaited()
+                self.assertEqual(self.gate.active, 0)
+        self.request.is_disconnected.side_effect = None
+        await self.frame_at(1)
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_oversized_frame_skips_queue_and_session_lookup(self):
+        with patch.object(self.frame, "analysis_slot") as slot:
+            with self.assertRaises(HTTPException) as caught:
+                await self.frame_at(0, content=b"x" * (self.frame.MAX_FRAME_BYTES + 1))
+            self.assertEqual(caught.exception.status_code, 413)
+            slot.assert_not_called()
+            self.frame.require_active_session.assert_not_awaited()
 
     async def test_receipt_does_not_hold_the_model_slot(self):
         async def acknowledge(*args):
@@ -120,8 +143,10 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(self.frame_at(0))
             try:
                 await asyncio.wait_for(started.wait(), timeout=3)
-                task.cancel()
-                await asyncio.sleep(0)
+                for _ in range(2):
+                    task.cancel()
+                    await asyncio.sleep(0)
+                self.assertFalse(task.done())
                 self.assertEqual(self.gate.active, 1)
             finally:
                 release.set()
@@ -142,7 +167,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             seen.append(img)
             started.wait()
             raise RuntimeError("detector unavailable")
-        file = types.SimpleNamespace(read=AsyncMock(return_value=cv2.imencode(
+        file = types.SimpleNamespace(size=None, close=AsyncMock(), read=AsyncMock(return_value=cv2.imencode(
             ".jpg", np.zeros((120, 120, 3), np.uint8))[1].tobytes()))
         with self.assertRaisesRegex(RuntimeError, "detector unavailable"):
             await self.frame.analyze_frame(self.request, session_token="test", user_info={},

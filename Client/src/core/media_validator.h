@@ -30,7 +30,7 @@ signals:
 
     void requestChallenge();
     void verifyIdentityAndLiveness(const QImage &frame, const QString &task);
-    void frameCaptured(const QImage &image, int relativeSeconds);
+    void frameCaptured(const QVideoFrame &frame, int relativeSeconds);
 
 public slots:
     void onChallengeReceived(const QString &task);

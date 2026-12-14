@@ -1,5 +1,4 @@
 import asyncio
-from contextlib import suppress
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 
@@ -10,6 +9,26 @@ from models.liveness_analyzer import LivenessAnalyzer
 from models.object_detector import ObjectDetector
 
 router = APIRouter()
+
+MAX_FRAME_BYTES = 4 * 1024 * 1024
+
+
+async def _finish_inference(work):
+    """Keep the model slot until native code returns, including on repeated cancellation."""
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not work.cancelled():
+            work.exception()  # Retrieve any failure without masking the caller's cancellation.
+        raise
+
 
 @router.post("/analyze/frame")
 async def analyze_frame(
@@ -24,22 +43,29 @@ async def analyze_frame(
     detector: ObjectDetector   = Depends(get_object_detector),
     identity=Depends(get_identity_analyzer),
 ):
-    # Validate the lease after waiting. The receipt can run alongside the next frame.
+    if relative_ts is None or not 0 <= relative_ts <= 86400:
+        raise HTTPException(400, "Invalid capture time")
+    if file.size is not None and file.size > MAX_FRAME_BYTES:
+        raise HTTPException(413, "Frame too large")
+
+    # Check the lease after queuing. Don't run models for an already abandoned upload.
     async with analysis_slot():
+        if await request.is_disconnected():
+            raise HTTPException(499, "Client disconnected")
         session = await require_active_session(user_info, session_id, session_token)
-        if relative_ts is None or relative_ts < 0 or relative_ts > 86400: raise HTTPException(400, "Invalid capture time")
-        contents = await file.read(4 * 1024 * 1024 + 1)
-        if len(contents) > 4 * 1024 * 1024: raise HTTPException(413, "Frame too large")
+        try:
+            contents = await file.read(MAX_FRAME_BYTES + 1)
+        finally:
+            await file.close()
+        if len(contents) > MAX_FRAME_BYTES:
+            raise HTTPException(413, "Frame too large")
+        if await request.is_disconnected():
+            raise HTTPException(499, "Client disconnected")
         work = asyncio.get_running_loop().run_in_executor(
             request.state.frames, process_frame, contents, session, session_id, relative_ts,
             liveness, detector, identity, request.state.faces
         )
-        try:
-            result = await asyncio.shield(work)
-        except asyncio.CancelledError:
-            # Native inference keeps running. Hold the slot until it finishes.
-            with suppress(Exception):
-                await work
-            raise
+        result = await _finish_inference(work)
+    # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")
     return result
