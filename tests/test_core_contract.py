@@ -22,6 +22,28 @@ from exam_fixture import ExamFixture
 
 
 class CoreContracts(ExamFixture):
+    def test_report_archive_pages_and_scope(self):
+        exam = self.exam["id"]
+        _, token, login, _ = self.students[0]
+        _, session = self.start()
+        path = f"/api/report-archive?examId={exam}&group=TEST"
+        self.assertEqual(request(path, token=token)[0], 403)
+        self.assertEqual(request(path + "&pageSize=101", token=self.teacher)[0], 400)
+        status, catalog = request("/api/report-archive/catalog", token=self.teacher)
+        self.assertEqual(status, 200, catalog)
+        self.assertIn(exam, [e["id"] for e in catalog["exams"]])
+        pages = [request(path + f"&pageSize=1&page={n}", token=self.teacher)[1] for n in (1, 2)]
+        self.assertNotEqual(pages[0]["students"][0]["id"], pages[1]["students"][0]["id"])
+        self.assertEqual(request(f"/api/Exams/{exam}/submit", "POST",
+                                 {"sessionId": session["id"], "answers": {}}, token)[0], 200)
+        status, data = request(path + "&pendingOnly=true&search=" + login.upper(), token=self.teacher)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["matched"], 1)
+        self.assertEqual(data["finished"], 1)
+        self.assertEqual([s["id"] for s in data["sessions"]], [session["id"]])
+        self.assertNotIn("savedAnswers", data["sessions"][0])
+        self.assertNotIn("integrityHistoryJson", data["sessions"][0])
+
     def test_partial_legacy_policy_keeps_live_fallbacks(self):
         _, attempt = self.start()
         self.execute_fixture_sql(f"""UPDATE "Sessions"

@@ -1,6 +1,6 @@
 import { DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, forkJoin, Subscription, throwError } from 'rxjs';
+import { Subscription } from 'rxjs';
 import { printAttempt, verdictLabel } from './attempt-report';
 import { RouterModule } from '@angular/router';
 import { Component, OnInit, ChangeDetectorRef, ViewChild } from '@angular/core';
@@ -9,7 +9,7 @@ import { FormsModule } from '@angular/forms';
 import { GroupResultsComponent } from '../group-results/group-results';
 import { GradeExportComponent } from '../grade-export/grade-export';
 
-import { ExamService, ExamDto } from '../../../services/exam.service';
+import { ArchiveCatalog, ReportArchiveService } from '../group-results/report-archive.service';
 import { SessionService, ExamSessionDto } from '../../../services/session.service';
 
 @Component({
@@ -22,8 +22,7 @@ import { SessionService, ExamSessionDto } from '../../../services/session.servic
 export class ReportsHubComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   @ViewChild(GradeExportComponent) gradeExport?: GradeExportComponent;
-  exams: ExamDto[] = [];
-  sessions: ExamSessionDto[] = [];
+  catalog: ArchiveCatalog | null = null;
   review: ExamSessionDto | null = null;
   reviewLoading = false;
   reviewSaving = false;
@@ -100,7 +99,7 @@ export class ReportsHubComponent implements OnInit {
   errorMessage = '';
 
   constructor(
-    private examService: ExamService,
+    private archive: ReportArchiveService,
     private sessionService: SessionService,
     private cdr: ChangeDetectorRef
   ) {}
@@ -117,20 +116,15 @@ export class ReportsHubComponent implements OnInit {
     this.reportRequest?.unsubscribe();
     this.errorMessage = '';
     this.isLoading = true;
-    this.reportRequest = forkJoin({
-      sessions: this.sessionService.getAll().pipe(catchError(() => throwError(() => 'Не вдалося отримати архів сесій. Спробуйте повторно.'))),
-      exams: this.examService.getAll().pipe(catchError(() => throwError(() => 'Не вдалося завантажити іспити. Оновіть архів.'))),
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: ({sessions, exams}) => {
-        this.sessions = sessions;
-        this.exams = exams;
+    this.reportRequest = this.archive.catalog().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: catalog => {
+        this.catalog = catalog;
         this.isLoading = false;
         this.cdr.markForCheck();
       },
-      error: (message: string) => {
-        this.sessions = [];
-        this.exams = [];
-        this.errorMessage = message;
+      error: () => {
+        this.catalog = null;
+        this.errorMessage = 'Не вдалося отримати архів сесій. Спробуйте повторно.';
         this.isLoading = false;
         this.cdr.markForCheck();
       }

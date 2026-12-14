@@ -14,7 +14,7 @@
 
   <button type="button" (click)="loadReports()" [disabled]="isLoading || reviewSaving">Оновити архів</button>
   <p *ngIf="reviewSuccess" role="status">{{ reviewSuccess }}</p>
-  <app-group-results [hidden]="!!errorMessage" [sessions]="sessions" [exams]="exams" [busy]="isLoading || reviewLoading || reviewSaving" (review)="openReview($event)" (report)="downloadReport($event)" />
+  <app-group-results [hidden]="!!errorMessage" [catalog]="catalog" [busy]="isLoading || reviewLoading || reviewSaving" (review)="openReview($event)" (report)="downloadReport($event)" />
   <p *ngIf="reviewLoading" role="status">Оновлення стану спроби…</p>
   <p *ngIf="reviewError" role="alert">{{ reviewError }}</p>
   @if (review; as session) {
