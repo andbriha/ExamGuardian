@@ -308,6 +308,20 @@ The Qt client uses separate workflows for identity verification and live monitor
 
 The [Qt delivery test](Client/tests/continuous_frame_test.cpp) uses a local HTTP server to exercise a busy connection and a switch between attempts. The [Python route tests](Inference/tests/test_continuous_routes.py) use controlled model outputs to check cancellation, image handling and recovery after errors. These tests cover delivery and processing behaviour, not model accuracy.
 
+### Verification and microphone audio
+
+[ExamAudioSession](Client/src/media/exam_audio_session.cpp) manages microphone capture in Qt. During verification it pauses capture while the pronunciation sample plays. During the exam it sends timestamped audio to the monitoring client.
+
+| Workflow | Where to look |
+|---|---|
+| Pre-exam HTTP requests and supported protocols | [Verification routes](Inference/api/routes/verify_session.py) |
+| Challenge ownership, expiry and reference photos | [Challenge storage](Inference/core/verification/challenges.py) |
+| Face checks, gesture progress and spoken challenges | [Visual verification](Inference/core/verification/visual.py) and [speech verification](Inference/core/verification/speech.py) |
+| Signing the admission token after the last step | [Admission](Inference/core/verification/admission.py) |
+| Exam audio, duplicate packets and gaps | [Audio route](Inference/api/routes/audio.py), [PCM window](Inference/core/audio/window.py) and [audio pipeline](Inference/core/audio/pipeline.py) |
+
+The [Qt capture tests](Client/tests/verification_capture_test.cpp) check that a late challenge cannot restart pronunciation after verification stops. The [Python route tests](Inference/tests/test_continuous_routes.py) check that a repeated audio packet produces only one analysis and one receipt.
+
 ## Using ExamGuardian in an institution
 
 The institution arranges hosting and support, chooses its exam rules, and decides who may access recordings and how long to keep them. Teachers then organise exams through the web panel; students receive the application and preparation instructions.

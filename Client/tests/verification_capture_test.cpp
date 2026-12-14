@@ -1,12 +1,29 @@
 #include <QtTest>
 #include <QVideoFrame>
 #include "media_validator.h"
+#include "exam_audio_session.h"
 #include "pronunciation_player.h"
 #include "../src/network/verification_audio_buffer.h"
 
 class VerificationCaptureTest : public QObject {
     Q_OBJECT
 private slots:
+    void stoppedVerificationIgnoresLateSpeechChallenge() {
+        ExamAudioSession audio;
+        QSignalSpy syllables(&audio, &ExamAudioSession::syllablesChanged);
+        QSignalSpy playing(&audio, &ExamAudioSession::pronunciationPlayingChanged);
+        QSignalSpy status(&audio, &ExamAudioSession::verificationAudioStatus);
+        audio.beginVerification();
+        QCOMPARE(status.count(), 1);
+        audio.endVerification();
+        QCOMPARE(syllables.count(), 1);
+        QVERIFY(syllables.last().first().toString().isEmpty());
+        audio.setChallenge("say_phrase:MA MI MU");
+        audio.playPronunciation();
+        QCOMPARE(syllables.count(), 1);
+        QCOMPARE(playing.count(), 0);
+        QCOMPARE(status.count(), 1);
+    }
     void pronunciationSuspendsBeforePlaybackAndCancellationCannotResumeIt() {
         PronunciationPlayer player;
         QSignalSpy changes(&player, &PronunciationPlayer::activeChanged);

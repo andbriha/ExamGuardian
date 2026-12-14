@@ -73,6 +73,8 @@ qt_add_qml_module(appClient
         qml/screens/MediaCheckScreen.qml
         qml/screens/ExamScreen.qml
     SOURCES
+        src/media/exam_audio_session.h
+        src/media/exam_audio_session.cpp
         src/core/audio_capture.h
         src/core/pronunciation_player.h
         src/core/media_validator.h
@@ -169,8 +171,11 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     target_include_directories(vm_policy_test PRIVATE src/system)
     target_link_libraries(vm_policy_test PRIVATE Qt6::Test)
     add_test(NAME vm_evidence_policy COMMAND vm_policy_test)
-    qt_add_executable(verification_capture_test tests/verification_capture_test.cpp src/core/media_validator.cpp src/core/media_validator.h src/core/pronunciation_player.h)
-    target_include_directories(verification_capture_test PRIVATE src/core)
+    qt_add_executable(verification_capture_test tests/verification_capture_test.cpp
+        src/core/media_validator.cpp src/core/media_validator.h
+        src/core/pronunciation_player.h src/core/audio_capture.h
+        src/media/exam_audio_session.cpp src/media/exam_audio_session.h)
+    target_include_directories(verification_capture_test PRIVATE src/core src/media)
     target_link_libraries(verification_capture_test PRIVATE Qt6::Test Qt6::Multimedia)
     add_test(NAME automatic_verification_capture COMMAND verification_capture_test)
     qt_add_executable(catalog_preview tests/catalog_preview.cpp src/viewmodels/exam_viewmodel.cpp src/viewmodels/exam_viewmodel.h src/network/auth_service.cpp src/network/auth_service.h src/system/input_blocker.cpp src/system/input_blocker.h)

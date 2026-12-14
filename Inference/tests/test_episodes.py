@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from core import outbox
 from core.episodes import advance, observe, face_observations
-from core.audio_window import append_audio
+from core.audio.window import append_audio
 
 
 class Episodes(unittest.TestCase):

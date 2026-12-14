@@ -241,6 +241,27 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         for row in self.rows():
             self.assertEqual((root / 'evidence' / (row['eventId'] + '.jpg')).read_bytes(), preview)
 
+    async def test_repeated_audio_has_one_analysis_and_one_receipt(self):
+        calls = []
+
+        def analyze(pcm, rate):
+            calls.append(threading.get_ident())
+            return {"violation": False, "speech_seconds": 0}
+
+        async def send():
+            return await self.audio.analyze_audio(
+                None, session_token="test", user_info={}, _slot=None,
+                session_id=3, relative_ts=0, sample_rate=16000,
+                file=types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000))),
+                analyzer=types.SimpleNamespace(analyze=analyze),
+            )
+
+        self.assertFalse((await send())["violation"])
+        self.assertEqual((await send())["status"], "duplicate")
+        self.assertEqual(len(calls), 1)
+        self.assertNotEqual(calls[0], threading.get_ident())
+        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio")
+
     async def test_speech_crosses_packets_but_allowed_speech_remains_silent(self):
         async def send(sid,tick):
             file=types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00'*32000))

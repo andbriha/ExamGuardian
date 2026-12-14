@@ -5,25 +5,14 @@
 #include <QUuid>
 
 MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
-    connect(&m_pronunciation, &PronunciationPlayer::activeChanged, this, [this](bool active) {
-        m_pronunciationPlaying = active;
-        m_audio.stop();
-        m_mlApi.suspendVerificationAudio(active);
-        emit pronunciationPlayingChanged(active);
-        if (!active && m_verifying) m_audio.start(0, 1);
-        emit verificationAudioStatus(active ? "Слухайте зразок. Мікрофон призупинено." : "Тепер повторіть склади самостійно.");
-    });
-    connect(&m_pronunciation, &PronunciationPlayer::unavailable, this, [this] {
-        emit verificationAudioStatus("Не вдалося відтворити зразок. Перевірте вихід звуку.");
-    });
-    connect(&m_audio,&AudioCapture::captured,this,[this](const QByteArray &data,int seconds){
-        if (m_verifying) m_mlApi.sendVerificationAudio(data);
-        else { emit microphoneAvailabilityChanged(true); m_mlApi.sendAudioForAnalysis(data,seconds); }
-    });
-    connect(&m_audio, &AudioCapture::unavailable, this, [this](const QString &message) {
-        if (m_verifying) emit verificationAudioStatus(message);
-        else { emit microphoneAvailabilityChanged(false); emit analysisStatusChanged(message); }
-    });
+    connect(&m_audio, &ExamAudioSession::verificationSample, &m_mlApi, &MlApiClient::sendVerificationAudio);
+    connect(&m_audio, &ExamAudioSession::monitoringSample, &m_mlApi, &MlApiClient::sendAudioForAnalysis);
+    connect(&m_audio, &ExamAudioSession::pronunciationPlayingChanged, &m_mlApi, &MlApiClient::suspendVerificationAudio);
+    connect(&m_audio, &ExamAudioSession::pronunciationPlayingChanged, this, &MediaViewModel::pronunciationPlayingChanged);
+    connect(&m_audio, &ExamAudioSession::syllablesChanged, this, &MediaViewModel::syllablesChanged);
+    connect(&m_audio, &ExamAudioSession::verificationAudioStatus, this, &MediaViewModel::verificationAudioStatus);
+    connect(&m_audio, &ExamAudioSession::analysisStatusChanged, this, &MediaViewModel::analysisStatusChanged);
+    connect(&m_audio, &ExamAudioSession::microphoneAvailabilityChanged, this, &MediaViewModel::microphoneAvailabilityChanged);
     connect(&m_mlApi, &MlApiClient::verificationAudioStatus, this, &MediaViewModel::verificationAudioStatus);
     connect(&m_mlApi, &MlApiClient::verificationProgress, this, &MediaViewModel::verificationProgress);
     connect(&m_mlApi, &MlApiClient::continuousAnalysisFinished, this, [this](bool, const QString &message) { emit analysisStatusChanged(message); });
@@ -45,12 +34,7 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
 
     // 3. ML API -> Validator
     connect(&m_mlApi, &MlApiClient::challengeReceived, &m_media, &MediaValidator::onChallengeReceived);
-    connect(&m_mlApi, &MlApiClient::challengeReceived, this, [this](const QString &task) {
-        m_pronunciation.stop();
-        m_syllables = task.startsWith("say_phrase:") ? task.mid(11) : QString();
-        emit syllablesChanged(m_syllables);
-        if (m_verifying && !m_pronunciationPlaying && !m_audio.isActive()) m_audio.start(0, 1);
-    });
+    connect(&m_mlApi, &MlApiClient::challengeReceived, &m_audio, &ExamAudioSession::setChallenge);
     connect(&m_mlApi, &MlApiClient::verificationFinished, &m_media, &MediaValidator::onVerificationFinished);
 
     connect(&m_mlApi, &MlApiClient::verificationError, this, [this](const QString &message) {
@@ -71,8 +55,7 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
 void MediaViewModel::startVerificationSession() {
     // Токен вже має бути встановлений в m_mlApi перед цим викликом (при логіні)
     stopVerificationSession();
-    m_verifying = true;
-    emit verificationAudioStatus("Мікрофон: очікуємо завдання сервера");
+    m_audio.beginVerification();
     m_media.startVerificationSession();
 }
 
@@ -88,11 +71,7 @@ bool MediaViewModel::isVirtualCamera(const QString &cameraName) {
 }
 
 void MediaViewModel::stopVerificationSession() {
-    if (m_verifying) m_audio.stop();
-    m_verifying = false;
-    m_pronunciation.stop();
-    m_syllables.clear();
-    emit syllablesChanged(m_syllables);
+    m_audio.endVerification();
     m_media.stopVerificationSession();
     m_mlApi.cancelVerification();
 }
@@ -105,13 +84,13 @@ void MediaViewModel::startContinuousProctoring(int elapsedSeconds) {
     stopVerificationSession();
     m_mlApi.startContinuousAnalysis();
     m_media.startContinuousProctoring(elapsedSeconds);
-    m_audio.start(elapsedSeconds);
+    m_audio.startMonitoring(elapsedSeconds);
 }
 
 void MediaViewModel::stopContinuousProctoring() {
     m_mlApi.stopContinuousAnalysis();
     m_media.stopContinuousProctoring();
-    m_audio.stop();
+    m_audio.stopMonitoring();
 }
 
 void MediaViewModel::setAuthToken(const QString &token) {
