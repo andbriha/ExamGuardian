@@ -27,7 +27,7 @@
     <span style="color:#475569;font-weight:600">Детальний розбір відеофіксації</span>
   </div>
   
-  <p *ngIf="reviewError" role="alert">{{ reviewError }}</p>
+  <p *ngIf="review.error" role="alert">{{ review.error }}</p>
   <div class="content">
     <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card">
@@ -41,8 +41,8 @@
         <div class="card-body">
           
           <div class="stream-selector">
-            <button [disabled]="reviewing" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Камера</button>
-            <button [disabled]="reviewing" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Екран</button>
+            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Камера</button>
+            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Екран</button>
           </div>
           <!-- Chunk Selector (if multiple chunks exist) -->
           <div class="chunk-selector" *ngIf="player.chunks.length > 1">
@@ -245,8 +245,8 @@
             </div>
           </div>
   
-          <label>Підстава рішення<textarea #notes maxlength="2000" [(ngModel)]="reviewNotes" [disabled]="reviewing" placeholder="Пояснення для протоколу"></textarea></label>
-          <p *ngIf="reviewError" role="alert">{{ reviewError }} <button (click)="reloadObservation()" [disabled]="reviewing">Оновити матеріали, зберігши пояснення</button></p>
+          <label>Підстава рішення<textarea #notes maxlength="2000" [(ngModel)]="review.notes" [disabled]="review.busy" placeholder="Пояснення для протоколу"></textarea></label>
+          <p *ngIf="review.error" role="alert">{{ review.error }} <button (click)="reloadObservation()" [disabled]="review.busy">Оновити матеріали, зберігши пояснення</button></p>
           <section *ngIf="currentViolation.violationType === 'voice_activity'">
             <p>Виявлено мовлення. Особу мовця не встановлено. Це не доказ підказки: прослухайте запис у контексті та обґрунтуйте рішення.</p>
             <p *ngIf="speechTranscript">Автоматична розшифровка (можливі помилки): «{{ speechTranscript }}»</p>
@@ -259,7 +259,7 @@
           <p *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
           <p><strong>Рішення стосується #{{ currentViolation.id }} · {{ formatTime(currentViolation.relativeTimestampSeconds) }} · {{ getViolationLabel(currentViolation.violationType) }}</strong></p>
           <label>Висновок щодо цього спостереження
-            <select [(ngModel)]="selectedDecision" [disabled]="reviewing">
+            <select [(ngModel)]="review.decision" [disabled]="review.busy">
               <option value="">Оберіть рішення</option>
               <option value="Dismissed">Помилка розпізнавання</option>
               <option value="NoViolation">Подія була, порушення немає</option>
@@ -267,12 +267,12 @@
               <option value="Confirmed">Порушення підтверджено</option>
             </select>
           </label>
-          <p *ngIf="selectedDecision === 'Confirmed'">Вкажіть заборонену дію та відповідне правило. Це рішення не змінює академічний бал.</p>
-          <p *ngIf="selectedDecision === 'InsufficientEvidence'">Укажіть, яких матеріалів бракує. Спостереження залишиться відкритим для перевірки.</p>
-          <p role="status" *ngIf="reviewSuccess">{{ reviewSuccess }}</p>
+          <p *ngIf="review.decision === 'Confirmed'">Вкажіть заборонену дію та відповідне правило. Це рішення не змінює академічний бал.</p>
+          <p *ngIf="review.decision === 'InsufficientEvidence'">Укажіть, яких матеріалів бракує. Спостереження залишиться відкритим для перевірки.</p>
+          <p role="status" *ngIf="review.success">{{ review.success }}</p>
           <div class="action-btns">
-            <button class="btn btn-ghost" [disabled]="reviewing || !selectedDecision || !reviewNotes.trim()" (click)="saveSelected()">Зберегти рішення</button>
-            <button class="btn btn-ghost" [disabled]="reviewing || !selectedDecision || !reviewNotes.trim()" (click)="saveSelected(true)">Зберегти й наступне</button>
+            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected()">Зберегти рішення</button>
+            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected(true)">Зберегти й наступне</button>
           </div>
           <details><summary>Попередні рішення</summary>
             @for (entry of reviewHistory; track $index) { <p>{{ entry.at | date:'medium' }} · {{ decisionLabel(entry.decision) }} · {{ entry.reviewerId }}<br>{{ entry.notes }}</p> }

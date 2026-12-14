@@ -1,3 +1,4 @@
+import { Decision, nextObservation, ObservationReview } from './observation-review';
 import { EvidenceMarkersPipe } from '../../../services/evidence-markers.pipe';
 import { observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { EvidencePlayer, EvidenceStream } from '../../../services/evidence-player';
@@ -58,6 +59,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     private examService: ExamService,
     private cdr: ChangeDetectorRef
   ) {
+    this.review = new ObservationReview(violationService, this.destroyed, () => this.cdr.detectChanges());
     this.player = new EvidencePlayer(
       violationService,
       () => this.videoRef?.nativeElement,
@@ -87,7 +89,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
         this.loadSessionData(vio.examSessionId, vio);
       },
       error: (err) => {
-        this.reviewError = 'Не вдалося завантажити спостереження. Оновіть сторінку.'; this.cdr.detectChanges();
+        this.review.error = 'Не вдалося завантажити спостереження. Оновіть сторінку.'; this.cdr.detectChanges();
       }
     });
   }
@@ -96,7 +98,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     // 1. Load all violations for this session to populate timeline markers
     this.violationService.getBySession(sessionId).pipe(takeUntil(this.destroyed)).subscribe({
       next: (violations) => {
-        this.sessionViolations = violations || [];
+        this.sessionViolations = (violations || []).map(row => row.id === targetViolation.id ? targetViolation : row);
         this.cdr.detectChanges();
       },
       error: () => {
@@ -147,19 +149,19 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
 
   private evidenceRequest?: Subscription;
   sessionExamId: number | null = null;
-  private drafts = new Map<number, string>();
-  reviewSuccess = '';
-  selectedDecision: 'Confirmed' | 'Dismissed' | 'NoViolation' | 'InsufficientEvidence' | '' = '';
+  readonly review: ObservationReview;
   selectObservation(v: ViolationAlertDto): void {
-    if (this.reviewing) return;
+    if (this.review.busy) return;
     if (this.currentViolation?.id === v.id) return;
-    if (this.currentViolation) this.drafts.set(this.currentViolation.id, this.reviewNotes);
-    this.evidenceRequest?.unsubscribe();
-    this.evidenceError = "";
+    this.review.select(this.currentViolation, v);
     this.location.replaceState('/violation/' + v.id);
     this.currentViolation = v; this.violationId = String(v.id); this.activeMarker = v;
-    this.reviewNotes = this.drafts.get(v.id) ?? v.reviewNotes ?? '';
-    this.selectedDecision = ''; this.reviewError = ''; this.reviewSuccess = '';
+    this.loadFrame(v);
+  }
+
+  private loadFrame(v: ViolationAlertDto): void {
+    this.evidenceRequest?.unsubscribe();
+    this.evidenceError = '';
     if (this.evidenceImageUrl) URL.revokeObjectURL(this.evidenceImageUrl);
     this.evidenceImageUrl = '';
     if (!v.eventId) return;
@@ -182,16 +184,20 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
   }
   reloadObservation(): void {
     const target = this.currentViolation;
-    if (!target || this.reviewing) return;
-    this.violationService.getById(target.id).pipe(takeUntil(this.destroyed)).subscribe({next: fresh => {
-      if (this.currentViolation !== target) return;
-      this.drafts.set(target.id, this.reviewNotes); this.currentViolation = null;
-      this.seekToViolation(fresh); this.cdr.detectChanges();
-    },error: () => { this.reviewError = 'Не вдалося оновити спостереження.'; this.cdr.detectChanges(); }});
+    if (!target) return;
+    this.review.reload(target, () => {
+      this.updateTimeline(target);
+      this.loadFrame(target);
+    });
   }
-  saveSelected(next = false): void { if (this.selectedDecision) this.saveReview(this.selectedDecision, next); }
+
+  private updateTimeline(target: ViolationAlertDto): void {
+    this.sessionViolations = this.sessionViolations.map(row => row.id === target.id ? target : row);
+  }
+
+  saveSelected(next = false): void { if (this.review.decision) this.saveReview(this.review.decision, next); }
   seekToViolation(v: ViolationAlertDto): void {
-    if (this.reviewing) return;
+    if (this.review.busy) return;
     this.selectObservation(v);
     this.evidenceError = '';
     if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
@@ -261,38 +267,19 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     this.location.back();
   }
 
-  reviewNotes = '';
-  reviewError = '';
-  reviewing = false;
   confirmViolation(): void { this.saveReview('Confirmed'); }
   rejectViolation(): void { this.saveReview('Dismissed'); }
   noViolation(): void { this.saveReview('NoViolation'); }
   insufficientEvidence(): void { this.saveReview('InsufficientEvidence'); }
-  private saveReview(decision: 'Confirmed' | 'Dismissed' | 'NoViolation' | 'InsufficientEvidence', advance = false): void {
-    if (!this.currentViolation || this.reviewing) return;
-    if (!this.reviewNotes.trim()) { this.reviewError = 'Поясніть рішення після перегляду контексту.'; return; }
+  private saveReview(decision: Decision, advance = false): void {
     const target = this.currentViolation;
-    this.reviewing = true;
-    this.reviewError = '';
-    this.violationService.markAsReviewed(this.currentViolation.id, decision, this.reviewNotes, this.currentViolation.reviewVersion).pipe(takeUntil(this.destroyed)).subscribe({
-      next: () => {
-        this.selectedDecision = '';
-        this.reviewing = false; target.reviewDecision = decision; target.reviewNotes = this.reviewNotes;
-        target.isReviewed = true;
-        this.sessionViolations = this.sessionViolations.map(v => v.id === target.id ? target : v);
-        this.reviewSuccess = `Рішення для спостереження #${target.id} збережено.`;
-        if (advance) {
-          const next = this.sessionViolations.find(v => v.id !== target.id && ['Pending','LegacyReviewed'].includes(v.reviewDecision));
-          if (next) this.seekToViolation(next);
-          else this.reviewSuccess += ' Нових спостережень у цій спробі немає.';
-        }
-        this.violationService.getById(target.id).pipe(takeUntil(this.destroyed)).subscribe({next: fresh => {
-          Object.assign(target, fresh);
-          this.cdr.detectChanges();
-        }, error: () => {}});
-        this.cdr.detectChanges();
-      },
-      error: error => { this.reviewing = false; this.reviewError = error.error?.message || 'Рішення не збережено. Перевірте з’єднання та спробуйте повторно.'; this.cdr.detectChanges(); }
+    if (!target) return;
+    this.review.save(target, decision, () => {
+      this.updateTimeline(target);
+      if (!advance) return;
+      const next = nextObservation(this.sessionViolations, target);
+      if (next) this.seekToViolation(next);
+      else this.review.success += ' Нових спостережень у цій спробі немає.';
     });
   }
 }
