@@ -26,6 +26,7 @@ export interface ExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;
@@ -61,6 +62,7 @@ export interface CreateExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;

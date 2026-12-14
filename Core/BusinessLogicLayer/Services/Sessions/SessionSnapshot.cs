@@ -13,6 +13,7 @@ internal static class SessionSnapshot
         exam.Description,
         exam.DurationMinutes,
         exam.PassingScore,
+        exam.AllowDigitalScratchpad,
         exam.AllowSpeech,
         exam.FlagHeadMovement,
         AllowedObjects = JsonSerializer.Deserialize<List<string>>(exam.AllowedObjectsJson),

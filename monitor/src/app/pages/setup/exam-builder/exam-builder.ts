@@ -63,7 +63,7 @@ export class ExamBuilderComponent implements OnInit {
     startTime: '',
     timeZoneId: 'Europe/Chisinau',
     durationMinutes: 60,
-    allowedGroup: '', maxAttempts: 1, passingScore: 60, allowSpeech: false, flagHeadMovement: true, allowBook: false, allowLaptop: false,
+    allowedGroup: '', maxAttempts: 1, passingScore: 60, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, allowBook: false, allowLaptop: false,
   };
 
   questions: Question[] = [];
@@ -128,6 +128,7 @@ export class ExamBuilderComponent implements OnInit {
         timeZoneId: this.exam.timeZoneId,
       durationMinutes: this.exam.durationMinutes,
       allowedGroup: this.exam.allowedGroup.trim() || undefined, maxAttempts: this.exam.maxAttempts, passingScore: this.exam.passingScore,
+      allowDigitalScratchpad: this.exam.allowDigitalScratchpad,
       allowSpeech: this.exam.allowSpeech, flagHeadMovement: this.exam.flagHeadMovement, allowedObjects: [...(this.exam.allowBook ? ["book"] : []), ...(this.exam.allowLaptop ? ["laptop"] : [])],
       questions:       this.questions.map((q, i) => ({
         text:         q.text,

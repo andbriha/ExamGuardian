@@ -47,6 +47,26 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"prohibitedProcessAlert",Q_ARG(QString,QString("Discord"))));
                 QVERIFY(!object->property("prohibitedAppAlert").isValid());
                 QVERIFY(item->isEnabled());
+
+                auto *toggle = findOption(item, "scratchpadToggle");
+                QVERIFY(toggle);
+                QVERIFY(!toggle->isVisible());
+                QVERIFY(!findOption(item, "scratchpadEditor"));
+                model->setProperty("allowDigitalScratchpad", true);
+                QVERIFY(toggle->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                auto *editor = findOption(item, "scratchpadEditor");
+                QVERIFY(editor && editor->isVisible());
+                editor->setProperty("text", "12 * 8 / 2");
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                QVERIFY(!editor->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                QCOMPARE(editor->property("text").toString(), "12 * 8 / 2");
+                QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
+                model->setProperty("sessionId", 18);
+                QVERIFY(editor->property("text").toString().isEmpty());
+                editor->setProperty("text", "second attempt");
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
             }
             QTest::qWait(250);
             const auto capture=window.grabWindow();
@@ -57,6 +77,7 @@ private slots:
                 QTRY_COMPARE(model->property("submissions").toInt(), 1);
                 QVERIFY(!model->property("isExamActive").toBool());
                 QVERIFY(!object->property("showQuestions").toBool());
+                QVERIFY(!findOption(item, "scratchpadEditor"));
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"submitFinished",Q_ARG(bool,false),Q_ARG(QString,QString("offline"))));
                 QTRY_COMPARE_WITH_TIMEOUT(model->property("submissions").toInt(), 2, 13000);
                 QVERIFY(!object->property("canAnswer").toBool());

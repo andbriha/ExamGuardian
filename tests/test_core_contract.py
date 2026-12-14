@@ -56,6 +56,27 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_digital_scratchpad_is_opt_in_and_frozen_per_attempt(self):
+        self.assertFalse(self.exam["allowDigitalScratchpad"])
+        status, exam = request("/api/Exams", "POST", {
+            "title": "Digital scratchpad", "durationMinutes": 60, "allowDigitalScratchpad": True,
+            "questions": [{"text": "One plus one", "points": 1, "correctIndex": 0, "options": ["2", "3"]}]
+        }, self.teacher)
+        self.assertEqual(status, 201, exam)
+        self.exam = exam
+        exam_id = int(exam["id"])
+        token = self.students[0][1]
+        status, catalog = request("/api/Exams", token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(next(e for e in catalog if e["id"] == exam_id)["allowDigitalScratchpad"])
+        self.assertEqual(self.start()[0], 200)
+        self.execute_fixture_sql(f'UPDATE "Exams" SET "AllowDigitalScratchpad"=false WHERE "Id"={exam_id}')
+        self.assertEqual(self.start(1)[0], 200)
+        for index, expected in enumerate((True, False)):
+            status, data = request(f"/api/Exams/{exam_id}", token=self.students[index][1])
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["allowDigitalScratchpad"], expected)
+
     def test_analysis_policy_is_frozen_but_attempt_access_is_live(self):
         def policy(attempt, index=0):
             status, data = self.analysis_session(attempt, index)

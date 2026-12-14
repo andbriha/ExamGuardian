@@ -81,6 +81,13 @@ Page {
                     Label { text: page.statusText(card.modelData); color: page.canStart(card.modelData) ? "#047857" : "#475569"; font.bold: true }
                     Label { text: "Початок: " + page.dateText(card.modelData.scheduledStartTime) + "\nЗавершення: " + page.dateText(card.modelData.scheduledEndTime); wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#334155" }
                     Label { text: "Тривалість: " + card.modelData.durationMinutes + " хв · Прохідний бал: " + card.modelData.passingScore + "/100"; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+                    Label {
+                        visible: card.modelData.allowDigitalScratchpad === true
+                        text: qsTr("Built-in text scratchpad available. Notes are temporary and visible on the screen recording.")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: "#036362"
+                    }
                     Label { visible: !!card.modelData.description; text: card.modelData.description || ""; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
                 }
             }

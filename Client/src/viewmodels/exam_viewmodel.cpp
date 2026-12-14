@@ -129,6 +129,7 @@ void ExamViewModel::loadExam() {
         connect(detailReply, &QNetworkReply::finished, this, [this,detailReply]() {
             if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(detailReply->errorString()); detailReply->deleteLater(); return; }
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
+            m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
             m_examTitle = exam["title"].toString();
             m_questions = exam["questions"].toArray().toVariantList();
             if (m_questions.isEmpty()) emit examLoadFailed("В іспиті немає доступних запитань.");

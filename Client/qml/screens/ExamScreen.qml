@@ -124,9 +124,28 @@ Page {
         ExamVM.loadExam()
     }
 
+    Loader {
+        id: pad
+        objectName: "scratchpadLoader"
+        active: root.showQuestions && ExamVM.allowDigitalScratchpad === true
+        visible: active && padButton.checked
+        width: Math.min(root.width * 0.36, 420)
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        sourceComponent: Scratchpad {
+            editable: root.canAnswer && pad.visible
+            attemptId: ExamVM.sessionId
+            onCloseRequested: padButton.checked = false
+        }
+        onActiveChanged: if (!active) padButton.checked = false
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 40
+        anchors.rightMargin: pad.visible ? pad.width + 32 : 40
         spacing: 16
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
@@ -202,6 +221,16 @@ Page {
                     font.pixelSize: 18
                     font.bold: true
                     color: root.totalSeconds < 300 ? "#E53E3E" : "#2D3748"
+                }
+
+                Button {
+                    id: padButton
+                    objectName: "scratchpadToggle"
+                    visible: pad.active
+                    enabled: root.canAnswer
+                    checkable: true
+                    text: qsTr("Notes")
+                    onClicked: if (checked && pad.item) pad.item.focusEditor()
                 }
 
                 Button {

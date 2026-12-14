@@ -33,6 +33,10 @@
       <div class="input-group"><label for="exam-allowedGroup">Група учасників</label><select aria-label="Група учасників" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup"><option value="">Усі студенти</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Керувати групами</a><small *ngIf="groupsError" role="alert">Не вдалося завантажити групи. Оновіть сторінку.</small></div>
       <div class="input-group"><label for="exam-maxAttempts">Дозволених спроб</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
       <div class="input-group"><label for="exam-passingScore">Прохідний бал зі 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
+      <div class="input-group full">
+        <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
+        <small>Students can type temporary notes during the attempt. Notes appear in the screen recording and are never graded. Paper and device rules are separate.</small>
+      </div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Мовлення дозволене правилами іспиту</label></div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Позначати тривалий поворот або нахил голови для перевірки</label></div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowBook"> Книги дозволені</label><label><input type="checkbox" [(ngModel)]="exam.allowLaptop"> Додатковий ноутбук дозволений</label></div>
