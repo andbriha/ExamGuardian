@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unittest
 from uuid import uuid4
-from test_core_contract import URL, KEY, request
+from contract_client import URL, KEY, request
 
 if URL != 'http://127.0.0.1:55111' or not KEY:
     raise RuntimeError('Only the disposable contract API is supported')

@@ -1,0 +1,144 @@
+using Core.Services.Recordings;
+using Core.Services.Sessions;
+using BusinessLogicLayer.Interfaces;
+using BusinessLogicLayer.DTOs.ExamSession;
+using BusinessLogicLayer.Constants;
+using Core.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Core.Controllers.Sessions;
+
+[ApiController, Route("api/[controller]"), Authorize]
+public class ExamSessionsController(
+    IExamSessionService sessions,
+    IExamSessionQueries queries,
+    ISessionReviewService reviews,
+    SessionAccess access,
+    AdmissionValidator admission,
+    AttemptTokens tokens) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var ids = await access.VisibleSessions(User).Select(s => s.Id).ToListAsync();
+        return Ok(await queries.GetByIdsAsync(ids));
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetById(int id)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        return Ok(await queries.GetByIdAsync(id));
+    }
+
+    [HttpGet("by-student/{studentId:guid}")]
+    public async Task<IActionResult> GetByStudent(Guid studentId)
+    {
+        var ids = await access.VisibleSessions(User).Where(s => s.StudentId == studentId).Select(s => s.Id).ToListAsync();
+        return Ok(await queries.GetByIdsAsync(ids));
+    }
+
+    [HttpGet("by-exam/{examId:int}")]
+    public async Task<IActionResult> GetByExam(int examId)
+    {
+        var ids = await access.VisibleSessions(User).Where(s => s.ExamId == examId).Select(s => s.Id).ToListAsync();
+        return Ok(await queries.GetByIdsAsync(ids));
+    }
+
+    [HttpPost("start"), Authorize(Roles = SystemRoles.Student)]
+    public async Task<IActionResult> Start(StartSessionDto dto)
+    {
+        dto.StudentId = SessionAccess.UserId(User);
+        if (dto.StudentId == Guid.Empty) return Unauthorized();
+        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
+        if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
+        dto.AdmissionId = proof.Id;
+        dto.LoginSession = User.FindFirst("sid")!.Value;
+        var active = await access.LatestAttemptAsync(User, dto.ExamId, Request.Headers["X-Session-Token"], activeOnly: true);
+        dto.CurrentClientId = active?.ClientId;
+        try
+        {
+            var session = await sessions.StartSessionAsync(dto);
+            session.AttemptToken = tokens.Issue(session.StudentId, session.Id, session.ActiveClientId, false, dto.LoginSession);
+            session.EvidenceToken = tokens.Issue(session.StudentId, session.Id, session.EvidenceClientId!, true);
+            return Ok(session);
+        }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
+            return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student)]
+    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int,int> answers)
+    {
+        if (!await access.OwnsSessionAsync(User,id)) return NotFound();
+        var clientId=await access.CommandClientIdAsync(User,id,Request.Headers["X-Session-Token"]);
+        if (clientId is null) return Forbid();
+        try { return Ok(await sessions.SaveAnswersAsync(SessionAccess.UserId(User), id, answers, clientId)); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+    [HttpPost("{id:int}/heartbeat"), Authorize(Roles = SystemRoles.Student)]
+    public async Task<IActionResult> Heartbeat(int id)
+    {
+        if (!await access.OwnsSessionAsync(User,id)) return NotFound();
+        var clientId=await access.CommandClientIdAsync(User,id,Request.Headers["X-Session-Token"]);
+        if (clientId is null) return Forbid();
+        try { return Ok(await sessions.HeartbeatAsync(SessionAccess.UserId(User), id, clientId)); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        catch (InvalidOperationException ex) { return Conflict(new {message=ex.Message}); }
+    }
+    [HttpPost("{id:int}/terminate"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Terminate(int id)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        try { return Ok(await sessions.TerminateAsync(id)); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpGet("{id:int}/preview")]
+    public async Task<IActionResult> Preview(int id) {
+        if (!await access.CanReadEvidenceAsync(User,id,Request.Headers["X-Evidence-Token"])) return NotFound();
+        var root=Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
+        if (string.IsNullOrWhiteSpace(root)) return NotFound();
+        var path=Path.Combine(root,"previews",id+".jpg");
+        if (!System.IO.File.Exists(path)) return NotFound();
+        Response.Headers.CacheControl="no-store";
+        Response.Headers["X-Captured-At"]=System.IO.File.GetLastWriteTimeUtc(path).ToString("O");
+        return File(await System.IO.File.ReadAllBytesAsync(path),"image/jpeg");
+    }
+
+    [HttpPost("{id:int}/review"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Review(int id, SessionReview request) {
+        if (!await access.CanReadAsync(User,id)) return NotFound();
+        if (request.Verdict == "Accepted" && !request.RecordingChecked)
+        {
+            var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
+            if (ApprovedInterruptions.Read(attempt).Count > 0)
+                return Conflict(new { code = "check_recording", message =
+                    "Review camera and screen recordings around each approved interruption. Delivery can include an authorized gap." });
+        }
+        if (request.Verdict == "Accepted" && RecordingReview.Enabled)
+        {
+            var manifest = await access.VisibleSessions(User).Where(s => s.Id == id)
+                .Select(s => s.EvidenceManifestJson).SingleOrDefaultAsync();
+            var review = RecordingReview.Summarize(id, manifest);
+            if (review.Pending)
+                return Conflict(new { message = "Wait for the recorded camera review to finish." });
+            if (!request.RecordingChecked && review.Flagged.Count > 0)
+                return Conflict(new { code = "check_recording", message =
+                    $"Review camera clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
+        }
+        if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
+        try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+}
+
+public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false);

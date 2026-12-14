@@ -2,10 +2,8 @@ import os
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "16000000")
 from api.auth import close_auth_clients
 from core.model_integrity import verify_weights
-import cv2
-import numpy as np
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
+from core.video.runtime import FrameRuntime
 from contextlib import suppress
 from core.outbox import delivery_loop, status
 from core.recording_review import run_reviews
@@ -31,33 +29,15 @@ async def lifespan(app: FastAPI):
     # Load the optional large model before readiness, not on the first student's
     # challenge. Failure retains the existing explicit visual-task fallback.
     app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
-    def warmup():
-        image = cv2.imencode(".jpg", np.full((480, 640, 3), 127, np.uint8))[1].tobytes()
-        liveness.analyze_continuous(image)
-        detector.detect(image)
-        # Model setup can override thread-local OpenMP settings.
-        if os.environ.get("INFERENCE_CPU_THREADS"):
-            import torch
-            threads = int(os.environ["INFERENCE_CPU_THREADS"])
-            if not 1 <= threads <= 64:
-                raise ValueError("INFERENCE_CPU_THREADS must be between 1 and 64")
-            torch.set_num_threads(threads)
-            cv2.setNumThreads(1)
-        for _ in range(2):
-            liveness.analyze_continuous(image)
-            detector.detect(image)
 
     try:
-        with (
-            ThreadPoolExecutor(max_workers=1, thread_name_prefix="frames") as frames,
-            ThreadPoolExecutor(max_workers=1, thread_name_prefix="landmarks") as faces,
-        ):
-            await asyncio.get_running_loop().run_in_executor(frames, warmup)
+        with FrameRuntime() as runtime:
+            await runtime.warmup(liveness, detector)
             app.state.model_hashes=verify_weights(require_all=True)
             worker = asyncio.create_task(delivery_loop())
             reviews = asyncio.create_task(run_reviews(liveness, live_busy))
             try:
-                yield {"frames": frames, "faces": faces}
+                yield {"frame_runtime": runtime}
             finally:
                 reviews.cancel()
                 worker.cancel()

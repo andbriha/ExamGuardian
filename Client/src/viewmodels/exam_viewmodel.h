@@ -10,6 +10,8 @@
 #include "input_blocker.h"
 #include "auth_service.h"
 #include "answer_sync.h"
+#include "exams/exam_catalog.h"
+#include "exams/interruption_client.h"
 
 class ExamViewModel : public QObject {
     Q_OBJECT
@@ -37,20 +39,20 @@ public:
     Q_INVOKABLE void loadExam();
     Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
-    Q_INVOKABLE double catalogTimeMs() const { return m_catalogServerTime + (m_catalogClock.isValid() ? m_catalogClock.elapsed() : 0); }
-    bool catalogLoading() const { return m_catalogLoading; }
+    Q_INVOKABLE double catalogTimeMs() const { return m_catalog.serverTimeMs(); }
+    bool catalogLoading() const { return m_catalog.loading(); }
     Q_INVOKABLE void selectExam(int id) { m_examId = id; m_admissionToken.clear(); emit selectedExamChanged(); }
     Q_INVOKABLE void setAdmissionToken(const QString &token) { m_admissionToken = token; }
     Q_INVOKABLE bool configureServer(const QString &url);
     Q_INVOKABLE void saveAnswers(const QVariantMap &answers);
     Q_INVOKABLE void heartbeat();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
-    QVariantList availableExams() const { return m_availableExams; }
+    QVariantList availableExams() const { return m_catalog.exams(); }
     Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
     Q_INVOKABLE void resolveAnswer(const QString &question) { m_answerSync.resolve(question); }
     QVariantMap savedAnswers() const { return m_savedAnswers; }
     QString serverUrl() const;
-    QVariantMap selectedExam() const { for (const auto &value : m_availableExams) { const auto exam=value.toMap(); if (exam["id"].toInt()==m_examId) return exam; } return {}; }
+    QVariantMap selectedExam() const { return m_catalog.find(m_examId); }
 
     Q_INVOKABLE void submitAnswers(const QVariantMap &answers);
     Q_INVOKABLE void reportProhibitedProcess(const QString &processName);
@@ -94,6 +96,8 @@ private:
     AuthService  m_auth;
     QTimer m_refreshTimer;
     QNetworkAccessManager m_net;
+    ExamCatalog m_catalog;
+    InterruptionClient m_interruptions;
 
     QString m_login;
     QString m_role;
@@ -102,10 +106,6 @@ private:
     QVariantList m_questions;
     int m_durationSeconds = 3600;
     QString m_examTitle = "Завантаження іспиту...";
-    QVariantList m_availableExams;
-    bool m_catalogLoading = false;
-    double m_catalogServerTime = 0;
-    QElapsedTimer m_catalogClock;
     QVariantMap m_savedAnswers;
     AnswerSync m_answerSync;
     bool m_submitted = false;

@@ -4,13 +4,14 @@ import os
 import subprocess
 import unittest
 from uuid import uuid4
-import test_core_contract as contracts
+from exam_fixture import ExamFixture
+import contract_client as contracts
 
 @unittest.skipUnless(os.environ.get('EXAMGUARDIAN_NATIVE_CLIENT') and os.environ.get('EXAMGUARDIAN_TEST_URL')=='http://127.0.0.1:55111','Requires explicit native test runner and disposable API')
 class NativeWireContract(unittest.TestCase):
     def setUp(self):
-        contracts.CoreContracts.setUpClass()
-        fixture=contracts.CoreContracts()
+        ExamFixture.setUpClass()
+        fixture=ExamFixture()
         fixture.question_count = 2
         fixture.setUp()
         self.fixture = fixture

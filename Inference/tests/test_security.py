@@ -88,7 +88,9 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
             setattr(deps,name,lambda: None)
         sys.modules["api.deps"] = deps
         cls.routes = importlib.import_module("api.routes.verify_session")
-        cls.routes.settings.ai_api_key = "isolated-admission-test-api-key-2026"
+        from core.config import settings
+        cls.settings = settings
+        cls.settings.ai_api_key = "isolated-admission-test-api-key-2026"
 
     async def test_legacy_clients_and_missing_model_receive_visual_tasks(self):
         user = {"id": str(uuid4())}
@@ -412,7 +414,7 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(HTTPException): await verify()
         self.assertTrue(result["verified"])
         self.assertEqual(identity.calls, 4)  # one initial + one final checkpoint per action
-        admission=jwt.decode(result["admission_token"],hmac.new(self.routes.settings.ai_api_key.encode(),b"admission:v1",hashlib.sha256).digest(),algorithms=["HS256"],issuer="ContractIssuer",audience="ExamGuardianAdmission")
+        admission=jwt.decode(result["admission_token"],hmac.new(self.settings.ai_api_key.encode(),b"admission:v1",hashlib.sha256).digest(),algorithms=["HS256"],issuer="ContractIssuer",audience="ExamGuardianAdmission")
         self.assertEqual(admission["exam_id"],"9")
         self.assertEqual(admission["sub"],user["id"])
         with self.assertRaises(HTTPException): await verify(b"replayed")

@@ -8,12 +8,12 @@ import unittest
 from urllib.parse import urlencode
 from uuid import uuid4
 from pypdf import PdfReader
-from test_core_contract import CoreContracts, request, jwt_token, URL, KEY
+from exam_fixture import ExamFixture
+from contract_client import request, jwt_token, URL, KEY
 
 
 @unittest.skipUnless(URL == 'http://127.0.0.1:55111' and KEY, 'Disposable API required')
-class GroupWorkflow(CoreContracts):
-    # Reuse authentication/session helpers but do not repeat inherited test methods.
+class GroupWorkflow(ExamFixture):
     def test_roster_preview_commit_retry_and_repeatable_password_pdf(self):
         group = 'ROSTER-' + uuid4().hex
         body = {'group': group, 'text': 'full_name,username\nAlpha Student,\nBeta Student,'}
@@ -83,5 +83,4 @@ class GroupWorkflow(CoreContracts):
 
 
 if __name__ == '__main__':
-    suite=unittest.TestSuite(GroupWorkflow(name) for name in GroupWorkflow.__dict__ if name.startswith('test_'))
-    raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+    unittest.main(verbosity=2)

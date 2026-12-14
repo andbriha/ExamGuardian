@@ -170,6 +170,6 @@ void MediaValidator::grabAndSendFrame() {
         if (m_sessionStartTime.isValid()) {
             relSec = m_startOffset + m_sessionClock.elapsed()/1000;
         }
-        emit frameCaptured(frame.toImage(), relSec);
+        emit frameCaptured(frame, relSec);
     }
 }

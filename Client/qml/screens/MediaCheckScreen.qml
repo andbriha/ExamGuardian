@@ -5,6 +5,7 @@ import QtMultimedia
 
 Page {
     id: mediaPage
+    required property var preview
     signal mediaCheckPassed()
 
     background: Rectangle { color: "white" }
@@ -74,10 +75,7 @@ Page {
     Component.onDestruction: MediaVM.stopVerificationSession()
 
     Component.onCompleted: {
-        mainWindow.turnOnCamera()
-        globalCaptureSession.videoOutput = videoOutput
-
-        let camName = globalMediaDevices.defaultVideoInput.description
+        const camName = preview.startPreview(videoOutput)
         if (MediaVM.isVirtualCamera(camName)) {
             step = 1
         } else {

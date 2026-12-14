@@ -1,4 +1,3 @@
-#include "audio_capture.h"
 #pragma once
 #include <QObject>
 #include <QString>
@@ -6,7 +5,7 @@
 #include "media_validator.h"
 #include "ml_api_client.h"
 #include "core_api_client.h"
-#include "pronunciation_player.h"
+#include "exam_audio_session.h"
 
 class MediaViewModel : public QObject {
     Q_OBJECT
@@ -17,7 +16,7 @@ public:
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
-    Q_INVOKABLE void playPronunciation() { if (m_verifying) m_pronunciation.play(m_syllables); }
+    Q_INVOKABLE void playPronunciation() { m_audio.playPronunciation(); }
 
     Q_INVOKABLE void startContinuousProctoring(int elapsedSeconds);
     Q_INVOKABLE void stopContinuousProctoring();
@@ -54,11 +53,7 @@ signals:
     void verificationAudioStatus(const QString &message);
 
 private:
-    bool m_verifying = false;
-    bool m_pronunciationPlaying = false;
-    QString m_syllables;
-    PronunciationPlayer m_pronunciation;
-    AudioCapture m_audio;
+    ExamAudioSession m_audio;
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;

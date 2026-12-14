@@ -9,8 +9,8 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-import test_core_contract as contracts
-from test_core_contract import request
+from exam_fixture import ExamFixture
+from contract_client import request
 
 AI=os.environ.get('EXAMGUARDIAN_TEST_AI_URL','')
 
@@ -34,8 +34,8 @@ def file_body(content, filename):
 class RealInferenceContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        contracts.CoreContracts.setUpClass()
-        cls.fixture=contracts.CoreContracts(); cls.fixture.setUp()
+        ExamFixture.setUpClass()
+        cls.fixture=ExamFixture(); cls.fixture.setUp()
         status,cls.session=cls.fixture.start()
         assert status==200,cls.session
         cls.token=cls.fixture.students[0][1]

@@ -27,7 +27,7 @@
     <span style="color:#475569;font-weight:600">Детальний розбір відеофіксації</span>
   </div>
   
-  <p *ngIf="reviewError" role="alert">{{ reviewError }}</p>
+  <p *ngIf="review.error" role="alert">{{ review.error }}</p>
   <div class="content">
     <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card">
@@ -41,16 +41,16 @@
         <div class="card-body">
           
           <div class="stream-selector">
-            <button [disabled]="reviewing" [attr.aria-pressed]="selectedStream === 'camera'" (click)="changeStream('camera')">Камера</button>
-            <button [disabled]="reviewing" [attr.aria-pressed]="selectedStream === 'screen'" (click)="changeStream('screen')">Екран</button>
+            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Камера</button>
+            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Екран</button>
           </div>
           <!-- Chunk Selector (if multiple chunks exist) -->
-          <div class="chunk-selector" *ngIf="videoChunks.length > 1">
+          <div class="chunk-selector" *ngIf="player.chunks.length > 1">
             <span class="cs-label">Записані фрагменти:</span>
             <div class="cs-list">
-              @for (chunk of videoChunks; track chunk.chunkIndex) {
+              @for (chunk of player.chunks; track chunk.chunkIndex) {
                 <button class="cs-btn" 
-                        [class.active]="selectedChunkIndex === chunk.chunkIndex"
+                        [class.active]="player.index === chunk.chunkIndex"
                         (click)="selectChunk(chunk.chunkIndex)">
                   Фрагмент {{ chunk.chunkIndex }} · {{ chunk.metadata?.startOffsetSeconds != null ? formatTime(chunk.metadata!.startOffsetSeconds!) : 'Час невідомий' }}
                 </button>
@@ -60,14 +60,14 @@
 
           <!-- Real HTML5 Video Player Container -->
           <div class="video-player-wrap">
-            <div class="video-container" *ngIf="hasVideo">
+            <div class="video-container" *ngIf="player.hasVideo">
               <video #videoPlayer
-                     [src]="currentVideoUrl"
-                     (loadedmetadata)="onMetadataLoaded()"
-                     (error)="onVideoError()"
-                     (timeupdate)="onTimeUpdate()"
-                     (play)="isPlaying = true"
-                     (pause)="isPlaying = false"
+                     [src]="player.url"
+                     (loadedmetadata)="player.onMetadataLoaded()"
+                     (error)="player.onVideoError()"
+                     (timeupdate)="player.onTimeUpdate()"
+                     (play)="player.isPlaying = true"
+                     (pause)="player.isPlaying = false"
                      playsinline
                      class="main-video">
               </video>
@@ -79,16 +79,16 @@
               </div>
 
               <div class="video-timestamp">
-                {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+                {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
               </div>
             </div>
 
             <!-- Video Empty / Loading Placeholder -->
-            <div class="video-placeholder" *ngIf="!hasVideo">
+            <div class="video-placeholder" *ngIf="!player.hasVideo">
               <div class="vp-box">
                 <span style="font-size: 36px;">📹</span>
                 <p style="margin: 8px 0; font-weight: 600; color: #475569;">
-                  {{ isLoadingVideo ? 'Завантаження відеозапису...' : 'Відеозапис для даної сесії ще обробляється або відсутній на сервері' }}
+                  {{ player.loading ? 'Завантаження відеозапису...' : 'Відеозапис для даної сесії ще обробляється або відсутній на сервері' }}
                 </p>
                 <span style="font-size: 13px; color: #94a3b8;">
                   Файл зберігається автоматично щохвилини під час іспиту
@@ -98,23 +98,24 @@
           </div>
 
           <!-- Video Controls & Custom Timeline with Violation Markers -->
-          <div class="controls-panel" *ngIf="hasVideo">
+          <div class="controls-panel" *ngIf="player.hasVideo">
             <div class="timeline-container">
-              <div class="timeline-track" (click)="onTimelineClick($event)">
+              <div class="timeline-track" (click)="player.onTimelineClick($event)">
                 <!-- Filled playback progress -->
-                <div class="timeline-progress" [style.width.%]="(currentTime / (duration || 60)) * 100"></div>
+                <div class="timeline-progress" [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
                 <!-- Playhead handle -->
-                <div class="timeline-thumb" [style.left.%]="(currentTime / (duration || 60)) * 100"></div>
+                <div class="timeline-thumb" [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
 
                 <!-- Violation Marker Pins on Timeline -->
-                @for (v of getViolationsInCurrentChunk(); track v.id) {
+                @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
+                  @let v = marker.event;
                   <div class="timeline-pin"
                        [class.active]="activeMarker?.id === v.id"
-                       [style.left.%]="getMarkerPositionPercent(v)"
+                       [style.left.%]="marker.percent"
                        (click)="$event.stopPropagation(); seekToViolation(v)"
-                       [title]="formatTime(v.relativeTimestampSeconds % 60) + ' - ' + getViolationLabel(v.violationType)">
+                       [title]="formatTime(marker.offset) + ' - ' + getViolationLabel(v.violationType)">
                     <div class="pin-popup">
-                      {{ formatTime(v.relativeTimestampSeconds % 60) }} {{ getViolationLabel(v.violationType) }}
+                      {{ formatTime(marker.offset) }} {{ getViolationLabel(v.violationType) }}
                     </div>
                   </div>
                 }
@@ -124,19 +125,19 @@
             <!-- Controls bar -->
             <div class="controls-bar">
               <div class="cb-left">
-                <button class="ctrl-btn play-btn" (click)="togglePlay()">
-                  {{ isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
+                <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
+                  {{ player.isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
                 </button>
                 <span class="ctrl-time">
-                  {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+                  {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
                 </span>
               </div>
 
               <div class="cb-right">
                 <span class="speed-label">Швидкість:</span>
-                <button class="speed-btn" [class.active]="playbackRate === 1.0" (click)="setSpeed(1.0)">1x</button>
-                <button class="speed-btn" [class.active]="playbackRate === 1.5" (click)="setSpeed(1.5)">1.5x</button>
-                <button class="speed-btn" [class.active]="playbackRate === 2.0" (click)="setSpeed(2.0)">2x</button>
+                <button class="speed-btn" [class.active]="player.playbackRate === 1.0" (click)="player.setSpeed(1.0)">1x</button>
+                <button class="speed-btn" [class.active]="player.playbackRate === 1.5" (click)="player.setSpeed(1.5)">1.5x</button>
+                <button class="speed-btn" [class.active]="player.playbackRate === 2.0" (click)="player.setSpeed(2.0)">2x</button>
               </div>
             </div>
           </div>
@@ -244,8 +245,8 @@
             </div>
           </div>
   
-          <label>Підстава рішення<textarea #notes maxlength="2000" [(ngModel)]="reviewNotes" [disabled]="reviewing" placeholder="Пояснення для протоколу"></textarea></label>
-          <p *ngIf="reviewError" role="alert">{{ reviewError }} <button (click)="reloadObservation()" [disabled]="reviewing">Оновити матеріали, зберігши пояснення</button></p>
+          <label>Підстава рішення<textarea #notes maxlength="2000" [(ngModel)]="review.notes" [disabled]="review.busy" placeholder="Пояснення для протоколу"></textarea></label>
+          <p *ngIf="review.error" role="alert">{{ review.error }} <button (click)="reloadObservation()" [disabled]="review.busy">Оновити матеріали, зберігши пояснення</button></p>
           <section *ngIf="currentViolation.violationType === 'voice_activity'">
             <p>Виявлено мовлення. Особу мовця не встановлено. Це не доказ підказки: прослухайте запис у контексті та обґрунтуйте рішення.</p>
             <p *ngIf="speechTranscript">Автоматична розшифровка (можливі помилки): «{{ speechTranscript }}»</p>
@@ -255,10 +256,10 @@
           <p>Рішення: {{ decisionLabel(currentViolation.reviewDecision) }}</p>
           <p>Факт появи предмета не доводить порушення. Перевірте правила іспиту та запис до й після події.</p>
           <img *ngIf="evidenceImageUrl" [src]="evidenceImageUrl" alt="Кадр, за яким сформовано сигнал" style="max-width:100%">
-          <p *ngIf="evidenceError" role="alert">{{ evidenceError }}</p>
+          <p *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
           <p><strong>Рішення стосується #{{ currentViolation.id }} · {{ formatTime(currentViolation.relativeTimestampSeconds) }} · {{ getViolationLabel(currentViolation.violationType) }}</strong></p>
           <label>Висновок щодо цього спостереження
-            <select [(ngModel)]="selectedDecision" [disabled]="reviewing">
+            <select [(ngModel)]="review.decision" [disabled]="review.busy">
               <option value="">Оберіть рішення</option>
               <option value="Dismissed">Помилка розпізнавання</option>
               <option value="NoViolation">Подія була, порушення немає</option>
@@ -266,12 +267,12 @@
               <option value="Confirmed">Порушення підтверджено</option>
             </select>
           </label>
-          <p *ngIf="selectedDecision === 'Confirmed'">Вкажіть заборонену дію та відповідне правило. Це рішення не змінює академічний бал.</p>
-          <p *ngIf="selectedDecision === 'InsufficientEvidence'">Укажіть, яких матеріалів бракує. Спостереження залишиться відкритим для перевірки.</p>
-          <p role="status" *ngIf="reviewSuccess">{{ reviewSuccess }}</p>
+          <p *ngIf="review.decision === 'Confirmed'">Вкажіть заборонену дію та відповідне правило. Це рішення не змінює академічний бал.</p>
+          <p *ngIf="review.decision === 'InsufficientEvidence'">Укажіть, яких матеріалів бракує. Спостереження залишиться відкритим для перевірки.</p>
+          <p role="status" *ngIf="review.success">{{ review.success }}</p>
           <div class="action-btns">
-            <button class="btn btn-ghost" [disabled]="reviewing || !selectedDecision || !reviewNotes.trim()" (click)="saveSelected()">Зберегти рішення</button>
-            <button class="btn btn-ghost" [disabled]="reviewing || !selectedDecision || !reviewNotes.trim()" (click)="saveSelected(true)">Зберегти й наступне</button>
+            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected()">Зберегти рішення</button>
+            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected(true)">Зберегти й наступне</button>
           </div>
           <details><summary>Попередні рішення</summary>
             @for (entry of reviewHistory; track $index) { <p>{{ entry.at | date:'medium' }} · {{ decisionLabel(entry.decision) }} · {{ entry.reviewerId }}<br>{{ entry.notes }}</p> }

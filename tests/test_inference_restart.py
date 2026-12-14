@@ -6,7 +6,8 @@ import time
 import unittest
 import urllib.error
 
-import test_core_contract as core
+from exam_fixture import ExamFixture
+import contract_client as core
 from test_ai_http_contract import AI, call, file_body
 from test_two_students import expected_images, media
 
@@ -18,8 +19,8 @@ class InferenceRestart(unittest.TestCase):
         ai = os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"]
         self.assertRegex(ai, r"^examguardian-contract-ai-[0-9a-f]{10}$")
         self.assertEqual(ai.replace("-ai-", "-api-"), os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"])
-        core.CoreContracts.setUpClass()
-        fixture = core.CoreContracts()
+        ExamFixture.setUpClass()
+        fixture = ExamFixture()
         fixture.setUp()
         status, attempt = fixture.start()
         self.assertEqual(status, 200)

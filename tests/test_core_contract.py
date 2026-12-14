@@ -7,112 +7,21 @@ import csv
 import io
 import zipfile
 import datetime
-import base64
 import concurrent.futures
 import hashlib
-import hmac
 import json
 import os
 import subprocess
 from pathlib import Path
 import time
 import unittest
-import urllib.error
-import urllib.request
 from uuid import uuid4
 
-URL = os.environ.get("EXAMGUARDIAN_TEST_URL", "")
-KEY = os.environ.get("EXAMGUARDIAN_TEST_KEY", "")
+from contract_client import CAPABILITIES, jwt_token, request, upload_video
+from exam_fixture import ExamFixture
 
-def jwt_token(claims, key=KEY):
-    def encode(value):
-        return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).rstrip(b"=")
-    content = encode({"alg": "HS256", "typ": "JWT"}) + b"." + encode(claims)
-    signature = base64.urlsafe_b64encode(hmac.new(hmac.new(b"examguardian-integration-test-ai-key", b"admission:v1", hashlib.sha256).digest() if claims.get("aud") == "ExamGuardianAdmission" else key.encode(), content, hashlib.sha256).digest()).rstrip(b"=")
-    return (content + b"." + signature).decode()
 
-CAPABILITIES = {}
-
-def request(path, method="GET", data=None, token=None, content_type="application/json", capabilities=True, extra_headers=None):
-    if method == "PATCH" and path.startswith('/api/Violations/') and path.endswith('/review') and isinstance(data,dict) and token and 'expectedVersion' not in data:
-        status, observation = request(path.removesuffix('/review'),token=token)
-        if status == 200: data = {**data,'expectedVersion':observation['reviewVersion']}
-    if method == "POST" and path.startswith('/api/ExamSessions/') and path.endswith('/review') and isinstance(data,dict) and token and 'expectedVersion' not in data:
-        status, attempt = request(path.removesuffix('/review'),token=token)
-        if status == 200: data = {**data,'expectedVersion':attempt['reviewVersion']}
-    body = json.dumps(data).encode() if data is not None and not isinstance(data, bytes) else data
-    headers = {"Content-Type": content_type}
-    if token: headers["Authorization"] = "Bearer " + token
-    if capabilities and token in CAPABILITIES: headers.update(CAPABILITIES[token])
-    if extra_headers: headers.update(extra_headers)
-    req = urllib.request.Request(URL + path, body, headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            raw = response.read()
-            return response.status, json.loads(raw) if raw and response.headers.get_content_type() == "application/json" else raw
-    except urllib.error.HTTPError as response:
-        raw = response.read()
-        try: raw = json.loads(raw)
-        except ValueError: pass
-        return response.code, raw
-
-def upload_video(sid, index, token, stream="camera", content=None, duration=1, offset=0):
-    if content is None: content=Path(os.environ["EXAMGUARDIAN_TEST_VIDEO"]).read_bytes()
-    boundary="examguardian-contract"
-    fields={"sessionId":sid,"chunkIndex":index,"stream":stream,"startOffsetSeconds":offset,"durationSeconds":duration}
-    body=b"".join((f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n').encode() for key,value in fields.items())
-    body+=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode()+content+f"\r\n--{boundary}--\r\n".encode()
-    return request("/api/video/upload-chunk","POST",body,token,f"multipart/form-data; boundary={boundary}")
-
-@unittest.skipUnless(URL == "http://127.0.0.1:55111" and KEY, "Requires explicitly configured disposable test API")
-class CoreContracts(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        status, login = request("/api/Auth/login", "POST", {"login": "admin", "password": os.environ.get("EXAMGUARDIAN_TEST_PASSWORD", "password12345")})
-        assert status == 200, login
-        cls.teacher = login["response"]["accessToken"]
-
-    def setUp(self):
-        self.students = []
-        for _ in range(getattr(self, "student_count", 2)):
-            login = "test_" + uuid4().hex
-            password = "Integration-Test-Password-2026!"
-            status, student = request("/api/Students", "POST", {"fullName": "Contract participant", "login": login, "password": password, "group": "TEST", "role": "Student"}, self.teacher)
-            self.assertEqual(status, 201, student)
-            status, auth = request("/api/Auth/login", "POST", {"login": login, "password": password})
-            self.assertEqual(status, 200, auth)
-            self.students.append((student["id"], auth["response"]["accessToken"], login, password))
-        count = getattr(self, "question_count", 1)
-        status, self.exam = request("/api/Exams", "POST", {"title": "Contract " + uuid4().hex, "durationMinutes": 60,
-            "questions": [{"text": (f"Question {n+1}. " if count > 1 else "") + "Select the first answer", "points": 2,
-                           "correctIndex": 0, "options": ["First", "Second"]}
-                          for n in range(count)]}, self.teacher)
-        self.assertEqual(status, 201, self.exam)
-
-    def admission(self, student=0, exam_id=None, **overrides):
-        claims = {"sub": self.students[student][0], "exam_id": str(exam_id or self.exam["id"]), "purpose": "admission",
-            "jti": uuid4().hex, "iss": "ExamGuardianTest", "aud": "ExamGuardianAdmission", "exp": int(time.time()) + 120}
-        claims.update(overrides)
-        return jwt_token(claims)
-
-    def start(self, student=0, **overrides):
-        body = {"examId": self.exam["id"], "admissionToken": self.admission(student)}
-        body.update(overrides)
-        status, result = request("/api/ExamSessions/start", "POST", body, self.students[student][1])
-        if status == 200:
-            CAPABILITIES[self.students[student][1]] = {"X-Session-Token": result["attemptToken"], "X-Evidence-Token": result["evidenceToken"]}
-        return status, result
-
-    def execute_fixture_sql(self, statement):
-        subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"],
-                        "psql", "-U", "tester", "-d", "examguardian_test", "-c", statement],
-                       check=True, capture_output=True, timeout=10)
-
-    def analysis_session(self, attempt, index=0):
-        return request(f"/api/internal/sessions/{attempt['id']}?studentId={self.students[index][0]}",
-                       extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key",
-                                      "X-Session-Token": attempt["attemptToken"]})
-
+class CoreContracts(ExamFixture):
     def test_partial_legacy_policy_keeps_live_fallbacks(self):
         _, attempt = self.start()
         self.execute_fixture_sql(f"""UPDATE "Sessions"
@@ -497,6 +406,26 @@ class CoreContracts(unittest.TestCase):
         _, repeated = request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid, "answers": {}}, self.students[0][1])
         self.assertEqual(repeated["score"], 100)
         self.assertEqual(self.start()[0], 409)
+
+    def test_exam_questions_require_latest_attempt_for_this_student(self):
+        exam_id = self.exam["id"]
+        path = f"/api/Exams/{exam_id}"
+        token = self.students[0][1]
+        self.execute_fixture_sql(f'UPDATE "Exams" SET "MaxAttempts"=2 WHERE "Id"={exam_id}')
+        status, first = self.start()
+        self.assertEqual(status, 200, first)
+        self.assertEqual(request(path + "/submit", "POST", {"sessionId": first["id"], "answers": {}}, token)[0], 200)
+        status, second = self.start()
+        self.assertEqual(status, 200, second)
+        self.assertNotEqual(first["id"], second["id"])
+        status, other = self.start(student=1)
+        self.assertEqual(status, 200, other)
+        for attempt in (first, other):
+            headers = {"X-Session-Token": attempt["attemptToken"]}
+            self.assertEqual(request(path, token=token, extra_headers=headers)[0], 404)
+        status, exam = request(path, token=token)
+        self.assertEqual(status, 200, exam)
+        self.assertEqual(exam["questions"][0]["text"], "Select the first answer")
 
     def test_attempt_capability_required_and_rotated(self):
         _, session = self.start()
