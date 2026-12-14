@@ -1,3 +1,4 @@
+import { EvidenceMarkersPipe } from '../../../services/evidence-markers.pipe';
 import { observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { findEvidenceChunk } from '../../../services/evidence-timeline';
 import { Component, OnInit, ViewChild, ElementRef, ChangeDetectorRef, OnDestroy } from '@angular/core';
@@ -13,7 +14,7 @@ import { ExamService } from '../../../services/exam.service';
 @Component({
   selector: 'app-violation-detail',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule, FormsModule, EvidenceMarkersPipe],
   templateUrl: './violation-detail.html',
   styleUrls: ['./violation-detail.css']
 })
@@ -308,15 +309,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     else this.seekToSeconds(offset);
     this.activeMarker = v;
   }
-  getViolationsInCurrentChunk(): ViolationAlertDto[] {
-    const metadata = this.videoChunks.find(c => c.chunkIndex === this.selectedChunkIndex)?.metadata;
-    if (typeof metadata?.startOffsetSeconds !== 'number' || typeof metadata.durationSeconds !== 'number') return [];
-    return this.sessionViolations.filter(v => v.relativeTimestampSeconds >= metadata.startOffsetSeconds! && v.relativeTimestampSeconds < metadata.startOffsetSeconds! + metadata.durationSeconds!);
-  }
-  getMarkerPositionPercent(v: ViolationAlertDto): number {
-    const start = this.videoChunks.find(c => c.chunkIndex === this.selectedChunkIndex)?.metadata?.startOffsetSeconds;
-    return typeof start === 'number' ? Math.max(0,Math.min(100,(v.relativeTimestampSeconds-start)/this.duration*100)) : 0;
-  }
+
 
   confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Оцінка детектора об’єкта: ${Math.round(v.confidence*100)}%` : 'Потрібна перевірка контексту'; }
   getViolationLabel(type: string): string {

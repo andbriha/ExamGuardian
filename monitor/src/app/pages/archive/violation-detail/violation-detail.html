@@ -107,14 +107,15 @@
                 <div class="timeline-thumb" [style.left.%]="(currentTime / (duration || 60)) * 100"></div>
 
                 <!-- Violation Marker Pins on Timeline -->
-                @for (v of getViolationsInCurrentChunk(); track v.id) {
+                @for (marker of sessionViolations | evidenceMarkers:videoChunks:selectedChunkIndex:duration; track marker.event.id) {
+                  @let v = marker.event;
                   <div class="timeline-pin"
                        [class.active]="activeMarker?.id === v.id"
-                       [style.left.%]="getMarkerPositionPercent(v)"
+                       [style.left.%]="marker.percent"
                        (click)="$event.stopPropagation(); seekToViolation(v)"
-                       [title]="formatTime(v.relativeTimestampSeconds % 60) + ' - ' + getViolationLabel(v.violationType)">
+                       [title]="formatTime(marker.offset) + ' - ' + getViolationLabel(v.violationType)">
                     <div class="pin-popup">
-                      {{ formatTime(v.relativeTimestampSeconds % 60) }} {{ getViolationLabel(v.violationType) }}
+                      {{ formatTime(marker.offset) }} {{ getViolationLabel(v.violationType) }}
                     </div>
                   </div>
                 }

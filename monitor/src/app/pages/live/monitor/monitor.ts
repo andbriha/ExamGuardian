@@ -1,3 +1,4 @@
+import { EvidenceMarkersPipe } from '../../../services/evidence-markers.pipe';
 import { observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { findEvidenceChunk } from '../../../services/evidence-timeline';
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
@@ -40,7 +41,7 @@ export interface AlertView {
 @Component({
   selector: 'app-monitor',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule, FormsModule, EvidenceMarkersPipe],
   templateUrl: './monitor.html',
   styleUrl: './monitor.css'
 })
@@ -394,16 +395,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
     if (this.selectedSession?.sessionId !== alert.sessionId) this.selectSession(session, alert.raw);
     else this.seekToViolation(alert.raw);
   }
-  getViolationsInCurrentChunk(): ViolationAlertDto[] {
-    const chunk = this.videoChunks.find(c => c.chunkIndex === this.selectedChunkIndex);
-    if (!chunk?.metadata || typeof chunk.metadata.startOffsetSeconds !== 'number' || typeof chunk.metadata.durationSeconds !== 'number') return [];
-    const start = chunk.metadata.startOffsetSeconds;
-    return this.sessionViolations.filter(v => v.relativeTimestampSeconds >= start && v.relativeTimestampSeconds < start + chunk.metadata!.durationSeconds!);
-  }
-  getMarkerPositionPercent(v: ViolationAlertDto): number {
-    const start = this.videoChunks.find(c => c.chunkIndex === this.selectedChunkIndex)?.metadata?.startOffsetSeconds;
-    return typeof start === 'number' ? Math.max(0, Math.min(100, (v.relativeTimestampSeconds - start)/this.duration*100)) : 0;
-  }
+
   changeStream(stream: 'camera' | 'screen'): void { this.selectedStream = stream; if (this.selectedSession) this.selectSession(this.selectedSession); }
   evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }
   appeal?: { id: number; reason: string; photo?: string; at: string };
