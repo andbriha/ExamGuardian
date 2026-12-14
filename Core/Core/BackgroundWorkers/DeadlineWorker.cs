@@ -3,7 +3,7 @@ using BusinessLogicLayer.DTOs.ExamSession;
 using DataAccessLayer.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Services;
+namespace Core.BackgroundWorkers;
 
 public sealed class DeadlineWorker(IServiceScopeFactory scopes, ILogger<DeadlineWorker> logger) : BackgroundService
 {

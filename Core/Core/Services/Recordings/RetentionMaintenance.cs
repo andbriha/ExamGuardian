@@ -2,7 +2,7 @@ using System.Text.Json;
 using DataAccessLayer.Data;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Services;
+namespace Core.Services.Recordings;
 
 // Explicit administrator maintenance command. Disabled until a retention period is configured.
 public sealed class RetentionMaintenance(AppDbContext db, IWebHostEnvironment env, IConfiguration config)

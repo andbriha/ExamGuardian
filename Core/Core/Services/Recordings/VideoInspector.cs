@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 
-namespace Core.Services;
+namespace Core.Services.Recordings;
 
 public sealed class VideoInspector(IConfiguration config)
 {

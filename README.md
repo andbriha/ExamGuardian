@@ -269,6 +269,24 @@ GPU throughput has not been measured. The classroom results above were collected
 | [scripts/](scripts/) | Environment launchers, backup and restore tools, and [Docker resource sampling](scripts/sample_resources.py). |
 | [.github/workflows/](.github/workflows/) | Continuous integration checks for the services, desktop client and documentation. |
 
+### Finding backend code
+
+Start with the [API controllers](Core/Core/Controllers/) for the HTTP route, then follow its injected services. Folder names do not change public URLs.
+
+| Area | Where to look |
+|---|---|
+| Sign-in and access | [Authentication](Core/Core/Controllers/Authentication/) and [security checks](Core/Core/Security/) |
+| Exam setup, active exams and QTI import | [Exams](Core/Core/Controllers/Exams/) |
+| Attempts, saved answers and restart requests | [Sessions](Core/Core/Controllers/Sessions/) and [session services](Core/Core/Services/Sessions/) |
+| Camera, screen and observations | [Proctoring](Core/Core/Controllers/Proctoring/) and [recording services](Core/Core/Services/Recordings/) |
+| Student accounts, groups and roster imports | [Students](Core/Core/Controllers/Students/) |
+| Grades and group results | [Reports](Core/Core/Controllers/Reports/) and [exports](Core/Core/Exports/) |
+| Inference callbacks and system capabilities | [Internal](Core/Core/Controllers/Internal/) and [Platform](Core/Core/Controllers/Platform/) |
+
+[Program.cs](Core/Core/Program.cs) configures the HTTP pipeline. [ApiServices.cs](Core/Core/Configuration/ApiServices.cs) registers API dependencies. [DeadlineWorker](Core/Core/BackgroundWorkers/DeadlineWorker.cs) closes expired attempts.
+
+For video uploads, [RecordingService](Core/Core/Services/Recordings/RecordingService.cs) coordinates access checks and database transactions. [RecordingStorage](Core/Core/Services/Recordings/RecordingStorage.cs) handles MP4 files, hashes and metadata. [RecordingCoverage](Core/Core/Services/Recordings/RecordingCoverage.cs) checks both timelines against the exam duration and approved interruptions.
+
 ## Using ExamGuardian in an institution
 
 The institution arranges hosting and support, chooses its exam rules, and decides who may access recordings and how long to keep them. Teachers then organise exams through the web panel; students receive the application and preparation instructions.

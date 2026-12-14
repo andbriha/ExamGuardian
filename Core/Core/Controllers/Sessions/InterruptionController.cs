@@ -1,3 +1,4 @@
+using Core.Services.Recordings;
 using System.Text.Json;
 using BusinessLogicLayer.Constants;
 using Core.Security;
@@ -10,11 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Controllers.Sessions;
 
 [ApiController, Authorize, Route("api/ExamSessions/{id:int}/interruption")]
-public sealed class InterruptionController(AppDbContext db, SessionAccess access, IWebHostEnvironment env) : ControllerBase
+public sealed class InterruptionController(AppDbContext db, SessionAccess access, RecordingStorage storage) : ControllerBase
 {
-    private string Photo(int id) => Path.Combine(Environment.GetEnvironmentVariable("EXAM_VIDEO_PATH")
-        ?? Path.Combine(env.ContentRootPath, "ExamVideos"), id.ToString(), "interruption.jpg");
-
     [HttpPost, Authorize(Roles = SystemRoles.Student), RequestSizeLimit(3_000_000)]
     public async Task<IActionResult> RequestResume(int id, Appeal appeal)
     {
@@ -28,9 +26,9 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
         if (session.IsFinished || session.DeadlineUtc <= DateTime.UtcNow || session.Status != "InProgress")
             return Conflict();
         if (appeal.Photo != null) {
-            Directory.CreateDirectory(Path.GetDirectoryName(Photo(id))!);
-            await System.IO.File.WriteAllBytesAsync(Photo(id), appeal.Photo, HttpContext.RequestAborted);
-        } else if (System.IO.File.Exists(Photo(id))) System.IO.File.Delete(Photo(id));
+            Directory.CreateDirectory(Path.GetDirectoryName(storage.Photo(id))!);
+            await System.IO.File.WriteAllBytesAsync(storage.Photo(id), appeal.Photo, HttpContext.RequestAborted);
+        } else if (System.IO.File.Exists(storage.Photo(id))) System.IO.File.Delete(storage.Photo(id));
         session.Status = "ResumeRequested";
         // No attempt token is issued while waiting. Only this login can consume approval.
         session.ActiveClientId = "resume:" + User.FindFirst("sid")!.Value;
@@ -48,7 +46,7 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
         var history = JsonSerializer.Deserialize<JsonElement[]>(session.IntegrityHistoryJson!)!;
         var last = history.Last(h => h.GetProperty("verdict").GetString() == "ResumeRequested");
         Response.Headers.CacheControl = "no-store";
-        var photo = System.IO.File.Exists(Photo(id)) ? await System.IO.File.ReadAllBytesAsync(Photo(id)) : null;
+        var photo = System.IO.File.Exists(storage.Photo(id)) ? await System.IO.File.ReadAllBytesAsync(storage.Photo(id)) : null;
         return Ok(new { reason = last.GetProperty("notes"), at = last.GetProperty("at"), photo });
     }
 

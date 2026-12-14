@@ -1,7 +1,7 @@
 using System.Text.Json;
 using DataAccessLayer.Entities;
 
-namespace Core.Services;
+namespace Core.Services.Sessions;
 
 public static class ApprovedInterruptions
 {

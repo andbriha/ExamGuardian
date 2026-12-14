@@ -1,3 +1,5 @@
+using Core.Configuration;
+using Core.Services.Recordings;
 using BusinessLogicLayer.Security;
 using BusinessLogicLayer.Services;
 using Microsoft.EntityFrameworkCore;
@@ -53,19 +55,6 @@ public class Program
         var accessKeys = new AccessTokenKeys(Path.Combine(keysPath, "access"));
         builder.Services.AddSingleton(accessKeys);
         builder.Services.AddDataProtection().SetApplicationName("ExamGuardian").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
-        builder.Services.AddSingleton<Core.Security.IssuedCredentials>();
-        builder.Services.AddScoped<Core.Importing.Students.RosterImportService>();
-        builder.Services.AddScoped<Core.Exports.GroupResultsService>();
-        builder.Services.AddSingleton<Core.Documents.GroupPdfWriter>();
-        PdfSharp.Fonts.GlobalFontSettings.FontResolver = new Core.Documents.DocumentFonts();
-#if EXAMGUARDIAN_DEVELOPMENT
-        builder.Services.AddSingleton<Core.Development.DevelopmentAdmission>();
-#endif
-        builder.Services.AddScoped<Core.Exports.GradeExportService>();
-        builder.Services.AddScoped<Core.Exports.GroupCredentialsService>();
-        builder.Services.AddTransient<Core.Importing.Qti.IQtiItemParser, Core.Importing.Qti.ChoiceItemParser>();
-        builder.Services.AddTransient<Core.Importing.Qti.QtiPackageReader>();
-
         builder.Services.AddCors(options =>
         {
             options.AddPolicy("AllowAll", policy =>
@@ -123,15 +112,7 @@ public class Program
 
         builder.Services.AddDataAccessDependencies(builder.Configuration);
         builder.Services.AddBusinessDependencies();
-        builder.Services.AddScoped<Core.Security.SessionAccess>();
-        builder.Services.AddScoped<Core.Security.RosterAccess>();
-        builder.Services.AddSingleton<Core.Security.MediaLinkSigner>();
-        builder.Services.AddSingleton<Core.Security.AdmissionValidator>();
-        builder.Services.AddSingleton<Core.Security.AttemptTokens>();
-        builder.Services.AddHostedService<Core.Services.DeadlineWorker>();
-        builder.Services.AddSingleton<Core.Services.VideoInspector>();
-        builder.Services.AddSingleton<Core.Services.AttemptPolicyCache>();
-        builder.Services.AddScoped<Core.Services.RetentionMaintenance>();
+        builder.Services.AddExamGuardianApi();
 
         builder.Services.AddAuthentication(options =>
         {
@@ -169,7 +150,7 @@ public class Program
 
         if (args.Contains("--retention-preview") || args.Contains("--retention-apply")) {
             using var scope=app.Services.CreateScope();
-            scope.ServiceProvider.GetRequiredService<Core.Services.RetentionMaintenance>().RunAsync(args.Contains("--retention-apply")).GetAwaiter().GetResult();
+            scope.ServiceProvider.GetRequiredService<RetentionMaintenance>().RunAsync(args.Contains("--retention-apply")).GetAwaiter().GetResult();
             return;
         }
 

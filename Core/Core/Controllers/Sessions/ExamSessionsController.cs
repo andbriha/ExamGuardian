@@ -1,3 +1,5 @@
+using Core.Services.Recordings;
+using Core.Services.Sessions;
 using BusinessLayer.Interfaces;
 using BusinessLogicLayer.DTOs.ExamSession;
 using BusinessLogicLayer.Constants;
@@ -107,15 +109,15 @@ public class ExamSessionsController(IExamSessionService sessions, SessionAccess 
         if (request.Verdict == "Accepted" && !request.RecordingChecked)
         {
             var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
-            if (Core.Services.ApprovedInterruptions.Read(attempt).Count > 0)
+            if (ApprovedInterruptions.Read(attempt).Count > 0)
                 return Conflict(new { code = "check_recording", message =
                     "Review camera and screen recordings around each approved interruption. Delivery can include an authorized gap." });
         }
-        if (request.Verdict == "Accepted" && Core.Services.RecordingReview.Enabled)
+        if (request.Verdict == "Accepted" && RecordingReview.Enabled)
         {
             var manifest = await access.VisibleSessions(User).Where(s => s.Id == id)
                 .Select(s => s.EvidenceManifestJson).SingleOrDefaultAsync();
-            var review = Core.Services.RecordingReview.Summarize(id, manifest);
+            var review = RecordingReview.Summarize(id, manifest);
             if (review.Pending)
                 return Conflict(new { message = "Wait for the recorded camera review to finish." });
             if (!request.RecordingChecked && review.Flagged.Count > 0)

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace Core.Services;
+namespace Core.Services.Recordings;
 
 // Core publishes a job only after the immutable camera clip has been validated.
 public static class RecordingReview

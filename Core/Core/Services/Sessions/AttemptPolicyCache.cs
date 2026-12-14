@@ -3,7 +3,7 @@ using DataAccessLayer.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace Core.Services;
+namespace Core.Services.Sessions;
 
 public sealed record AttemptPolicy(bool AllowSpeech, bool FlagHeadMovement, string[]? AllowedObjects);
 
