@@ -1,33 +1,15 @@
-import asyncio
-
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 
 from api.auth import acknowledge_analysis, get_current_user, require_active_session
 from api.deps import analysis_slot, get_identity_analyzer, get_liveness_analyzer, get_object_detector
-from core.frame_pipeline import process_frame
+from core.video.pipeline import InvalidFrame
+from core.video.runtime import FrameRuntime
 from models.liveness_analyzer import LivenessAnalyzer
 from models.object_detector import ObjectDetector
 
 router = APIRouter()
 
 MAX_FRAME_BYTES = 4 * 1024 * 1024
-
-
-async def _finish_inference(work):
-    """Keep the model slot until native code returns, including on repeated cancellation."""
-    try:
-        return await asyncio.shield(work)
-    except asyncio.CancelledError:
-        while not work.done():
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                continue
-            except Exception:
-                break
-        if not work.cancelled():
-            work.exception()  # Retrieve any failure without masking the caller's cancellation.
-        raise
 
 
 @router.post("/analyze/frame")
@@ -61,11 +43,13 @@ async def analyze_frame(
             raise HTTPException(413, "Frame too large")
         if await request.is_disconnected():
             raise HTTPException(499, "Client disconnected")
-        work = asyncio.get_running_loop().run_in_executor(
-            request.state.frames, process_frame, contents, session, session_id, relative_ts,
-            liveness, detector, identity, request.state.faces
-        )
-        result = await _finish_inference(work)
+        runtime: FrameRuntime = request.state.frame_runtime
+        try:
+            result = await runtime.analyze(
+                contents, session, session_id, relative_ts, liveness, detector, identity
+            )
+        except InvalidFrame as exc:
+            raise HTTPException(400, str(exc)) from exc
     # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")
     return result

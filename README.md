@@ -292,6 +292,22 @@ For video uploads, [RecordingService](Core/Core/Services/Recordings/RecordingSer
 
 The [attempt isolation test](tests/test_core_contract.py) starts a second attempt for one student while another student takes the same exam. It verifies that only the first student's current attempt token opens their questions. An earlier token and the other student's token both fail.
 
+### Following a camera frame from Qt to Python
+
+The Qt client uses separate workflows for identity verification and live monitoring. Both use [MlApiClient](Client/src/network/ml_api_client.h) and share [one HTTP connection manager](Client/src/network/inference/inference_transport.h).
+
+| Responsibility | Implementation |
+|---|---|
+| Pre-exam challenges and identity checks | [VerificationClient](Client/src/network/inference/verification_client.cpp) |
+| Camera requests, audio queue and attempt changes | [ContinuousAnalysisClient](Client/src/network/inference/continuous_analysis_client.cpp) |
+| JPEG sizing and quality for each workflow | [FrameEncoder](Client/src/media/frame_encoder.cpp) |
+| HTTP upload limits, session validation and analysis receipts | [Camera route](Inference/api/routes/frame.py) |
+| Worker lifetime, model warmup and cancellation | [FrameRuntime](Inference/core/video/runtime.py) |
+| Decoding, face and object analysis, observation rules | [Video pipeline](Inference/core/video/pipeline.py) |
+| Reference images, monitor previews and event snapshots | [FrameStorage](Inference/core/video/storage.py) |
+
+The [Qt delivery test](Client/tests/continuous_frame_test.cpp) uses a local HTTP server to exercise a busy connection and a switch between attempts. The [Python route tests](Inference/tests/test_continuous_routes.py) use controlled model outputs to check cancellation, image handling and recovery after errors. These tests cover delivery and processing behaviour, not model accuracy.
+
 ## Using ExamGuardian in an institution
 
 The institution arranges hosting and support, chooses its exam rules, and decides who may access recordings and how long to keep them. Teachers then organise exams through the web panel; students receive the application and preparation instructions.

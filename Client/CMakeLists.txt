@@ -49,6 +49,18 @@ if(EXAMGUARDIAN_FLAVOR STREQUAL "production")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS qml/Main.qml qml/screens/ProcessCheckScreen.qml)
 endif()
 
+set(inference_sources
+    src/media/frame_encoder.cpp
+    src/media/frame_encoder.h
+    src/network/ml_api_client.h
+    src/network/ml_api_client.cpp
+    src/network/inference/inference_transport.h
+    src/network/inference/continuous_analysis_client.h
+    src/network/inference/continuous_analysis_client.cpp
+    src/network/inference/verification_client.h
+    src/network/inference/verification_client.cpp
+)
+
 qt_add_qml_module(appClient
     URI Client
     VERSION 0.1
@@ -76,8 +88,7 @@ qt_add_qml_module(appClient
         src/system/vm_policy.h
         src/network/auth_service.h
         src/network/auth_service.cpp
-        src/network/ml_api_client.h
-        src/network/ml_api_client.cpp
+        ${inference_sources}
         src/network/core_api_client.h
         src/network/core_api_client.cpp
         src/viewmodels/process_viewmodel.h
@@ -93,6 +104,7 @@ target_include_directories(appClient PRIVATE
     src/core
     src/system
     src/network
+    src/media
     src/viewmodels
 )
 
@@ -124,9 +136,9 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     add_test(NAME pcm_resampling COMMAND pcm_resampler_test)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(continuous_frame_test tests/continuous_frame_test.cpp
-        src/network/ml_api_client.cpp src/network/ml_api_client.h)
+        ${inference_sources})
     target_compile_definitions(continuous_frame_test PRIVATE EXAMGUARDIAN_TEST_LOOPBACK)
-    target_include_directories(continuous_frame_test PRIVATE src/network)
+    target_include_directories(continuous_frame_test PRIVATE src/network src/media)
     target_link_libraries(continuous_frame_test PRIVATE Qt6::Test Qt6::Multimedia Qt6::Concurrent Qt6::Network)
     add_test(NAME continuous_frame_delivery COMMAND continuous_frame_test)
     qt_add_executable(server_connection_policy_test tests/server_connection_policy_test.cpp)

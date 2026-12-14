@@ -1,4 +1,5 @@
 #include "ml_api_client.h"
+#include "frame_encoder.h"
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -7,6 +8,15 @@
 class ContinuousFrameTest : public QObject {
     Q_OBJECT
 private slots:
+    void encodingProfilesPreserveAspectRatio() {
+        QImage image(1280, 720, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QCOMPARE(QImage::fromData(FrameEncoder::continuous(image)).size(), image.size());
+        QCOMPARE(QImage::fromData(FrameEncoder::verification(image)).size(), QSize(960, 540));
+        const auto small = image.copy(0, 0, 320, 240);
+        QCOMPARE(QImage::fromData(FrameEncoder::verification(small)).size(), small.size());
+    }
+
     void backpressureAndRestart() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -29,6 +39,9 @@ private slots:
         QTRY_VERIFY((body += first->readAll()).contains("--\r\n") && body.contains("\xff\xd9"));
         QVERIFY(body.contains("session_id=1&relative_ts=10"));
         QVERIFY(body.contains("first"));
+        QVERIFY(body.toLower().contains("authorization: bearer test"));
+        QVERIFY(body.toLower().contains("x-session-token: first"));
+        client.cancelVerification();
         client.sendFrameForContinuousAnalysis(frame, 12);
         client.setSessionId(2);
         client.setAttemptToken("second");
