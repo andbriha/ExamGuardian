@@ -4,7 +4,7 @@ using Core.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Students;
 [ApiController, Route("api/students/import"), Authorize(Roles = SystemRoles.Examiner)]
 public class StudentImportsController(RosterImportService service) : ControllerBase
 {

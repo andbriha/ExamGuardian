@@ -4,7 +4,7 @@ using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Internal;
 
 [ApiController]
 [Route("api/internal")]

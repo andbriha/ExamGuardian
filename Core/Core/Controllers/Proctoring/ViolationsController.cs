@@ -1,4 +1,3 @@
-// Core/Controllers/ViolationsController.cs
 using BusinessLayer.DTOs.Violation;
 using BusinessLayer.Interfaces;
 using BusinessLogicLayer.Constants;
@@ -8,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Core.Controllers;   // ← було DataAccessLayer.Models
+namespace Core.Controllers.Proctoring;
 
 [ApiController]
 [Route("api/[controller]")]

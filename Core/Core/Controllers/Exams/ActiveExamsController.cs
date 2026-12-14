@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Exams;
 
 [ApiController, Route("api/Exams"), Authorize(Roles = SystemRoles.Examiner)]
 public sealed class ActiveExamsController(AppDbContext db) : ControllerBase

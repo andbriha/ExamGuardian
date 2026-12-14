@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Sessions;
 
 [ApiController, Route("api/[controller]"), Authorize]
 public class ExamSessionsController(IExamSessionService sessions, SessionAccess access, AdmissionValidator admission, AttemptTokens tokens) : ControllerBase

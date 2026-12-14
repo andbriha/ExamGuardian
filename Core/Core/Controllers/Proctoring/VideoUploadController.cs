@@ -6,7 +6,7 @@ using BusinessLogicLayer.Constants;
 using Core.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-namespace Core.Controllers;
+namespace Core.Controllers.Proctoring;
 
 [ApiController, Route("api/video"), Authorize]
 public class VideoUploadController(IWebHostEnvironment env, SessionAccess access, MediaLinkSigner signer, AppDbContext db, Core.Services.VideoInspector inspector) : ControllerBase

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Students;
 
 [ApiController]
 [Route("api/groups")]

@@ -4,7 +4,7 @@ using Core.Development;
 using Core.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-namespace Core.Controllers;
+namespace Core.Controllers.Platform;
 
 [ApiController, Route("api/development/admissions"), Authorize(Roles = SystemRoles.Student)]
 public class DevelopmentAdmissionsController(DevelopmentAdmission policy, SessionAccess access) : ControllerBase

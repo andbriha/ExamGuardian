@@ -2,7 +2,7 @@ using Core.Importing.Qti;
 using BusinessLogicLayer.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-namespace Core.Controllers;
+namespace Core.Controllers.Exams;
 
 [ApiController, Route("api/exams/import-qti"), Authorize(Roles = SystemRoles.Examiner)]
 public class QtiImportController(QtiPackageReader reader) : ControllerBase

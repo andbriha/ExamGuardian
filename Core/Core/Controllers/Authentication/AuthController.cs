@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
-namespace WebAPI.Controllers;
+namespace Core.Controllers.Authentication;
 
 [ApiController]
 [EnableRateLimiting("authentication")]

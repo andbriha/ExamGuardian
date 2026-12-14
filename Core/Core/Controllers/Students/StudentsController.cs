@@ -7,7 +7,7 @@ using BusinessLogicLayer.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Students;
 
 [ApiController]
 [Route("api/[controller]")]

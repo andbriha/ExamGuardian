@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Sessions;
 
 [ApiController, Authorize, Route("api/ExamSessions/{id:int}/interruption")]
 public sealed class InterruptionController(AppDbContext db, SessionAccess access, IWebHostEnvironment env) : ControllerBase

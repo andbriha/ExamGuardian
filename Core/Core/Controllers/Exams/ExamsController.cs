@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using Core.Security;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Exams;
 
 [ApiController]
 [Route("api/[controller]")]

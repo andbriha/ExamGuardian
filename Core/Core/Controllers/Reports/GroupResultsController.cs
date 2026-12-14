@@ -4,7 +4,7 @@ using Core.Exports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Reports;
 [ApiController, Route("api/group-results"), Authorize(Roles = SystemRoles.Examiner)]
 public class GroupResultsController(GroupResultsService service, GroupPdfWriter writer) : ControllerBase
 {

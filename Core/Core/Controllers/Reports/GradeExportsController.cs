@@ -3,7 +3,7 @@ using Core.Security;
 using Core.Exports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-namespace Core.Controllers;
+namespace Core.Controllers.Reports;
 
 [ApiController, Authorize(Roles = SystemRoles.Examiner)]
 public class GradeExportsController(SessionAccess access, GradeExportService exports) : ControllerBase

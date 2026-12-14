@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Core.Controllers;
+namespace Core.Controllers.Platform;
 
 [ApiController, Route("api/system"), Authorize]
 public class SystemController(IConfiguration config,IWebHostEnvironment env) : ControllerBase
