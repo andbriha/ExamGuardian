@@ -213,6 +213,10 @@ namespace DataAccessLayer.Migrations
                         .IsUnique()
                         .HasFilter("\"IsFinished\" = false");
 
+                    b.HasIndex("ExamId", "StudentId", "StartTime", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_Sessions_Archive");
+
                     b.ToTable("Sessions");
                 });
 
