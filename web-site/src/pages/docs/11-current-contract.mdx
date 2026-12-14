@@ -41,11 +41,25 @@ Database migrations are tracked. Backup includes database, media and online SQLi
 
 Build a release from source with `Client/build-release.ps1`. It checks packaged QML startup and records hashes/source state. Existing portal binaries need a deliberate update from a verified release.
 
+## Measured group size
+
+The largest recorded short CPU run with full camera coverage at one sample per second used **15 simultaneous simulated participants**. All 450 samples arrived over 30 seconds. With 20 participants, 547 of 600 scheduled samples were processed. All 80 clips still passed verification. Recording delivery and live coverage are different checks.
+
+Six consecutive groups of 15 completed 90 attempts in a separate run. These groups ran sequentially. The tests used synthetic media and cannot establish recognition accuracy, real-device reliability or capacity for a full exam. Rehearse with the intended devices, network and exam duration before choosing a class size.
+
+## Report archive API
+
+- `GET /api/report-archive/catalog` returns accessible roster groups, the examiner's exams and historical group associations.
+- `GET /api/report-archive?examId=42&group=A&page=1&pageSize=50` returns students, their attempts for that exam and group totals. The group parameter is required. Use `group=` for students without a group. Pages start at 1 and accept 1–100 students.
+- `search` matches names and logins. `pendingOnly=true` selects finished latest attempts awaiting review. The filtered count is `matched`. The fields `total`, `finished` and `accepted` describe the whole group.
+- Core requires the examiner role, exam ownership and access to the group. The response omits saved answers and review history. Open the individual attempt to review its current state.
+- The `IndexReportAttempts` migration adds a PostgreSQL index for exam, student, start time and attempt ID. Testing with 90,000 synthetic attempts measured report queries only. The number of archived attempts is independent of simultaneous exam capacity.
+
 ## Readiness boundary
 
 Windows and Linux builds, headless QML startup and disk-queue tests pass. A native Windows Qt client also completes login, admission, autosave and submission against the isolated API. Linux X11 device behavior still needs a practical test; Wayland blocking is unsupported. Real cameras, microphones, interrupted capture, multi-student load, false-positive rates and attack resistance need practical validation before an institutional pilot is accepted.
 
-Security changes, verification results and upgrade requirements are documented in `SECURITY_HARDENING_2026-11-14.md` in the repository. Chapters 01–10 retain design context and must not be read as confirmation that every proposed capability is implemented.
+Some earlier chapters describe design proposals. Use this page and the [examiner panel reference](/docs/06-angular-monitor) for current behaviour.
 
 
 ## Development and production implementation checkpoint
