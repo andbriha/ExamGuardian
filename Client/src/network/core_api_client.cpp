@@ -201,11 +201,32 @@ void CoreApiClient::pumpUploads() {
         auto *reply = m_manager->post(req,QJsonDocument(QJsonObject{{"camera",entry["camera"]},{"screen",entry["screen"]}}).toJson());
         connect(reply,&QNetworkReply::finished,this,[this,reply,entry,queueIndex] {
             m_uploadInFlight=false;
-            if (reply->error()==QNetworkReply::NoError) { const auto ack=QJsonDocument::fromJson(reply->readAll()).object(); m_queue.removeAt(queueIndex); if (!persistQueue()) m_queue.insert(queueIndex,entry); else { emit evidenceFinalized(ack["status"].toString()); QTimer::singleShot(0,this,[this]{pumpUploads();}); } }
+            const auto receipt = QJsonDocument::fromJson(reply->readAll()).object();
+            const auto delivery = receipt["status"].toString();
+            const bool confirmed = reply->error() == QNetworkReply::NoError
+                && receipt["sessionId"].toInt() == entry["sessionId"].toString().toInt()
+                && (delivery == "Delivered" || delivery == "Partial");
+            if (confirmed) {
+                m_queue.removeAt(queueIndex);
+                if (!persistQueue()) {
+                    m_queue.insert(queueIndex, entry);
+                    m_retryTimer.start(15000);
+                } else {
+                    emit evidenceFinalized(delivery);
+                    QTimer::singleShot(0, this, [this] { pumpUploads(); });
+                }
+            }
             else {
                 const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 emit videoUploadFailed("Стан доставки доказів не підтверджено (HTTP "+QString::number(status)+").");
-                if(status==400 || status==403 || status==404 || status==409) {auto blocked=entry;blocked["blocked"]=true;m_queue[queueIndex]=blocked;persistQueue();QTimer::singleShot(0,this,[this]{pumpUploads();});}
+                // A deadline upload can arrive before Core closes the attempt (409).
+                if (status == 400 || status == 403 || status == 404) {
+                    auto blocked = entry;
+                    blocked["blocked"] = true;
+                    m_queue[queueIndex] = blocked;
+                    persistQueue();
+                    QTimer::singleShot(0, this, [this]{ pumpUploads(); });
+                }
                 else if(status!=401)m_retryTimer.start(15000);
             }
             reply->deleteLater();

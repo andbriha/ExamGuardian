@@ -162,7 +162,13 @@ Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to
 
 ### Back-to-back exams and recovery
 
-**Recovery after a client crash** is covered by a [Qt and Core integration test](tests/test_native_contract.py). The test ends the first client process after an offline edit, saves a different answer from another client, then reopens the original attempt. Both answers reached PostgreSQL and the original deadline stayed in effect.
+**When the connection drops**, the running desktop client continues recording camera and screen clips to disk. It sends queued clips in sequence when the connection returns. The [Qt queue test](Client/tests/upload_queue_test.cpp) takes the receiver offline, queues four clips and verifies that a receipt for a different session cannot clear the final delivery request.
+
+**After a restart**, a student can explain the interruption and attach a photo in the desktop client. The examiner can authorize one continuation of the same attempt or close access to that exam, including unused attempts. The original deadline still applies. An interruption request that has not led to a resumed attempt by then closes access. The [Qt and Core integration test](tests/test_native_contract.py) verifies that edits from two client processes survive an approved restart.
+
+**Recorded camera review** runs in the background in the Compose deployment. It samples roughly one frame per second and marks intervals with no face, multiple faces or unclear images. The examiner checks flagged clips alongside the screen recording. An approved interruption can cover a gap between the last server contact and the authorized restart. The examiner must explicitly check the recordings before accepting the result. Missing numbered clips still count as incomplete.
+
+The [two-student integration test](tests/test_two_students.py) verified eight synthetic MP4 clips, including a delayed screen upload, and checked that the server required manual review of the flagged camera clips. This checks delivery and review behavior. Detection accuracy with real students and physical power failures still needs a supervised trial.
 
 On resume, the client compares each local edit with the last known server answers and the current attempt. Independent changes are combined. If both copies changed the same answer differently, the server choice stays selected and the exam screen marks the local alternative for review. Older drafts lack a baseline, so differing choices also require review.
 

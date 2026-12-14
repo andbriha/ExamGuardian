@@ -13,6 +13,8 @@ QtObject {
     property string technicalStatus: ""
     property string uploadStatus: "Матеріалів у черзі: 12"
     property int pendingVideoUploads: 12
+    signal resumeRequired(int sessionId)
+    signal resumeMessage(string message)
     signal examLoaded()
     signal submitFinished(bool success, string message)
     signal examLoadFailed(string message)

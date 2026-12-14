@@ -31,12 +31,16 @@ public sealed class RetentionMaintenance(AppDbContext db, IWebHostEnvironment en
             var root=Path.GetFullPath(config["EXAM_VIDEO_PATH"] ?? Path.Combine(env.ContentRootPath,"ExamVideos"));
             var directory=Path.GetFullPath(Path.Combine(root,id.ToString()));
             if (!directory.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.Ordinal)) throw new InvalidOperationException("Invalid retention target.");
+            DeleteIfPresent(Path.Combine(directory, "interruption.jpg"));
             // Preserve sidecars containing hashes/timing; remove media only.
             foreach (var folder in new[] {directory,Path.Combine(directory,"screen")})
                 if (Directory.Exists(folder)) foreach (var file in Directory.GetFiles(folder,"chunk_*.mp4")) DeleteIfPresent(file);
             var images=config["INFERENCE_IMAGES_PATH"] ?? Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
             if (!string.IsNullOrWhiteSpace(images))
             {
+                var reviews = Path.Combine(images, "recording-review");
+                if (Directory.Exists(reviews))
+                    foreach (var file in Directory.EnumerateFiles(reviews, $"{id}-*")) DeleteIfPresent(file);
                 DeleteIfPresent(Path.Combine(images,"previews",id+".jpg"));
                 if (session.AdmissionId is not null && System.Text.RegularExpressions.Regex.IsMatch(session.AdmissionId,@"^[a-zA-Z0-9_-]{16,128}$")) DeleteIfPresent(Path.Combine(images,"references",session.AdmissionId+".jpg"));
                 foreach (var eventId in session.Violations.Select(v => v.EventId)) DeleteIfPresent(Path.Combine(images,"evidence",eventId+".jpg"));

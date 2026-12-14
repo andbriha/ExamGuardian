@@ -8,6 +8,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from core.outbox import delivery_loop, status
+from core.recording_review import run_reviews
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -54,10 +55,14 @@ async def lifespan(app: FastAPI):
             await asyncio.get_running_loop().run_in_executor(frames, warmup)
             app.state.model_hashes=verify_weights(require_all=True)
             worker = asyncio.create_task(delivery_loop())
+            reviews = asyncio.create_task(run_reviews(liveness))
             try:
                 yield {"frames": frames, "faces": faces}
             finally:
+                reviews.cancel()
                 worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reviews
                 with suppress(asyncio.CancelledError):
                     await worker
     finally:

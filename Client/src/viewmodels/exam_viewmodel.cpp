@@ -3,6 +3,8 @@
 #endif
 #include "client_config.h"
 #include <QUrl>
+#include <QImageReader>
+#include <QBuffer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
@@ -96,6 +98,33 @@ void ExamViewModel::loadAvailableExams() {
         reply->deleteLater();
     });
 }
+void ExamViewModel::requestResume(int sessionId, const QString &reason, const QUrl &photo) {
+    if (sessionId <= 0 || reason.trimmed().isEmpty() || m_token.isEmpty()) return;
+    QJsonObject body{{"reason", reason.trimmed()}};
+    if (!photo.isEmpty()) {
+        QImageReader reader(photo.toLocalFile());
+        reader.setAutoTransform(true);
+        reader.setScaledSize(reader.size().scaled(1280, 1280, Qt::KeepAspectRatio));
+        QBuffer jpeg;
+        jpeg.open(QIODevice::WriteOnly);
+        if (!photo.isLocalFile() || !reader.read().save(&jpeg, "JPEG", 80)) {
+            emit resumeMessage(tr("Cannot read the selected photo."));
+            return;
+        }
+        body["photo"] = QString::fromLatin1(jpeg.data().toBase64());
+    }
+    QNetworkRequest request(QUrl(clientServerUrl() + QString("/api/ExamSessions/%1/interruption").arg(sessionId)));
+    request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    auto *reply = m_net.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        emit resumeMessage(reply->error() == QNetworkReply::NoError
+            ? tr("Request sent. After approval, repeat verification to continue.")
+            : tr("Request not confirmed. Check the connection or contact your teacher."));
+        reply->deleteLater();
+    });
+}
+
 void ExamViewModel::loadExam() {
     if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Спочатку оберіть іспит та пройдіть перевірку особи."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
@@ -106,7 +135,10 @@ void ExamViewModel::loadExam() {
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
-            auto error = QJsonDocument::fromJson(reply->readAll()).object()["message"].toString(reply->errorString());
+            const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+            if (response["code"].toString() == "resume_required")
+                emit resumeRequired(response["sessionId"].toInt());
+            const auto error = response["message"].toString(reply->errorString());
             emit examLoadFailed(error); reply->deleteLater(); return;
         }
         auto session = QJsonDocument::fromJson(reply->readAll()).object();

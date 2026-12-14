@@ -3,6 +3,13 @@ namespace DataAccessLayer.Entities;
 
 public class ExamSession
 {
+    public const string Retake = "Retake";
+
+    // Late recordings and observations must not reopen a closed exam.
+    public void ReopenReview() {
+        if (IntegrityVerdict != Retake) IntegrityVerdict = "UnderReview";
+    }
+
     public int Id { get; set; }
     public Guid StudentId { get; set; }
     public int ExamId { get; set; }

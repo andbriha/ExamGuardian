@@ -23,6 +23,7 @@ export interface StudentSessionView {
   audioStatus: string;
   score?: number;
   isFinished?: boolean;
+  resumeRequested?: boolean;
 }
 
 export interface AlertView {
@@ -154,6 +155,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
         if (relevant && relevant.length > 0) {
           this.students = relevant.map((s, idx) => ({
             sessionId: s.id, studentId: s.studentId,
+            resumeRequested: s.status === 'ResumeRequested',
             name: s.studentName || `Студент #${s.studentId.substring(0, 8)}`,
             progress: s.isFinished ? 'Завершено' : 'Складання',
             status: !s.lastSeenAt || Date.now() - Date.parse(s.lastSeenAt) > 30000 ? 'offline' : s.pendingObservationCount + s.confirmedObservationCount > 0 ? 'warn' : 'ok',
@@ -404,6 +406,24 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
   changeStream(stream: 'camera' | 'screen'): void { this.selectedStream = stream; if (this.selectedSession) this.selectSession(this.selectedSession); }
   evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }
+  appeal?: { id: number; reason: string; photo?: string; at: string };
+
+  showAppeal(id: number): void {
+    this.sessionService.appeal(id).pipe(takeUntil(this.destroyed)).subscribe({
+      next: data => { this.appeal = {id, ...data}; this.cdr.detectChanges(); },
+      error: () => { this.evidenceError = 'Cannot load request.'; this.cdr.detectChanges(); }
+    });
+  }
+
+  decideAppeal(id: number, allow: boolean): void {
+    const notes = prompt(allow ? 'Reason for allowing continuation' : 'Reason for failing this exam and closing access');
+    if (!notes?.trim() || this.appeal?.id !== id) return;
+    this.sessionService.decideAppeal(id, allow, notes.trim(), this.appeal.at).pipe(takeUntil(this.destroyed)).subscribe({
+      next: () => { this.appeal = undefined; this.loadSessions(Number(this.examId)); },
+      error: () => { this.evidenceError = 'Decision not saved. Refresh the request.'; this.cdr.detectChanges(); }
+    });
+  }
+
   terminateSelected(): void {
     if (!this.selectedSession || !confirm('Припинити цю спробу? Відповіді та докази залишаться у системі.')) return;
     this.sessionService.terminate(this.selectedSession.sessionId).pipe(takeUntil(this.destroyed)).subscribe({next: () => this.loadSessions(Number(this.examId)),error: () => { this.evidenceError = 'Не вдалося припинити спробу.'; this.cdr.detectChanges(); }});

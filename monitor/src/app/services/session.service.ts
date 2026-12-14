@@ -36,6 +36,7 @@ export interface ExamSessionDto {
 export type LiveAttempt = Pick<ExamSessionDto,
   'id' | 'examId' | 'studentId' | 'studentName' | 'isFinished' | 'evidenceStatus' | 'violationCount'
 > & {
+  status?: string;
   lastSeenAt: string | null;
   lastAnalysisAt: string | null;
   lastAudioAt: string | null;
@@ -71,6 +72,12 @@ export class SessionService {
     return this.http.get<LiveAttempt[]>(`${environment.apiUrl}/Exams/${examId}/live-attempts`);
   }
   getPreview(id: number): Observable<HttpResponse<Blob>> { return this.http.get(`${this.apiUrl}/${id}/preview`, { responseType: 'blob', observe: 'response' }); }
+  appeal(id: number) {
+    return this.http.get<{reason: string; at: string; photo?: string}>(`${this.apiUrl}/${id}/interruption`);
+  }
+  decideAppeal(id: number, allow: boolean, notes: string, at: string) {
+    return this.http.post(`${this.apiUrl}/${id}/interruption/decision`, {allow, notes, at});
+  }
   terminate(id: number): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/terminate`, {}); }
-  review(id: number, verdict: string, notes: string, expectedVersion?: string): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(expectedVersion ? {expectedVersion} : {})}); }
+  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
 }

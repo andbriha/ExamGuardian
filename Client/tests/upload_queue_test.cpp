@@ -15,6 +15,89 @@
 class UploadQueueTest : public QObject {
     Q_OBJECT
 private slots:
+    void offlineCameraAndScreenDrainBeforeFinalization() {
+        QCoreApplication::setApplicationName("Offline-" + QUuid::createUuid().toString());
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto port = server.serverPort();
+        server.close();
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:" + QString::number(port)).toUtf8());
+        const auto claims = QJsonDocument(QJsonObject{{"sub", QUuid::createUuid().toString(QUuid::WithoutBraces)}})
+            .toJson(QJsonDocument::Compact).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+        const auto token = "header." + QString::fromLatin1(claims) + ".signature";
+        CoreApiClient client;
+        client.setAuthToken(token);
+        client.setAttemptTokens(77, "attempt", "delivery");
+        QSignalSpy failures(&client, &CoreApiClient::videoUploadFailed);
+        QSignalSpy finalized(&client, &CoreApiClient::evidenceFinalized);
+        struct Clip { QString stream, path; int index; QByteArray data; };
+        QList<Clip> clips;
+        for (int index : {1, 2}) {
+            for (const QString stream : {QString("camera"), QString("screen")}) {
+                auto path = QUrl(client.beginRecording(77, stream, index, index-1)).toLocalFile();
+                auto data = stream.toUtf8() + QByteArray::number(index);
+                QFile file(path);
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                QCOMPARE(file.write(data), data.size());
+                file.close();
+                clips.append(Clip{stream, path, index, data});
+                client.uploadVideoChunk("77", index, path, stream, index-1, 1);
+            }
+        }
+        client.finalizeEvidence(77, 2, 2);
+        QTRY_VERIFY(!failures.isEmpty());
+        QCOMPARE(client.pendingUploads(), 5);
+        for (const auto &clip : clips) QVERIFY(QFile::exists(clip.path));
+        QVERIFY(server.listen(QHostAddress::LocalHost, port));
+        auto respond = [](QTcpSocket *socket, QJsonObject body) {
+            const auto json = QJsonDocument(body).toJson(QJsonDocument::Compact);
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                          QByteArray::number(json.size()) + "\r\n\r\n" + json);
+            socket->disconnectFromHost();
+        };
+        int uploaded = 0;
+        int manifests = 0;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                auto bytes = socket->property("received").toByteArray() + socket->readAll();
+                socket->setProperty("received", bytes);
+                const auto end = bytes.indexOf("\r\n\r\n");
+                if (end < 0) return;
+                const QRegularExpression length("Content-Length: (\\d+)", QRegularExpression::CaseInsensitiveOption);
+                const auto match = length.match(QString::fromLatin1(bytes.left(end)));
+                if (!match.hasMatch() || bytes.size() < end + 4 + match.captured(1).toInt()) return;
+                if (bytes.startsWith("POST /api/video/77/finalize ")) {
+                    QCOMPARE(uploaded, 4);
+                    const auto counts = QJsonDocument::fromJson(bytes.mid(end+4)).object();
+                    QCOMPARE(counts["camera"].toInt(), 2);
+                    QCOMPARE(counts["screen"].toInt(), 2);
+                    respond(socket, {{"sessionId",++manifests == 1 ? 78 : 77},{"status","Delivered"}});
+                    return;
+                }
+                QVERIFY(bytes.startsWith("POST /api/video/upload-chunk "));
+                QVERIFY(uploaded < clips.size());
+                const auto &clip = clips[uploaded++];
+                QVERIFY2(bytes.contains(clip.data), bytes.constData());
+                const auto hash = QCryptographicHash::hash(clip.data, QCryptographicHash::Sha256).toHex().toUpper();
+                respond(socket, {{"sessionId",77},{"chunkIndex",clip.index},{"stream",clip.stream},
+                                 {"sha256",QString::fromLatin1(hash)}});
+            });
+        });
+        failures.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(manifests == 1 && !failures.isEmpty(), 12000);
+        QCOMPARE(client.pendingUploads(), 1);
+        QVERIFY(finalized.isEmpty());
+        for (const auto &clip : clips) QVERIFY(!QFile::exists(clip.path));
+        client.setAuthToken(token);
+        QTRY_COMPARE(finalized.count(), 1);
+        QCOMPARE(client.pendingUploads(), 0);
+        auto directory = QFileInfo(clips.first().path).absolutePath();
+        QFile::remove(directory+"/uploads.json");
+        QFile::remove(directory+"/evidence-tokens.json");
+    }
+
     void interruptedUploadRetriesWithoutRestart() {
         QCoreApplication::setApplicationName("QueueDisconnect-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
         QStandardPaths::setTestModeEnabled(true);

@@ -64,7 +64,7 @@ public class ViolationAlertService : IViolationAlertService
                 existing.ReviewDecision = "Pending"; existing.IsReviewed = false;
                 existing.ReviewedBy = null; existing.ReviewedAt = null; existing.ReviewNotes = null;
                 var owner = await _db.Sessions.FindAsync(dto.ExamSessionId);
-                if (owner is not null) owner.IntegrityVerdict = "UnderReview";
+                owner?.ReopenReview();
                 await _db.SaveChangesAsync();
             }
             await transaction.CommitAsync(); return MapToDto(existing);
@@ -91,7 +91,7 @@ public class ViolationAlertService : IViolationAlertService
             IsReviewed = false,
         };
 
-        session.IntegrityVerdict = "UnderReview";
+        session.ReopenReview();
         await violationsRepo.AddAsync(violation);
         await _unitOfWork.CompleteAsync();
         await transaction.CommitAsync();
@@ -108,7 +108,7 @@ public class ViolationAlertService : IViolationAlertService
         await _db.Entry(v).ReloadAsync();
         if (ReviewStateVersion.Observation(v) != expectedVersion) throw new InvalidOperationException("Спостереження змінилося. Оновіть матеріали перед рішенням.");
         var session = await _db.Sessions.FindAsync(v.ExamSessionId);
-        if (session is not null) session.IntegrityVerdict = "UnderReview";
+        session?.ReopenReview();
         var history = JsonSerializer.Deserialize<List<object>>(v.ReviewHistoryJson ?? "[]") ?? new();
         var now = DateTime.UtcNow;
         history.Add(new { reviewerId, decision, notes, at = now });

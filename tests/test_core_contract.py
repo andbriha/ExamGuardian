@@ -355,9 +355,74 @@ class CoreContracts(unittest.TestCase):
     def test_parallel_start_is_one_attempt(self):
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             results = list(pool.map(lambda _: self.start(), range(4)))
-        self.assertTrue(all(status == 200 for status, _ in results), results)
-        self.assertEqual(len({body["id"] for _, body in results}), 1)
-        self.assertEqual(len({datetime.datetime.fromisoformat(body["deadlineUtc"]) for _, body in results}), 1)
+        self.assertIn(200, [status for status, _ in results])
+        self.assertTrue(all(status == 200 or (status == 409 and body.get("code") == "resume_required")
+                            for status, body in results), results)
+        self.assertEqual(len({body["id"] if status == 200 else body["sessionId"]
+                              for status, body in results}), 1)
+
+    def test_closed_client_needs_teacher_and_denial_blocks_unused_attempts(self):
+        self.execute_fixture_sql(f"""UPDATE "Exams" SET "MaxAttempts"=3 WHERE "Id"={int(self.exam['id'])}""")
+        _, started = self.start()
+        sid = started["id"]
+        token = self.students[0][1]
+        CAPABILITIES.pop(token)
+        status, error = self.start()
+        self.assertEqual(status, 409)
+        self.assertEqual(error["code"], "resume_required")
+        path = f"/api/ExamSessions/{sid}/interruption"
+        self.assertEqual(request(path, "POST", {"reason":"Power outage"}, token)[0], 200)
+        status, appeal = request(path, token=self.teacher)
+        self.assertEqual(status, 200)
+        decision = {"allow":False, "notes":"Access closed after review", "at":appeal["at"]}
+        stale = {**decision, "at":"2000-01-01T00:00:00Z"}
+        self.assertEqual(request(path+"/decision","POST",stale,self.teacher)[0], 409)
+        self.assertEqual(request(path, "POST", {"reason":"Duplicate"}, token)[0], 409)
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/terminate","POST",{},self.teacher)[0], 409)
+        self.assertEqual(request(path+"/decision","POST",decision,token)[0], 403)
+        self.assertEqual(request(path+"/decision","POST",decision,self.teacher)[0], 200)
+        self.assertEqual(self.start()[0], 409)
+        self.assertNotIn(self.exam["id"], [e["id"] for e in request("/api/Exams",token=token)[1]])
+
+    def test_interruption_deadline_closes_unused_attempts(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        path = f"/api/ExamSessions/{sid}"
+        self.assertEqual(request(path+"/interruption", "POST", {"reason":"Power lost"}, token)[0], 200)
+        self.execute_fixture_sql(f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid)}''')
+        for _ in range(50):
+            _, state = request(path, token=self.teacher)
+            if state["isFinished"]:
+                break
+            time.sleep(.1)
+        self.assertEqual(state["status"], "AccessClosed")
+        self.assertEqual(state["integrityVerdict"], "Retake")
+        self.assertFalse(state["scoreCalculated"])
+        self.assertEqual(self.start()[0], 409)
+
+    def test_approved_power_loss_requires_manual_recording_check(self):
+        _, initial = self.start()
+        sid, token = initial["id"], self.students[0][1]
+        path = f"/api/ExamSessions/{sid}/interruption"
+        self.execute_fixture_sql(f'''UPDATE "Sessions" SET "StartTime"=NOW()-INTERVAL '30 seconds',
+            "LastSeenAt"=NOW()-INTERVAL '29 seconds' WHERE "Id"={int(sid)}''')
+        self.assertEqual(request(path, "POST", {"reason":"Power outage"}, token)[0], 200)
+        _, appeal = request(path, token=self.teacher)
+        decision = {"allow":True, "notes":"Outage verified", "at":appeal["at"]}
+        self.assertEqual(request(path+"/decision","POST",decision,self.teacher)[0], 200)
+        _, resumed = self.start()
+        self.assertEqual(resumed["id"], sid)
+        self.assertEqual(resumed["deadlineUtc"], initial["deadlineUtc"])
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit","POST",{"sessionId":sid,"answers":{}},token)[0],200)
+        for stream in ("camera", "screen"):
+            self.assertEqual(upload_video(sid,1,token,stream)[0],200)
+            self.assertEqual(upload_video(sid,2,token,stream,offset=30)[0],200)
+        _, manifest = request(f"/api/video/{sid}/finalize","POST",{"camera":2,"screen":2},token)
+        self.assertEqual(manifest["status"],"Delivered")
+        review = f"/api/ExamSessions/{sid}/review"
+        payload = {"verdict":"Accepted","notes":"Checked both recordings"}
+        self.assertEqual(request(review,"POST",payload,self.teacher)[0],409)
+        self.assertEqual(request(review,"POST",{**payload,"recordingChecked":True},self.teacher)[0],200)
 
     def test_foreign_attempt_and_exam_are_rejected(self):
         _, session = self.start()

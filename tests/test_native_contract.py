@@ -50,14 +50,25 @@ class NativeWireContract(unittest.TestCase):
         self.assertFalse(original["isFinished"])
         self.assertEqual(original["savedAnswers"], {})
 
-        # A different client answers another question before the original returns.
+        sid = original["id"]
+        def approve_restart():
+            path = f"/api/ExamSessions/{sid}/interruption"
+            self.assertEqual(contracts.request(path, "POST", {"reason": "Power failure"},
+                                               self.fixture.students[0][1])[0], 200)
+            status, appeal = contracts.request(path, token=self.fixture.teacher)
+            self.assertEqual(status, 200)
+            decision = {"allow": True, "notes": "Verified outage", "at": appeal["at"]}
+            self.assertEqual(contracts.request(path + "/decision", "POST", decision, self.fixture.teacher)[0], 200)
+
+        self.assertEqual(self.fixture.start()[0], 409)
+        approve_restart()
         status, resumed = self.fixture.start()
         self.assertEqual(status, 200)
-        sid = original["id"]
         self.assertEqual(resumed["id"], sid)
         status, _ = contracts.request(f"/api/ExamSessions/{sid}/answers", "PUT", {second: 0},
                                       self.fixture.students[0][1])
         self.assertEqual(status, 200)
+        approve_restart()
         self.env.update(EXAMGUARDIAN_TEST_SESSION=str(sid), EXAMGUARDIAN_TEST_ADMISSION=self.fixture.admission())
         self.run_client("resume", self.answers)
         final = self.session()

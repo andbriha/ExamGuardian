@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
 
 Page {
     id: root
@@ -19,7 +20,7 @@ Page {
         id: examTimer
         interval: 1000
         repeat:   true
-        running:  isLoaded && root.totalSeconds > 0
+        running:  isLoaded && !root.resultSuccess && root.totalSeconds > 0
         onTriggered: {
             root.totalSeconds = ExamVM.durationSeconds
             if (root.totalSeconds <= 0) submitExam()
@@ -45,16 +46,43 @@ Page {
         }
     }
     property string loadError: ""
+    property int interruptedSession: 0
+    property url appealPhoto: ""
+    Dialogs.FileDialog {
+        id: photoPicker
+        nameFilters: ["Photos (*.jpg *.jpeg *.png)"]
+        onAccepted: root.appealPhoto = selectedFile
+    }
     property string resultMessage: ""
 
+    property bool submitting: false
+    readonly property bool canAnswer: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess
+                                      && !root.submitting && root.totalSeconds > 0
+    Timer {
+        id: deadlineRetry
+        interval: 10000
+        onTriggered: root.submitExam()
+    }
+
     function submitExam() {
-        examTimer.running = false
+        if (root.resultSuccess || !root.isLoaded) return
+        root.totalSeconds = ExamVM.durationSeconds
+        if (root.totalSeconds <= 0) {
+            confirmDialog.close()
+            mainWindow.exitExamMode()
+        }
+        if (root.submitting) return
+        root.submitting = true
         ExamVM.submitAnswers(root.answers)
     }
 
     Connections {
         target: ExamVM
+        function onResumeRequired(sessionId) { root.interruptedSession = sessionId }
+        function onResumeMessage(message) { root.loadError = message }
         function onExamLoaded() {
+            root.interruptedSession = 0
+            root.loadError = ""
             root.questions    = ExamVM.questions
             root.totalSeconds = ExamVM.durationSeconds
             root.answers = ExamVM.savedAnswers
@@ -65,6 +93,14 @@ Page {
             else submitExam()
         }
         function onSubmitFinished(success, message) {
+            root.submitting = false
+            if (root.resultSuccess) return
+            if (!success && ExamVM.durationSeconds <= 0) {
+                mainWindow.exitExamMode()
+                root.saveStatus = qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
+                deadlineRetry.restart()
+                return
+            }
             resultSuccess = success
             if (success) mainWindow.exitExamMode()
             resultMessage = message
@@ -94,6 +130,37 @@ Page {
         spacing: 16
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
+        ColumnLayout {
+            visible: root.interruptedSession > 0 && !root.isLoaded
+            Layout.fillWidth: true
+            TextField {
+                id: reason
+                Layout.fillWidth: true
+                maximumLength: 1000
+                placeholderText: qsTr("Explain the interruption to your teacher")
+            }
+            RowLayout {
+                Button {
+                    text: root.appealPhoto.toString() ? qsTr("Remove photo") : qsTr("Attach photo (optional)")
+                    onClicked: {
+                        if (root.appealPhoto.toString()) root.appealPhoto = ""
+                        else photoPicker.open()
+                    }
+                }
+                Button {
+                    text: qsTr("Request permission")
+                    enabled: reason.text.trim().length > 0
+                    onClicked: ExamVM.requestResume(root.interruptedSession, reason.text, root.appealPhoto)
+                }
+                Button {
+                    text: qsTr("Repeat verification")
+                    onClicked: {
+                        const stack = root.StackView.view
+                        stack.pop(stack.get(stack.depth - 3))
+                    }
+                }
+            }
+        }
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Button { text: "Повторити підключення"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
         RowLayout {
@@ -141,6 +208,7 @@ Page {
                     text: "Завершити іспит"
                     palette.button: "#E53E3E"
                     palette.buttonText: "white"
+                    enabled: root.canAnswer
                     onClicked: confirmDialog.open()
                 }
             }
@@ -198,7 +266,7 @@ Page {
 
                     delegate: RadioDelegate {
                         objectName: "answerOption" + modelData.orderIndex
-                        enabled: mainWindow.isExamActive && !root.resultSuccess
+                        enabled: root.canAnswer
                         width:         parent.width
                         text: {
                             const question = root.questions[root.currentIndex]
@@ -264,6 +332,7 @@ Page {
                 palette.button: "#2E7D32"
                 palette.buttonText: "white"
                 highlighted: true
+                enabled: root.canAnswer
                 onClicked: confirmDialog.open()
             }
         }
@@ -319,6 +388,6 @@ Page {
             }
         }
 
-        onAccepted: { if (root.resultSuccess) root.examFinished(); else if (root.totalSeconds > 0) examTimer.running = true }
+        onAccepted: { if (root.resultSuccess) root.examFinished() }
     }
 }

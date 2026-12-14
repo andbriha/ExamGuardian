@@ -170,7 +170,7 @@ ApplicationWindow {
         if (!recordingPrepared) MediaVM.prepareRecording()
     }
     function startRecording(nextIndex) {
-        if (isExamActive) return
+        if (isExamActive || ExamVM.durationSeconds <= 0) return
         ProcessVM.runFullScan()
         if (!ExamVM.setKeyBlock(true)) return
         recordingPrepared = true

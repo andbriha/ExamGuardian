@@ -64,9 +64,10 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
                 var session = await db.Sessions.FindAsync(sessionId);
                 session!.EvidenceRevision++;
                 session.EvidenceStatus = "Pending";
-                session.IntegrityVerdict = "UnderReview";
+                session.ReopenReview();
                 await db.SaveChangesAsync();
             }
+            if (stream == "camera") Core.Services.RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value);
             await transaction.CommitAsync();
             return Ok(new { status = "saved", sessionId, chunkIndex, stream, sha256 = hash, sizeBytes = file.Length });
         }
@@ -104,7 +105,9 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
         var expires = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
         var chunks = Directory.GetFiles(directory, "chunk_*.mp4")
             .Select(path => new { path, number = ParseIndex(path) }).Where(x => x.number > 0).OrderBy(x => x.number)
-            .Select(x => new { metadata = ReadMetadata(x.path), chunkIndex = x.number, fileName = Path.GetFileName(x.path), sizeBytes = new FileInfo(x.path).Length,
+            .Select(x => new { metadata = ReadMetadata(x.path), chunkIndex = x.number,
+                cameraReview = stream == "camera" && User.IsInRole(SystemRoles.Examiner)
+                    ? Core.Services.RecordingReview.Read(sessionId, x.number) : null, fileName = Path.GetFileName(x.path), sizeBytes = new FileInfo(x.path).Length,
                 url = $"/api/video/{sessionId}/{x.number}?expires={expires}&signature={signer.Sign(sessionId, x.number, expires, stream)}&stream={stream}" });
         return Ok(chunks);
     }
@@ -133,6 +136,7 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
         if (!await access.CanCommandAsync(User,sessionId,Request.Headers["X-Evidence-Token"],true)) return Forbid();
         var session = await db.Sessions.FindAsync(sessionId);
         if (session is null || !session.IsFinished) return Conflict(new { message = "Submit answers before finalizing evidence." });
+        var interruptions = Core.Services.ApprovedInterruptions.Read(session);
         bool complete = true;
         foreach (var (stream,count) in manifest) {
             if (count == 0) complete = false;
@@ -143,14 +147,16 @@ public class VideoUploadController(IWebHostEnvironment env, SessionAccess access
                 var path = ChunkPath(sessionId,n,stream);
                 var metadata = ReadMetadata(path);
                 if (!System.IO.File.Exists(path) || metadata?.StartOffsetSeconds is not double start || metadata.DurationSeconds is not double duration) { complete = false; continue; }
-                if (start-end > 3 || start < end-3) complete = false;
+                if (start < end - 3) complete = false;
+                if (start > end + 3 && !interruptions.Any(window => window.Covers(end, start)))
+                    complete = false;
                 end = start+duration;
             }
             if (end < (session.EndTime!.Value-session.StartTime).TotalSeconds-3) complete = false;
         }
         var normalized=JsonSerializer.Serialize(new Dictionary<string,int>{{"camera",manifest["camera"]},{"screen",manifest["screen"]}});
         var status=complete ? "Delivered" : "Partial";
-        if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status) session.IntegrityVerdict="UnderReview";
+        if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status) session.ReopenReview();
         session.EvidenceManifestJson = normalized;
         session.EvidenceStatus = status;
         await db.SaveChangesAsync(); await tx.CommitAsync();

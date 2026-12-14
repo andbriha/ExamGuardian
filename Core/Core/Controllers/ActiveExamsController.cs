@@ -41,7 +41,7 @@ public sealed class ActiveExamsController(AppDbContext db) : ControllerBase
             .Select(s => new
             {
                 s.Id, s.ExamId, s.StudentId, StudentName = s.Student.FullName,
-                s.IsFinished, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt, s.EvidenceStatus,
+                s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt, s.EvidenceStatus,
                 Score = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut")
                     ? (double?)s.Score : null,
                 ViolationCount = s.Violations.Count(),

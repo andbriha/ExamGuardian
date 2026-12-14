@@ -42,6 +42,8 @@ export class ReportsHubComponent implements OnInit {
   review: ExamSessionDto | null = null;
   reviewLoading = false;
   reviewSaving = false;
+  needsRecordingCheck = false;
+  recordingChecked = false;
   reviewVerdict = '';
   reviewNotes = '';
   reviewError = '';
@@ -52,6 +54,7 @@ export class ReportsHubComponent implements OnInit {
     if (this.reviewSaving || this.reviewLoading) return;
     this.reviewSuccess = '';
     const sameAttempt = this.review?.id === Number(id);
+    this.needsRecordingCheck = this.recordingChecked = false;
     if (!sameAttempt) { this.reviewNotes = ''; this.reviewVerdict = ''; }
     this.review = null; this.reviewLoading = true; this.reviewError = '';
     this.sessionService.getById(Number(id)).subscribe({
@@ -72,10 +75,16 @@ export class ReportsHubComponent implements OnInit {
   evidenceLabel(status: string): string {
     return ({Delivered:'Доставлено повністю',Pending:'Очікується доставка',Partial:'Доставлено частково',Unknown:'Стан невідомий',Expired:'Строк зберігання минув'} as Record<string,string>)[status] || status;
   }
+  get hasResumed(): boolean {
+    return this.reviewHistory.some(entry => entry.verdict === 'Resumed');
+  }
+
   reviewBlock(verdict: string): string {
-    if (!['Accepted','Rejected','Inconclusive'].includes(verdict)) return 'Оберіть висновок після перевірки матеріалів.';
+    if (!['Accepted','Rejected','Inconclusive','Retake'].includes(verdict)) return 'Оберіть висновок після перевірки матеріалів.';
     const s = this.review;
     if (verdict === 'Accepted' && s?.identityVerificationSkipped) return 'DEV: перевірку особи пропущено. Результат не можна підтвердити або експортувати.';
+    if (verdict === 'Accepted' && this.needsRecordingCheck && !this.recordingChecked) return 'Confirm the recording check.';
+    if (s?.integrityVerdict === 'Retake') return 'Access to this exam is already closed.';
     if (!s?.isFinished) return 'Спочатку завершіть спробу.';
     if (verdict === 'Accepted' && s.evidenceStatus !== 'Delivered') return 'Дочекайтеся повної доставки доказів або оберіть «Недостатньо доказів».';
     if (verdict === 'Accepted' && ((s.pendingObservationCount ?? 0) + (s.confirmedObservationCount ?? 0) > 0)) return 'Перевірте всі сигнали: для прийняття потрібні рішення «Помилка розпізнавання» або «Подія була, порушення немає».';
@@ -85,9 +94,12 @@ export class ReportsHubComponent implements OnInit {
   saveReview() {
     if (!this.review || this.reviewSaving || this.reviewBlock(this.reviewVerdict) || !this.reviewNotes.trim()) return;
     this.reviewSaving = true; this.reviewError = '';
-    this.sessionService.review(this.review.id, this.reviewVerdict, this.reviewNotes.trim(), this.review.reviewVersion).subscribe({
+    this.sessionService.review(this.review.id, this.reviewVerdict, this.reviewNotes.trim(), this.review.reviewVersion, this.recordingChecked).subscribe({
       next: () => { this.reviewSaving = false; this.reviewSuccess = 'Рішення збережено.'; this.closeReview(); this.loadReports(); this.gradeExport?.refresh(); },
-      error: error => { this.reviewSaving = false; this.reviewError = error.error?.message || 'Не вдалося зберегти рішення. Оновіть стан спроби.'; this.cdr.markForCheck(); }
+      error: error => { this.reviewSaving = false;
+        this.needsRecordingCheck = error.error?.code === 'check_recording';
+        this.recordingChecked = false;
+        this.reviewError = error.error?.message || 'Не вдалося зберегти рішення. Оновіть стан спроби.'; this.cdr.markForCheck(); }
     });
   }
   isLoading = true;
@@ -179,7 +191,7 @@ export class ReportsHubComponent implements OnInit {
     }
   }
 
-  verdictLabel(verdict?: string): string { return ({UnderReview:'Очікує висновку',Accepted:'Перевірено: прийнято',Rejected:'Добросовісність не підтверджено',Inconclusive:'Недостатньо доказів'} as Record<string,string>)[verdict || 'UnderReview'] || 'Очікує висновку'; }
+  verdictLabel(verdict?: string): string { return ({Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Очікує висновку',Accepted:'Перевірено: прийнято',Rejected:'Добросовісність не підтверджено',Inconclusive:'Недостатньо доказів'} as Record<string,string>)[verdict || 'UnderReview'] || 'Очікує висновку'; }
   downloadReport = (id: string) => {
     const report = this.completedExams.find(r => r.id === id);
     const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));

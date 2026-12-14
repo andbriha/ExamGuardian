@@ -9,6 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BusinessLogicLayer.Services;
 
+public sealed class ResumeRequiredException(int sessionId) : InvalidOperationException("Teacher approval required after a restart.")
+{
+    public int SessionId { get; } = sessionId;
+}
+
 public record SessionQuestion(int Id, int Points, int CorrectIndex, int OptionCount, string? Text = null, string[]? Options = null, string ReportCategory = "Тестові завдання");
 
 public class ExamSessionService(AppDbContext db) : IExamSessionService
@@ -31,6 +36,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (student.Role != SystemRoles.Student) throw new InvalidOperationException("Student access required.");
         if (!string.IsNullOrWhiteSpace(exam.AllowedGroup) && exam.AllowedGroup != student.Group)
             throw new InvalidOperationException("This exam is not assigned to your group.");
+        if (await db.Sessions.AnyAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && s.IntegrityVerdict == ExamSession.Retake))
+            throw new InvalidOperationException("Access to this exam has been closed.");
         var now = DateTime.UtcNow;
         var scheduledStart=exam.ScheduledStartTime ?? exam.CreatedAt;
         var scheduledEnd=scheduledStart.AddMinutes(exam.DurationMinutes);
@@ -40,6 +47,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (session is not null) {
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{session.Id})");
             await db.Entry(session).ReloadAsync();
+            if (session.IntegrityVerdict == ExamSession.Retake)
+                throw new InvalidOperationException("Access to this exam has been closed.");
             if (session.IsFinished) session=null;
         }
         if (session is null)
@@ -53,6 +62,20 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 ExamSnapshotJson = CreateSnapshot(exam), LastSeenAt = now };
             db.Sessions.Add(session);
         }
+        else
+        {
+            if (session.DeadlineUtc <= now) throw new InvalidOperationException("The attempt has expired.");
+            if (session.Status == "ResumeRequested" ||
+                (dto.CurrentClientId != session.ActiveClientId && session.Status != "ResumeApproved"))
+                throw new ResumeRequiredException(session.Id);
+            var approvedInterruption = session.Status == "ResumeApproved";
+            session.Status = "InProgress";
+            var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? new();
+            history.Add(new { verdict = "Resumed", at = now, approvedInterruption, lastSeenAt = session.LastSeenAt,
+                              lastCameraAt = session.LastAnalysisAt, lastAudioAt = session.LastAudioAt });
+            session.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+        }
+        session.LastSeenAt = now;
         session.ActiveClientId = Guid.NewGuid().ToString("N");
         session.EvidenceClientId ??= Guid.NewGuid().ToString("N");
         // Once bypassed, a resumed attempt remains marked even after a normal verification.
@@ -123,6 +146,18 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         var timedOut = DateTime.UtcNow >= deadline;
         if (dto.DeadlineSubmission && !timedOut) throw new InvalidOperationException("The deadline has not elapsed.");
         if (!dto.DeadlineSubmission && s.ActiveClientId != dto.ClientId) throw new InvalidOperationException("The attempt was resumed in another client.");
+        if (timedOut && s.Status is "ResumeRequested" or "ResumeApproved")
+        {
+            s.Status = "AccessClosed";
+            s.IsFinished = true;
+            s.EndTime = deadline;
+            s.IntegrityVerdict = ExamSession.Retake;
+            s.IntegrityReviewedAt = DateTime.UtcNow;
+            s.IntegrityNotes = "The attempt did not resume before the deadline.";
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return MapToDto(s);
+        }
         var answers = timedOut ? JsonSerializer.Deserialize<Dictionary<int,int>>(s.SavedAnswersJson) ?? new() : dto.Answers;
         var questions = Questions(s);
         if (questions.Count == 0) throw new InvalidOperationException("This legacy attempt has no grading snapshot. Reopen it before submission.");
@@ -155,17 +190,32 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await Details.FirstOrDefaultAsync(s => s.Id == sessionId) ?? throw new KeyNotFoundException("Session not found.");
+        if (s.Status is "ResumeRequested" or "ResumeApproved")
+            throw new InvalidOperationException("Resolve the interruption request before stopping the attempt.");
         if (!s.IsFinished) { s.IsFinished = true; s.Status = "TerminatedByProctor"; s.EndTime = DateTime.UtcNow; await db.SaveChangesAsync(); }
         await tx.CommitAsync(); return MapToDto(s);
     }
 
     public async Task<ExamSessionDto> ReviewSessionAsync(int sessionId, Guid reviewerId, string verdict, string notes, string expectedVersion) {
-        if (verdict is not ("Accepted" or "Rejected" or "Inconclusive") || string.IsNullOrWhiteSpace(notes) || notes.Length > 2000) throw new ArgumentException("A verdict and its reason are required.");
+        if (verdict is not ("Accepted" or "Rejected" or "Inconclusive" or ExamSession.Retake) || string.IsNullOrWhiteSpace(notes) || notes.Length > 2000) throw new ArgumentException("A verdict and its reason are required.");
         await using var tx = await db.Database.BeginTransactionAsync();
+        if (verdict == ExamSession.Retake)
+        {
+            // Serialize closing access with StartSessionAsync, in the same lock order.
+            var key = await db.Sessions.Where(x => x.Id == sessionId)
+                .Select(x => new { x.StudentId, x.ExamId }).SingleOrDefaultAsync()
+                ?? throw new KeyNotFoundException("Session not found.");
+            var lockName = $"attempt:{key.StudentId}:{key.ExamId}";
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(2,hashtext({lockName}))");
+            if (await db.Sessions.AnyAsync(x => x.StudentId == key.StudentId && x.ExamId == key.ExamId && x.Id > sessionId))
+                throw new InvalidOperationException("Close access from the most recent attempt.");
+        }
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await Details.FirstOrDefaultAsync(s => s.Id == sessionId) ?? throw new KeyNotFoundException("Session not found.");
         if (ReviewStateVersion.Session(s) != expectedVersion) throw new InvalidOperationException("Матеріали або рішення змінилися. Оновіть спробу перед збереженням.");
         if (!s.IsFinished) throw new InvalidOperationException("Finish the attempt before reviewing it.");
+        if (s.IntegrityVerdict == ExamSession.Retake)
+            throw new InvalidOperationException("Access to this exam was already closed.");
         if (verdict == "Accepted" && s.AdmissionId?.StartsWith("dev_") == true) throw new InvalidOperationException("DEV attempt: identity verification was skipped. This result cannot be accepted.");
         if (verdict == "Accepted" && s.Violations.Any(v => !ObservationPolicy.IsCleared(v.ReviewDecision))) throw new InvalidOperationException("Resolve every observation as a detection error or no violation before accepting the attempt.");
         if (verdict == "Accepted" && s.EvidenceStatus != "Delivered") throw new InvalidOperationException("Complete evidence is required for acceptance. Use Inconclusive for missing recordings.");

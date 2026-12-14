@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE void reportEnvironmentObservation(const QString &type, const QString &details);
     Q_INVOKABLE void login(const QString &login, const QString &password);
     Q_INVOKABLE void loadExam();
+    Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
     Q_INVOKABLE double catalogTimeMs() const { return m_catalogServerTime + (m_catalogClock.isValid() ? m_catalogClock.elapsed() : 0); }
     bool catalogLoading() const { return m_catalogLoading; }
@@ -75,6 +76,8 @@ signals:
     void catalogLoadFailed(const QString &message);
     void selectedExamChanged();
     void examLoadFailed(const QString &message);
+    void resumeRequired(int sessionId);
+    void resumeMessage(const QString &message);
     void sessionTerminated();
     void answersSaving();
     void answersSaved(bool success);
