@@ -7,7 +7,7 @@ import subprocess
 import unittest
 import urllib.request
 from uuid import uuid4
-from test_core_contract import request, URL, KEY, jwt_token
+from contract_client import request, URL, KEY, jwt_token
 
 @unittest.skipUnless(URL == 'http://127.0.0.1:55111' and KEY, 'Disposable test API required')
 class SecurityWorkflow(unittest.TestCase):
@@ -51,8 +51,8 @@ class SecurityWorkflow(unittest.TestCase):
         self.assertEqual(request(path)[0], 401)
         self.assertEqual(request(path, token=student)[0], 403)
         self.assertEqual(request(path, token=teacher), (200, []))
-        from test_core_contract import CoreContracts
-        fixture = CoreContracts()
+        from exam_fixture import ExamFixture
+        fixture = ExamFixture()
         fixture.teacher = self.admin
         fixture.student_count = 1
         fixture.setUp()

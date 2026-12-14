@@ -13,7 +13,8 @@ import time
 import unittest
 from urllib.parse import urlsplit
 
-import test_core_contract as core
+from exam_fixture import ExamFixture
+import contract_client as core
 from test_ai_http_contract import AI, call, file_body
 
 
@@ -106,14 +107,14 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(instances(), initial, "A service restarted during the test")
         if cohorts > 1:
             for sid, (preview_hash, video_hashes, evidence_url, evidence_hash) in self.previous.items():
-                status, preview = core.request(f"/api/ExamSessions/{sid}/preview", token=core.CoreContracts.teacher)
+                status, preview = core.request(f"/api/ExamSessions/{sid}/preview", token=ExamFixture.teacher)
                 self.assertEqual(status, 200)
                 self.assertEqual(hashlib.sha256(preview).digest(), preview_hash)
-                status, evidence = core.request(evidence_url, token=core.CoreContracts.teacher)
+                status, evidence = core.request(evidence_url, token=ExamFixture.teacher)
                 self.assertEqual(status, 200)
                 self.assertEqual(hashlib.sha256(evidence).hexdigest(), evidence_hash)
                 for stream, expected in video_hashes.items():
-                    status, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=core.CoreContracts.teacher)
+                    status, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=ExamFixture.teacher)
                     self.assertEqual(status, 200)
                     self.assertEqual([c["chunkIndex"] for c in chunks], [1, 2])
                     for chunk, digest in zip(chunks, expected):
@@ -124,8 +125,8 @@ class ConcurrentStudents(unittest.TestCase):
             print("reverified attempts", len(self.previous), flush=True)
 
     def run_cohort(self, index, cohorts, resources):
-        core.CoreContracts.setUpClass()
-        fixture = core.CoreContracts()
+        ExamFixture.setUpClass()
+        fixture = ExamFixture()
         count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
         self.assertIn(count, range(2, 31))
         interval = int(os.environ.get("EXAMGUARDIAN_TEST_FRAME_INTERVAL", "1"))
