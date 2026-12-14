@@ -15,7 +15,7 @@ export const sections = [
 { title: 'AI analysis', href: '/docs/05-ai-engine' },
 { title: 'Examiner panel', href: '/docs/06-angular-monitor' },
 { title: 'Student portal', href: '/docs/07-student-portal' }] },
-{ title: 'Operate & evolve', items: [
+{ title: 'Operations', items: [
 { title: 'Deployment & storage', href: '/docs/09-deployment-view' },
-{ title: 'Roadmap (planned work)', href: '/docs/10-system-improvements' }] },
+{ title: 'Performance and test results', href: '/docs/performance' }] },
 ];

@@ -1,0 +1,45 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Performance and test results"
+---
+
+# How many students can take an exam together?
+
+**15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
+
+## Simultaneous exams
+
+The tests sent a camera frame every second for each student over 30 seconds. Both runs used four CPU threads for PyTorch and a queue limit of 16.
+
+| Students | Camera samples processed | Verified recordings | What happened |
+|---|---|---|---|
+| 15 | 450 of 450 | 60 of 60 | The service processed every scheduled sample. |
+| 20 | 547 of 600 | 80 of 80 | The server rejected 17 frames and clients skipped 36 samples. |
+
+At 20 students, every clip arrived even though live analysis missed some moments. Check both measures during a rehearsal. The number of saved clips alone cannot tell you how much the teacher could see during the exam.
+
+An earlier test with 30 students processed all 300 samples when clients sent one frame every three seconds. That setting covers fewer moments than the desktop app's usual one-second interval.
+
+## Consecutive groups
+
+Six groups of 15 completed 90 attempts on the same services. The test checked all 9,000 answers, 2,700 camera samples and 360 recordings. Only 15 students were active at once. The run lasted about six and a half minutes, so it cannot establish memory use over a full exam.
+
+## Browsing past results
+
+A separate test used PostgreSQL with 5,000 synthetic students and 90,000 archived attempts. Each group had 500 students. These figures describe the size of the archive.
+
+| Request | Median before indexing | Median after indexing |
+|---|---:|---:|
+| 50 students on the second page | 45.5 ms | 20.9 ms |
+| Same page with the pending filter | 78.7 ms | 44.8 ms |
+
+The test measured local API requests. Network delays outside the host and browser rendering will add time.
+
+## What to check in a rehearsal
+
+1. Use real cameras and microphones and complete the identity checks.
+2. Have students save answers at the same time. Check that answers reach the server before the deadline.
+3. Interrupt one connection briefly. Check the preview timestamp and verify that the queued camera and screen clips arrive after reconnection.
+4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
+
+See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/docs/performance.md) and the [teacher guide](/guide).
