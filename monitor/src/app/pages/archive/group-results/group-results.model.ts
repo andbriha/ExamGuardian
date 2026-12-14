@@ -4,10 +4,18 @@ import { ExamSessionDto } from '../../../services/session.service';
 export interface GroupResultRow { student: StudentDto; latest?: ExamSessionDto; attempts: ExamSessionDto[]; }
 
 export function groupResults(students: StudentDto[], sessions: ExamSessionDto[], group: string, examId: number): GroupResultRow[] {
-  return students.filter(s => (s.group || '') === group).sort((a, b) => a.fullName.localeCompare(b.fullName, 'uk')).map(student => {
-    const attempts = sessions.filter(s => s.studentId === student.id && s.examId === examId)
-      .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime) || b.id - a.id);
-    return {student, latest: attempts[0], attempts};
+  const roster = students.filter(student => (student.group || '') === group);
+  const attemptsByStudent = new Map<string, ExamSessionDto[]>();
+  for (const student of roster) attemptsByStudent.set(student.id, []);
+  for (const session of sessions) {
+    if (session.examId === examId) attemptsByStudent.get(session.studentId)?.push(session);
+  }
+
+  roster.sort((a, b) => a.fullName.localeCompare(b.fullName, 'uk'));
+  return roster.map(student => {
+    const attempts = attemptsByStudent.get(student.id)!;
+    attempts.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime) || b.id - a.id);
+    return { student, latest: attempts[0], attempts };
   });
 }
 
