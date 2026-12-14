@@ -28,13 +28,17 @@ describe('Teacher review workflow', () => {
     expect(history).toContain('Last camera analysis');
   });
 
+  const catalog = {groups: ['A'], exams: [{id: 42, title: 'Exam'}], history: []};
+  const pageData = {
+    students: [{id: 'a', fullName: 'Anna', login: 'ann', group: 'A', role: 'Student'}],
+    sessions: [], total: 51, matched: 51, accepted: 12, finished: 17
+  };
+
   function setup() {
     const fixture = TestBed.createComponent(ReportsHubComponent); fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/grade-exports')).flush([]);
-    http.expectOne(r => r.url.endsWith('/ExamSessions')).flush([]);
-    http.expectOne(r => r.url.endsWith('/Exams')).flush([]);
+    http.expectOne(r => r.url.endsWith('/report-archive/catalog')).flush(catalog);
     fixture.detectChanges();
-    http.expectOne(r => r.url.endsWith('/Students')).flush([]);
     const component = fixture.componentInstance;
     component.openReview('1');
     http.expectOne(r => r.url.endsWith('/ExamSessions/1')).flush({id: 1, examId: 2, isFinished: true, evidenceStatus: 'Delivered', pendingObservationCount: 1, confirmedObservationCount: 0, integrityVerdict: 'UnderReview'});
@@ -71,63 +75,51 @@ describe('Teacher review workflow', () => {
     sheet.group.set('A'); sheet.examId.set(42); sheet.search.set('Anna');
     component.loadReports(); fixture.detectChanges();
     expect(fixture.debugElement.query(By.directive(GroupResultsComponent)).componentInstance).toBe(sheet);
-    http.expectOne(r => r.url.endsWith('/ExamSessions')).flush([]);
-    http.expectOne(r => r.url.endsWith('/Exams')).flush([]);
+    http.expectOne(r => r.url.endsWith('/report-archive/catalog')).flush(catalog);
     fixture.detectChanges();
-    expect(sheet.group()).toBe('A'); expect(sheet.examId()).toBe(42); expect(sheet.search()).toBe('Anna');
+    expect(sheet.group()).toBe('A');
+    expect(sheet.examId()).toBe(42);
+    expect(sheet.search()).toBe('Anna');
+    fixture.destroy();
   });
 
-  it('cancels an older refresh and publishes only matching exam and session data', () => {
-    const {component} = setup();
-    component.loadReports();
-    const old = http.expectOne(r => r.url.endsWith('/ExamSessions'));
-    const exams = http.expectOne(r => r.url.endsWith('/Exams'));
-    component.loadReports();
-    expect(old.cancelled).toBeTrue();
-    expect(exams.cancelled).toBeTrue();
-    http.expectOne(r => r.url.endsWith('/Exams')).flush([{id: 2}]);
-    expect(component.exams).toEqual([]);
-    http.expectOne(r => r.url.endsWith('/ExamSessions')).flush([{id: 7, examId: 2}]);
-    expect(component.sessions[0].id).toBe(7);
-    expect(component.exams[0].id).toBe(2);
-  });
-
-  it('reuses grouped attempts when filters change and invalidates them on refresh', () => {
-    const {fixture, component} = setup();
+  it('cancels obsolete pages and keeps counts for the whole group', () => {
+    const {fixture} = setup();
     const sheet: GroupResultsComponent = fixture.debugElement.query(By.directive(GroupResultsComponent)).componentInstance;
-    sheet.students.set([
-      {id: 'a', fullName: 'Anna', login: 'ann', group: 'A', role: 'Student'},
-      {id: 'b', fullName: 'Bob', login: 'bob', group: 'A', role: 'Student'},
-    ]);
     sheet.group.set('A');
-    sheet.examId.set(2);
-    component.loadReports();
-    http.expectOne(r => r.url.endsWith('/Exams')).flush([
-      {id: 2, allowedGroup: 'B'}, {id: 3, allowedGroup: 'B'}, {id: 4, allowedGroup: ''},
-    ]);
-    http.expectOne(r => r.url.endsWith('/ExamSessions')).flush([
-      {id: 7, studentId: 'a', examId: 2, isFinished: true, integrityVerdict: 'UnderReview'},
-      {id: 8, studentId: 'b', examId: 2, isFinished: true, integrityVerdict: 'Accepted'},
-    ]);
+    sheet.examId.set(42);
     fixture.detectChanges();
-    expect(sheet.availableExams().map(e => e.id)).toEqual([2, 4]);
-    const rows = sheet.rows();
-    expect(sheet.accepted()).toBe(1);
-    expect(sheet.finished()).toBe(2);
-    sheet.search.set('BOB');
-    expect(sheet.visibleRows()[0].student.id).toBe('b');
+    const old = http.expectOne(r => r.url.endsWith('/report-archive'));
+    expect(old.request.params.get('pageSize')).toBe('50');
     sheet.pendingOnly.set(true);
-    expect(sheet.visibleRows()).toEqual([]);
-    sheet.search.set('');
-    expect(sheet.visibleRows()[0].student.id).toBe('a');
-    expect(sheet.rows()).toBe(rows);
-    component.loadReports();
-    http.expectOne(r => r.url.endsWith('/ExamSessions')).flush([]);
-    http.expectOne(r => r.url.endsWith('/Exams')).flush([]);
     fixture.detectChanges();
-    expect(sheet.rows()).not.toBe(rows);
-    expect(sheet.finished()).toBe(0);
-    expect(sheet.visibleRows()).toEqual([]);
+    expect(old.cancelled).toBeTrue();
+    http.expectOne(r => r.params.get('pendingOnly') === 'true').flush(pageData);
+    fixture.detectChanges();
+    expect(sheet.result()?.finished).toBe(17);
+    fixture.nativeElement.querySelector('button[aria-label="Next"]').click();
+    fixture.detectChanges();
+    http.expectOne(r => r.params.get('page') === '2').flush(pageData);
+    expect(sheet.result()?.rows[0].student.login).toBe('ann');
+  });
+
+  it('exports the entire group even when the visible table is filtered', () => {
+    const {fixture} = setup();
+    const sheet: GroupResultsComponent = fixture.debugElement.query(By.directive(GroupResultsComponent)).componentInstance;
+    sheet.group.set('A');
+    sheet.examId.set(42);
+    sheet.pendingOnly.set(true);
+    fixture.detectChanges();
+    http.expectOne(r => r.params.get('pendingOnly') === 'true').flush(pageData);
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    const blob = spyOn(URL, 'createObjectURL').and.returnValue('blob:test');
+    sheet.download();
+    const first = http.expectOne(r => r.params.get('pageSize') === '100');
+    expect(first.request.params.get('pendingOnly')).toBe('false');
+    first.flush({...pageData, total: 101});
+    expect(blob).not.toHaveBeenCalled();
+    http.expectOne(r => r.params.get('page') === '2').flush({...pageData, total: 101});
+    expect(blob).toHaveBeenCalledTimes(1);
   });
 
   it('prints only a finished attempt and escapes the names in the report', () => {
