@@ -109,6 +109,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     // 2. Load session info to get student name and exam title
     this.sessionService.getById(sessionId).pipe(takeUntil(this.destroyed)).subscribe({
       next: (session: ExamSessionDto) => {
+        this.requireDeskCamera = !!session.requireDeskCamera;
         this.sessionExamId = session.examId;
         const studentName = session.studentName || `Студент #${session.studentId.substring(0, 8)}`;
         const initials = studentName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase() || 'СТ';
@@ -148,6 +149,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
   }
 
   private evidenceRequest?: Subscription;
+  requireDeskCamera = false;
   sessionExamId: number | null = null;
   readonly review: ObservationReview;
   selectObservation(v: ViolationAlertDto): void {

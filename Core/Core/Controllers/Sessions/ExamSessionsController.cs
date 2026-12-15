@@ -151,7 +151,7 @@ public class ExamSessionsController(
                 return Conflict(new { message = "Wait for the recorded camera review to finish." });
             if (!request.RecordingChecked && review.Flagged.Count > 0)
                 return Conflict(new { code = "check_recording", message =
-                    $"Review camera clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
+                    $"Review clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
         }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
         try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }

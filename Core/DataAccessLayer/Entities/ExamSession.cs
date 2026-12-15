@@ -1,4 +1,3 @@
-
 namespace DataAccessLayer.Entities;
 
 public class ExamSession
@@ -23,6 +22,16 @@ public class ExamSession
     public string Status { get; set; } = "InProgress";
     public string SavedAnswersJson { get; set; } = "{}";
     public string? QuestionScoresJson { get; set; }
+    public bool RequiresDeskCamera()
+    {
+        if (string.IsNullOrEmpty(ExamSnapshotJson)) return false;
+        using var snapshot = System.Text.Json.JsonDocument.Parse(ExamSnapshotJson);
+        var root = snapshot.RootElement;
+        return root.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            root.TryGetProperty("RequireDeskCamera", out var required) &&
+            required.ValueKind == System.Text.Json.JsonValueKind.True;
+    }
+
     public string? ExamSnapshotJson { get; set; }
     public string ActiveClientId { get; set; } = "";
     public string? EvidenceClientId { get; set; }

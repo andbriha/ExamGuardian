@@ -32,7 +32,9 @@ TestCase {
             property string refuse: ""
             property var events: []
             property int durationSeconds: 90
-            signal recordingReady(int cameraIndex, int screenIndex)
+            property bool requireDeskCamera: false
+            signal recordingReady(int cameraIndex, int screenIndex, int deskIndex)
+            deskRecorder: Recorder {}
             cameraRecorder: Recorder {}
             screenRecorder: Recorder {}
             exam: attempt
@@ -51,7 +53,7 @@ TestCase {
             function uploadExamVideoChunk(path, index, name, offset, seconds) {
                 events.push([path, index, name, offset, seconds])
             }
-            function finalizeEvidence(cam, display) { events.push(["final", cam, display]) }
+            function finalizeEvidence(cam, display, deskLast) { events.push(deskLast < 0 ? ["final", cam, display] : ["final", cam, display, deskLast]) }
         }
     }
 
@@ -64,10 +66,43 @@ TestCase {
         return attempt
     }
 
+    function test_deskRotationAndDelayedStop() {
+        const a = createTemporaryObject(fixture, this, {requireDeskCamera: true})
+        a.prepare()
+        a.recordingReady(2, 3, 5)
+        compare(a.deskRecorder.starts, 1)
+        a.rotation.triggered()
+        compare(a.deskRecorder.starts, 2)
+        compare(a.events[2], ["desk5", 5, "desk", 7.5, 1.75])
+        a.deskRecorder.delayed = true
+        a.stop()
+        compare(a.events.length, 5)
+        a.deskRecorder.finish()
+        compare(a.events[6], ["final", 3, 4, 6])
+    }
+
+    function test_missingDeskStopsBeforeRecording() {
+        const a = createTemporaryObject(fixture, this, {requireDeskCamera: true})
+        a.prepare()
+        a.recordingReady(1, 1, 0)
+        verify(!a.active && !a.locked)
+        compare(a.cameraRecorder.starts, 0)
+    }
+
+    function test_deskFailureStopsAllRecorders() {
+        const a = createTemporaryObject(fixture, this, {requireDeskCamera: true})
+        a.prepare()
+        a.recordingReady(1, 1, 1)
+        a.deskRecorder.finish()
+        verify(!a.active)
+        tryCompare(a, "locked", false)
+        compare(a.events[3], ["final", 1, 1, 1])
+    }
+
     function test_cancelWhilePreparing() {
         const a = prepared()
         a.stop()
-        a.recordingReady(4, 9)
+        a.recordingReady(4, 9, 0)
         verify(!a.active && !a.locked)
         compare(a.cameraRecorder.starts, 0)
         compare(a.events, [])
@@ -76,15 +111,15 @@ TestCase {
     function test_expiredBeforeReady() {
         const a = prepared()
         a.durationSeconds = 0
-        a.recordingReady(1, 1)
+        a.recordingReady(1, 1, 0)
         compare(a.proctoring, 0)
         verify(!a.locked)
     }
 
     function test_rotationAndDelayedFinalClip() {
         const a = prepared()
-        a.recordingReady(4, 9)
-        a.recordingReady(1, 1)
+        a.recordingReady(4, 9, 0)
+        a.recordingReady(1, 1, 0)
         verify(a.active && a.locked)
         compare(a.proctoring, 1)
         a.rotation.triggered()
@@ -103,7 +138,7 @@ TestCase {
 
     function test_stopDuringRotation() {
         const a = prepared()
-        a.recordingReady(2, 7)
+        a.recordingReady(2, 7, 0)
         a.screenRecorder.delayed = true
         a.rotation.triggered()
         a.stop()
@@ -114,7 +149,7 @@ TestCase {
 
     function test_diskFullDoesNotInventChunk() {
         const a = prepared()
-        a.recordingReady(5, 3)
+        a.recordingReady(5, 3, 0)
         a.refuse = "camera6"
         a.rotation.triggered()
         verify(!a.active && !a.locked)
@@ -124,7 +159,7 @@ TestCase {
 
     function test_unexpectedStopEndsBothStreams() {
         const a = prepared()
-        a.recordingReady(1, 2)
+        a.recordingReady(1, 2, 0)
         a.screenRecorder.finish()
         verify(!a.active)
         tryCompare(a, "locked", false)
@@ -135,7 +170,7 @@ TestCase {
 
     function test_errorDuringPendingRotation() {
         const a = prepared()
-        a.recordingReady(2, 3)
+        a.recordingReady(2, 3, 0)
         a.cameraRecorder.delayed = true
         a.rotation.triggered()
         a.recordingError("camera failure")
@@ -148,7 +183,7 @@ TestCase {
     function test_secondStreamCannotStart() {
         const a = prepared()
         a.refuse = "screen8"
-        a.recordingReady(4, 8)
+        a.recordingReady(4, 8, 0)
         verify(!a.active && !a.locked)
         compare(a.events, [["camera4",4,"camera",7.5,1.75], ["final",4,7]])
     }

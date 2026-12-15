@@ -99,7 +99,7 @@ void ExamViewModel::loadExam() {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"questionFormatVersion", 1}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
@@ -139,6 +139,7 @@ void ExamViewModel::loadExam() {
         connect(detailReply, &QNetworkReply::finished, this, [this,detailReply]() {
             if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(detailReply->errorString()); detailReply->deleteLater(); return; }
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
+            m_requireDeskCamera = exam["requireDeskCamera"].toBool();
             m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
             m_examTitle = exam["title"].toString();
             m_questions = exam["questions"].toArray().toVariantList();

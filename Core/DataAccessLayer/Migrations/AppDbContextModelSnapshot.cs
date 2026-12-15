@@ -59,6 +59,9 @@ namespace DataAccessLayer.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("RequireDeskCamera")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("AllowDigitalScratchpad")
                         .HasColumnType("boolean");
 

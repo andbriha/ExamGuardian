@@ -4,7 +4,8 @@ import QtQuick.Layouts
 
 Page {
     id: page
-    signal examSelected()
+    signal examSelected(string faceId, string deskId)
+    readonly property bool needsDesk: chosenExam?.requireDeskCamera === true
     property string errorText: ""
     property bool loaded: false
     property int chosenId: 0
@@ -82,6 +83,13 @@ Page {
                     Label { text: "Початок: " + page.dateText(card.modelData.scheduledStartTime) + "\nЗавершення: " + page.dateText(card.modelData.scheduledEndTime); wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#334155" }
                     Label { text: "Тривалість: " + card.modelData.durationMinutes + " хв · Прохідний бал: " + card.modelData.passingScore + "/100"; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
                     Label {
+                        visible: card.modelData.requireDeskCamera === true
+                        text: qsTr("Paper allowed. Two cameras required. Check your face and desk views before starting.")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: "#92400e"
+                    }
+                    Label {
                         visible: card.modelData.allowDigitalScratchpad === true
                         text: qsTr("Built-in text scratchpad available. Notes are temporary and visible on the screen recording.")
                         wrapMode: Text.WordWrap
@@ -92,12 +100,18 @@ Page {
                 }
             }
         }
+        Label {
+            visible: page.needsDesk
+            text: cameraCheck.checkedDeskId ? qsTr("Face and desk cameras selected.") : qsTr("Open Check two cameras and confirm both live views to continue.")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
         Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Далі — перевірка особи. Пізній вхід не подовжує час іспиту." : "Обраний іспит ще не розпочався або вже завершився. Перевірте розклад і з’єднання.") : "Оберіть іспит зі списку."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
         Button {
             text: "Перейти до перевірки особи"
-            enabled: page.canStart(page.chosenExam)
+            enabled: page.canStart(page.chosenExam) && (!page.needsDesk || !!cameraCheck.checkedDeskId)
             highlighted: true
-            onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected() }
+            onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected(page.needsDesk ? cameraCheck.checkedFaceId : "", page.needsDesk ? cameraCheck.checkedDeskId : "") }
         }
     }
 }

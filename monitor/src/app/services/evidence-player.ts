@@ -2,7 +2,7 @@ import { Subscription } from 'rxjs';
 import { findEvidenceChunk } from './evidence-timeline';
 import type { VideoChunkDto, ViolationService } from './violation.service';
 
-export type EvidenceStream = 'camera' | 'screen';
+export type EvidenceStream = 'camera' | 'screen' | 'desk';
 
 // Owned by one page. Switching sources invalidates both the list and any signed URL refresh.
 export class EvidencePlayer {

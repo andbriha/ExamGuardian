@@ -11,7 +11,13 @@ public sealed class RecordingStorage(IWebHostEnvironment env)
         ?? Path.Combine(env.ContentRootPath, "ExamVideos");
 
     public string SessionDirectory(int id, string stream = "camera") =>
-        Path.Combine(root, id.ToString(), stream == "camera" ? "" : "screen");
+        Path.Combine(root, id.ToString(), stream switch
+        {
+            "camera" => "",
+            "screen" => "screen",
+            "desk" => "desk",
+            _ => throw new ArgumentOutOfRangeException(nameof(stream))
+        });
 
     public string Photo(int id) => Path.Combine(SessionDirectory(id), "interruption.jpg");
 

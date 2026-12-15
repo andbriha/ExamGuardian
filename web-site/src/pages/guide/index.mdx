@@ -74,7 +74,19 @@ The desktop client saves text as the student writes. If the local draft and serv
 
 ## 3. Prepare the student and start
 
-Students can select **Check two cameras** in the exam catalog before the scheduled start. Choose a second device for the desk and start the preview. Check that the default camera shows the face and the second shows the whole sheet and both hands. Close the preview to release both devices. This optional local test does not start an attempt, record a clip or upload images. The exam still records only the primary camera and screen.
+### Paper and a second camera
+
+In the exam builder, enable **Allow paper and require a second camera to record the desk** for exams that allow handwritten work. Leave it off for a standard face and screen recording. Apply the **DeskCameraPolicy** migration and deploy the updated client, API, monitor and inference worker together.
+
+Before the start time, open **Check two cameras** in the desktop app. Use the default camera for your face and a different camera for the whole sheet and both hands. Move private items and phones out of the picture. Start the preview and select **Use these cameras for paper exams** when both images are live. The local preview does not save or upload video and does not consume an attempt. If either device changes, repeat the check.
+
+During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. A desk camera failure interrupts recording. Contact the instructor if this happens.
+
+In the monitor, select **Desk camera** to compare the same moment with the face and screen views. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other two streams arrived.
+
+With recording review enabled, the worker checks roughly one frame per second of uploaded desk video for possible phones. It uses the existing object detector. The desk view does not require a face. Check flagged intervals and the surrounding footage before deciding. A brief or obscured phone can be missed, and other objects can be mistaken for a phone. Neither a detection nor a downward glance establishes misconduct. The system does not verify what is written on the sheet.
+
+### Start the exam
 
 1. Launch the native client and select the application origin. Use HTTPS for production.
 2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
@@ -82,7 +94,7 @@ Students can select **Check two cameras** in the exam catalog before the schedul
 4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
 5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records camera/screen evidence.
 
-**If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues camera and screen clips while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
+**If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
 **If the app closes**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If an approved attempt has not resumed by the deadline, access closes. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers.
 
@@ -92,7 +104,7 @@ Use the examiner panel to inspect attempt state, connection status, previews, an
 
 AI analyzes submitted frames and audio samples. An observation is a prompt to inspect context, not an automatic integrity verdict. Speech activity does not identify a speaker, and objects outside the camera image cannot be detected.
 
-Check the time on the camera preview. A frozen picture can mean the network stopped delivering updates. If a student requests a restart, read the explanation, check any attachment and compare the available camera and screen recordings. Record a reason for your decision. Closing access also blocks unused attempts at that exam.
+Check the time on the camera preview. A frozen picture can mean the network stopped delivering updates. If a student requests a restart, read the explanation, check any attachment and compare the available face, screen and desk recordings. Record a reason for your decision. Closing access also blocks unused attempts at that exam.
 
 After submission or expiry, inspect the evidence manifest and available camera/screen recordings. A submitted exam can still have pending evidence deliveries.
 

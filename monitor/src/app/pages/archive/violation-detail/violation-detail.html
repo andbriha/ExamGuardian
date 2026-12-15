@@ -41,6 +41,9 @@
         <div class="card-body">
           
           <div class="stream-selector">
+            @if (requireDeskCamera) {
+              <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
+            }
             <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Камера</button>
             <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Екран</button>
           </div>

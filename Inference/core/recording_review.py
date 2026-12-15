@@ -13,7 +13,18 @@ import cv2
 log = logging.getLogger(__name__)
 
 
-def inspect_clip(path, duration, analyzer, stopped, live_busy=None):
+def sample_reason(image, analyzer, desk_detector):
+    if desk_detector is not None:
+        objects = desk_detector.detect(image)["violations"]
+        return "cell_phone" if any(obj["type"] == "cell phone" for obj in objects) else None
+    result = analyzer.analyze_continuous(image)
+    reason = result.get("quality_reason")
+    if reason in ("no_face", "multiple_faces"):
+        return reason
+    return "unclear" if reason or not result.get("has_face") else None
+
+
+def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detector=None):
     video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     intervals = []
     samples = 0
@@ -29,7 +40,7 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None):
                 break
             if frame < round(samples * fps):
                 continue
-            # Share one face detector. Yield at sample boundaries while live work
+            # Reuse the live models. Yield at sample boundaries while live work
             # queues up, but still make progress during a sustained busy exam.
             if live_busy:
                 for _ in range(10):
@@ -40,10 +51,7 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None):
             ok, image = video.retrieve()
             if not ok:
                 raise ValueError("Frame unavailable")
-            result = analyzer.analyze_continuous(image)
-            reason = result.get("quality_reason")
-            if reason not in ("no_face", "multiple_faces"):
-                reason = "unclear" if reason or not result.get("has_face") else None
+            reason = sample_reason(image, analyzer, desk_detector)
             if reason:
                 if intervals and intervals[-1]["reason"] == reason and intervals[-1]["end"] == samples:
                     intervals[-1]["end"] += 1
@@ -57,17 +65,20 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None):
         video.release()
 
 
-def process_job(job, recordings, analyzer, stopped, live_busy=None):
-    match = re.fullmatch(r"([1-9]\d*)-([1-9]\d*)\.pending", job.name)
+def process_job(job, recordings, analyzer, stopped, live_busy=None, detector=None):
+    match = re.fullmatch(r"([1-9]\d*)-(desk-)?([1-9]\d*)\.pending", job.name)
     if not match:
         return
-    session, index = match.groups()
-    path = recordings / session / f"chunk_{int(index):06d}.mp4"
+    session, desk, index = match.groups()
+    folder = recordings / session
+    path = (folder / "desk" if desk else folder) / f"chunk_{int(index):06d}.mp4"
     try:
+        if desk and detector is None:
+            raise RuntimeError("Desk detector unavailable")
         duration = float(job.read_text())
         if not 0 < duration <= 180:
             raise ValueError("Invalid duration")
-        result = inspect_clip(path, duration, analyzer, stopped, live_busy)
+        result = inspect_clip(path, duration, analyzer, stopped, live_busy, detector if desk else None)
         if result is None:
             return
     except (ValueError, cv2.error, RuntimeError):
@@ -79,7 +90,7 @@ def process_job(job, recordings, analyzer, stopped, live_busy=None):
     job.unlink(missing_ok=True)
 
 
-def review_loop(analyzer, stopped, live_busy):
+def review_loop(analyzer, stopped, live_busy, detector):
     recordings = Path(os.environ["RECORDING_REVIEW_PATH"])
     queue = Path(os.environ["INFERENCE_IMAGES_PATH"]) / "recording-review"
     while not stopped.is_set():
@@ -88,7 +99,7 @@ def review_loop(analyzer, stopped, live_busy):
                 if stopped.is_set():
                     return
                 try:
-                    process_job(job, recordings, analyzer, stopped, live_busy)
+                    process_job(job, recordings, analyzer, stopped, live_busy, detector)
                 except Exception:
                     log.exception("Will retry recording review for %s", job.name)
         except Exception:
@@ -96,11 +107,11 @@ def review_loop(analyzer, stopped, live_busy):
         stopped.wait(2)
 
 
-async def run_reviews(analyzer, live_busy):
+async def run_reviews(analyzer, live_busy, detector):
     if not os.getenv("RECORDING_REVIEW_PATH"):
         return
     stopped = threading.Event()
-    worker = asyncio.create_task(asyncio.to_thread(review_loop, analyzer, stopped, live_busy))
+    worker = asyncio.create_task(asyncio.to_thread(review_loop, analyzer, stopped, live_busy, detector))
     try:
         await asyncio.shield(worker)
     finally:

@@ -96,6 +96,7 @@ public class ExamService : IExamService
         {
             Title = dto.Title,
             Description = dto.Description,
+            RequireDeskCamera = dto.RequireDeskCamera,
             AllowDigitalScratchpad = dto.AllowDigitalScratchpad,
             RawContent = string.Empty, AllowSpeech = dto.AllowSpeech, FlagHeadMovement = dto.FlagHeadMovement, AllowedObjectsJson = JsonSerializer.Serialize(dto.AllowedObjects.Distinct()),
             CreatorId = dto.CreatorId,
@@ -155,6 +156,7 @@ public class ExamService : IExamService
         Id = e.Id,
         Title = e.Title,
         Description = e.Description,
+        RequireDeskCamera = e.RequireDeskCamera,
         AllowDigitalScratchpad = e.AllowDigitalScratchpad,
         RawContent = e.RawContent, AllowSpeech = e.AllowSpeech, FlagHeadMovement = e.FlagHeadMovement, AllowedObjects = JsonSerializer.Deserialize<List<string>>(e.AllowedObjectsJson) ?? new(),
         CreatedAt = e.CreatedAt,

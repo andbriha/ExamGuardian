@@ -25,7 +25,7 @@ export interface ViolationAlertDto {
 export interface VideoChunkDto {
   cameraReview?: {
     status: 'pending' | 'clear' | 'review' | 'unavailable';
-    intervals: {start: number; end: number; reason: 'no_face' | 'multiple_faces' | 'unclear'}[];
+    intervals: {start: number; end: number; reason: 'no_face' | 'multiple_faces' | 'cell_phone' | 'unclear'}[];
   };
   chunkIndex: number;
   fileName: string;
@@ -58,7 +58,7 @@ export class ViolationService {
     return this.http.patch<void>(`${this.apiUrl}/${id}/review`, { decision, notes, expectedVersion });
   }
 
-  getVideoChunks(sessionId: string | number, stream: "camera" | "screen" = "camera"): Observable<VideoChunkDto[]> {
+  getVideoChunks(sessionId: string | number, stream: "camera" | "screen" | "desk" = "camera"): Observable<VideoChunkDto[]> {
     return this.http.get<VideoChunkDto[]>(`${environment.apiUrl}/video/${sessionId}/chunks?stream=${stream}`);
   }
   getEvidence(eventId: string): Observable<Blob> { return this.http.get(`${this.apiUrl}/evidence/${eventId}`, {responseType: 'blob'}); }

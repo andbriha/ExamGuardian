@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../qml/screens"
+import "../../qml/session"
 
 TestCase {
     name: "CameraCheck"
@@ -40,6 +41,23 @@ TestCase {
         verify(check.bothLive(face, desk))
         face.ready = false
         verify(!check.bothLive(face, desk))
+    }
+
+    Component {
+        id: captureFactory
+        ExamCapture {
+            targetScreen: null
+            recording: false
+        }
+    }
+
+    function test_deskSourceStartsInactive() {
+        const capture = createTemporaryObject(captureFactory, this)
+        verify(!!capture)
+        verify(!capture.deskReady)
+        verify(!capture.deskDevice)
+        verify(!capture.previewing)
+        verify(!!capture.deskRecorder)
     }
 
     function test_openDoesNotStartCapture() {

@@ -111,7 +111,7 @@ private slots:
             connect(socket, &QTcpSocket::readyRead, socket, [socket] {
                 if (!socket->peek(8192).contains("\r\n\r\n")) return;
                 const auto request = socket->readAll();
-                const int last = request.contains("stream=camera") ? 3 : 7;
+                const int last = request.contains("stream=camera") ? 3 : request.contains("stream=desk") ? 12 : 7;
                 const auto json = QJsonDocument(QJsonArray{QJsonObject{{"chunkIndex", last}}}).toJson();
                 socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                               QByteArray::number(json.size()) + "\r\n\r\n" + json);
@@ -123,6 +123,10 @@ private slots:
         QTRY_COMPARE(ready.size(), 1);
         QCOMPARE(ready.first().at(0).toInt(), 5);
         QCOMPARE(ready.first().at(1).toInt(), 8);
+        QCOMPARE(ready.first().at(2).toInt(), 0);
+        client.fetchNextChunkIndex(88, true);
+        QTRY_COMPARE(ready.size(), 2);
+        QCOMPARE(ready.last().at(2).toInt(), 13);
         auto directory = QFileInfo(path).absolutePath();
         QFile::remove(directory+"/uploads.json");
         QFile::remove(directory+"/evidence-tokens.json");
@@ -221,7 +225,14 @@ private slots:
         queue.remove();
     }
 
-    void offlineCameraAndScreenDrainBeforeFinalization() {
+    void offlineStreamsDrainBeforeFinalization_data() {
+        QTest::addColumn<bool>("withDesk");
+        QTest::newRow("standard") << false;
+        QTest::newRow("paper") << true;
+    }
+
+    void offlineStreamsDrainBeforeFinalization() {
+        QFETCH(bool, withDesk);
         QCoreApplication::setApplicationName("Offline-" + QUuid::createUuid().toString());
         QStandardPaths::setTestModeEnabled(true);
         QTcpServer server;
@@ -239,8 +250,10 @@ private slots:
         QSignalSpy finalized(&client, &CoreApiClient::evidenceFinalized);
         struct Clip { QString stream, path; int index; QByteArray data; };
         QList<Clip> clips;
+        QStringList streams{"camera", "screen"};
+        if (withDesk) streams << "desk";
         for (int index : {1, 2}) {
-            for (const QString stream : {QString("camera"), QString("screen")}) {
+            for (const QString &stream : streams) {
                 auto path = QUrl(client.beginRecording(77, stream, index, index-1)).toLocalFile();
                 auto data = stream.toUtf8() + QByteArray::number(index);
                 QFile file(path);
@@ -251,9 +264,9 @@ private slots:
                 client.uploadVideoChunk("77", index, path, stream, index-1, 1);
             }
         }
-        client.finalizeEvidence(77, 2, 2);
+        client.finalizeEvidence(77, 2, 2, withDesk ? 2 : -1);
         QTRY_VERIFY(!failures.isEmpty());
-        QCOMPARE(client.pendingUploads(), 5);
+        QCOMPARE(client.pendingUploads(), clips.size() + 1);
         for (const auto &clip : clips) QVERIFY(QFile::exists(clip.path));
         QVERIFY(server.listen(QHostAddress::LocalHost, port));
         auto respond = [](QTcpSocket *socket, QJsonObject body) {
@@ -275,10 +288,12 @@ private slots:
                 const auto match = length.match(QString::fromLatin1(bytes.left(end)));
                 if (!match.hasMatch() || bytes.size() < end + 4 + match.captured(1).toInt()) return;
                 if (bytes.startsWith("POST /api/video/77/finalize ")) {
-                    QCOMPARE(uploaded, 4);
+                    QCOMPARE(uploaded, clips.size());
                     const auto counts = QJsonDocument::fromJson(bytes.mid(end+4)).object();
                     QCOMPARE(counts["camera"].toInt(), 2);
                     QCOMPARE(counts["screen"].toInt(), 2);
+                    QCOMPARE(counts.contains("desk"), withDesk);
+                    if (withDesk) QCOMPARE(counts["desk"].toInt(), 2);
                     respond(socket, {{"sessionId",++manifests == 1 ? 78 : 77},{"status","Delivered"}});
                     return;
                 }

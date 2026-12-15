@@ -34,6 +34,10 @@
       <div class="input-group"><label for="exam-maxAttempts">Дозволених спроб</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
       <div class="input-group"><label for="exam-passingScore">Прохідний бал зі 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
       <div class="input-group full">
+        <label><input type="checkbox" [(ngModel)]="exam.requireDeskCamera"> Allow paper and require a second camera to record the desk</label>
+        @if (exam.requireDeskCamera) {
+          <small>Students must check both cameras before starting. Review the paper and hands in the desk video. A missing stream prevents full delivery.</small>
+        }
         <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
         <small>Students can type temporary notes during the attempt. Notes appear in the screen recording and are never graded. Paper and device rules are separate.</small>
       </div>

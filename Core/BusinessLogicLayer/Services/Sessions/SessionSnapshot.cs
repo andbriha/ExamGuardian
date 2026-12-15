@@ -18,6 +18,7 @@ internal static class SessionSnapshot
         exam.Description,
         exam.DurationMinutes,
         exam.PassingScore,
+        exam.RequireDeskCamera,
         exam.AllowDigitalScratchpad,
         exam.AllowSpeech,
         exam.FlagHeadMovement,

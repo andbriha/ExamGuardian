@@ -12,6 +12,8 @@ ExamGuardian helps a teacher run a remote exam, see who needs help and review wh
 2. **Students check in.** The desktop app checks their equipment and guides them through an identity check.
 3. **Students answer questions.** The app saves changes and records the camera and screen. The teacher can see connection status, recent camera images and moments flagged for review.
 4. **The teacher checks the context.** Open a flagged moment, compare the camera and screen recordings and record a decision with a reason.
+
+**Can students use paper?** The teacher can allow paper and require a second camera. Students check both views before starting. The teacher can compare the desk, face and screen recordings at the same moment. Optional analysis highlights possible phones for human review. The capacity figures below were measured without the second camera.
 5. **The teacher shares results.** Prepare a group PDF or export approved grades for Moodle. The answer score and the teacher’s integrity decision stay separate.
 
 For example, a student might look down to think. A camera observation alone cannot tell the teacher why. It gives the teacher a point in the recording to check before drawing a conclusion.

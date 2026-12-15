@@ -64,6 +64,8 @@ describe('ExamBuilderComponent', () => {
 
   it('keeps digital notes opt-in and independent from the monitoring rules', () => {
     const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    expect(component.exam.requireDeskCamera).toBeFalse();
+    component.exam.requireDeskCamera = true;
     expect(component.exam.allowDigitalScratchpad).toBeFalse();
     component.exam.title = 'Geometry';
     component.exam.startTime = '2027-04-15T10:00';
@@ -72,7 +74,7 @@ describe('ExamBuilderComponent', () => {
     component.questions[0].options.forEach((option, index) => option.text = String(index));
     component.createExam();
     expect(create).toHaveBeenCalledWith(jasmine.objectContaining({
-      allowDigitalScratchpad: true, flagHeadMovement: true, allowedObjects: []
+      requireDeskCamera: true, allowDigitalScratchpad: true, flagHeadMovement: true, allowedObjects: []
     }));
   });
 

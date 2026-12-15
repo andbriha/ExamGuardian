@@ -23,6 +23,7 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(ListeningPlayer* listening READ listening CONSTANT)
     Q_PROPERTY(QVariantList questions READ questions NOTIFY examLoaded)
     Q_PROPERTY(int durationSeconds READ durationSeconds NOTIFY examLoaded)
+    Q_PROPERTY(bool requireDeskCamera READ requireDeskCamera NOTIFY examLoaded)
     Q_PROPERTY(bool allowDigitalScratchpad READ allowDigitalScratchpad NOTIFY examLoaded)
     Q_PROPERTY(QString examTitle READ examTitle NOTIFY examLoaded)
     Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
@@ -68,6 +69,8 @@ public:
 
     QVariantList questions() const { return m_questions; }
     int durationSeconds() const { return qMax(0, m_durationSeconds - (m_sessionClock.isValid() ? int(m_sessionClock.elapsed()/1000) : 0)); }
+    Q_INVOKABLE void setDeskCameraReady(bool ready) { m_deskCameraReady = ready; }
+    bool requireDeskCamera() const { return m_requireDeskCamera; }
     bool allowDigitalScratchpad() const { return m_allowDigitalScratchpad; }
     QString examTitle() const { return m_examTitle; }
     int sessionId() const { return m_sessionId; }
@@ -121,6 +124,8 @@ private:
     QString m_attemptToken;
     QString m_evidenceToken;
     int m_examId = 0;
+    bool m_deskCameraReady = false;
+    bool m_requireDeskCamera = false;
     bool m_allowDigitalScratchpad = false;
     int m_sessionId = 0;
     QDateTime m_examStartTime;

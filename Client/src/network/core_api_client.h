@@ -20,8 +20,8 @@ class CoreApiClient : public QObject {
     void uploadVideoChunk(const QString &sessionId, int chunkIndex, const QString &filePath, const QString &stream,
                           double startOffsetSeconds, double durationSeconds);
     QString beginRecording(int sessionId, const QString &stream, int index, double offset);
-    void finalizeEvidence(int sessionId, int cameraLast, int screenLast);
-    void fetchNextChunkIndex(int sessionId);
+    void finalizeEvidence(int sessionId, int cameraLast, int screenLast, int deskLast = -1);
+    void fetchNextChunkIndex(int sessionId, bool includeDesk = false);
     int pendingUploads() const { return m_store.entries.size(); }
     void reportViolation(int sessionId, const QString &violationType, double confidence,
                          int relativeTimestampSeconds, const QString &metadata = "{}");
@@ -30,7 +30,7 @@ class CoreApiClient : public QObject {
     void videoUploadedSuccessfully(const QString &filePath);
     void videoUploadFailed(const QString &error);
     void pendingUploadsChanged(int count);
-    void recordingReady(int cameraIndex, int screenIndex);
+    void recordingReady(int cameraIndex, int screenIndex, int deskIndex);
     void evidenceFinalized(const QString &status);
 
   protected:
@@ -41,7 +41,7 @@ class CoreApiClient : public QObject {
     RecordingRecovery m_recovery;
     QHash<QString, int> m_startingIndices;
     QSet<QString> m_deferredManifests;
-    void fetchStreamIndex(int sessionId, const QString &stream, int cameraIndex);
+    void fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk);
     QNetworkAccessManager *m_manager;
     QString m_authToken;
     QString m_attemptToken;

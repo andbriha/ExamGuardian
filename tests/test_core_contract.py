@@ -56,6 +56,38 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_desk_camera_policy_is_enforced_for_the_whole_attempt(self):
+        token = self.students[0][1]
+        _, ordinary = self.start()
+        self.assertEqual(upload_video(ordinary["id"], 1, token, "desk")[0], 403)
+        body = {"title": "Paper exam", "durationMinutes": 60, "requireDeskCamera": True,
+                "questions": [{"text": "Choose", "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        self.assertTrue(self.exam["requireDeskCamera"])
+        self.assertEqual(self.start()[0], 409)
+        status, session = self.start(deskCameraReady=True)
+        self.assertEqual(status, 200, session)
+        sid, exam = session["id"], self.exam["id"]
+        self.assertTrue(request(f"/api/Exams/{exam}", token=token)[1]["requireDeskCamera"])
+        self.assertTrue(request(f"/api/ExamSessions/{sid}", token=self.teacher)[1]["requireDeskCamera"])
+        for stream in ["camera", "screen"]:
+            self.assertEqual(upload_video(sid, 1, token, stream)[0], 200)
+        self.assertEqual(request(f"/api/Exams/{exam}/submit", "POST", {"sessionId": sid, "answers": {}}, token)[0], 200)
+        path = f"/api/video/{sid}"
+        counts = {"camera": 1, "screen": 1}
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Partial")
+        counts["desk"] = 1
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Partial")
+        self.assertEqual(upload_video(sid, 1, token, "desk")[0], 200)
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Delivered")
+        for stream in counts:
+            clips = request(path + "/chunks?stream=" + stream, token=self.teacher)[1]
+            self.assertEqual(len(clips), 1)
+            self.assertEqual(clips[0]["metadata"]["stream"], stream)
+            self.assertIn("stream=" + stream, clips[0]["url"])
+        self.assertEqual(request(path + "/chunks?stream=desk", token=self.students[1][1])[0], 404)
+
     def test_interactive_questions_and_client_version(self):
         def item(text, kind, rows):
             return {"text": text, "points": 1, "interaction": {"kind": kind, "rows": [

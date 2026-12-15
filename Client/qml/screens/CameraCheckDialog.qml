@@ -13,6 +13,18 @@ Dialog {
     standardButtons: Dialog.Close
     required property var isBlocked
     property bool testing: false
+    property string checkedDeskId: ""
+    property string checkedFaceId: ""
+    function forgetPair() {
+        checkedDeskId = ""
+        checkedFaceId = ""
+    }
+    function confirmPair() {
+        if (!ready) return
+        checkedDeskId = inputs[secondary].id.toString()
+        checkedFaceId = inputs[primary].id.toString()
+        close()
+    }
     readonly property var inputs: devices.videoInputs
     readonly property int primary: defaultIndex(inputs)
     readonly property int secondary: deskChoice.currentIndex
@@ -46,11 +58,12 @@ Dialog {
         }
     }
 
-    onAboutToShow: resetSelection()
+    onAboutToShow: { forgetPair(); resetSelection() }
     onAboutToHide: testing = false
     MediaDevices {
         id: devices
         onVideoInputsChanged: {
+            check.forgetPair()
             check.testing = false
             if (check.visible) Qt.callLater(check.resetSelection)
         }
@@ -111,6 +124,11 @@ Dialog {
                 return (face.item && face.item.failure) || (desk.item && desk.item.failure)
                     || qsTr("Waiting for both cameras. If an image is missing, check permissions and close other camera apps.")
             }
+        }
+        Button {
+            visible: check.ready
+            text: qsTr("Use these cameras for paper exams")
+            onClicked: check.confirmPair()
         }
         Button {
             text: check.testing ? qsTr("Stop preview") : qsTr("Start preview")

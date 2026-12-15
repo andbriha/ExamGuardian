@@ -80,6 +80,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.AdmissionId ??= dto.AdmissionId;
         if(session.DeadlineUtc is null || session.DeadlineUtc > scheduledEnd) session.DeadlineUtc=scheduledEnd;
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
+        if (session.RequiresDeskCamera() && !dto.DeskCameraReady)
+            throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return session.ToDto(includeWritten: true);

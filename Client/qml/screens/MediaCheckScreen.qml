@@ -34,7 +34,14 @@ Page {
         repeat: false
         running: false
         onTriggered: {
-            if (mediaPage.StackView.status === StackView.Active) mediaPage.mediaCheckPassed()
+            if (mediaPage.StackView.status !== StackView.Active) return
+            if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
+                step = 6
+                errorMessage = qsTr("No live desk video. Reconnect both checked cameras before continuing.")
+                progressHint = ""
+                return
+            }
+            mediaPage.mediaCheckPassed()
         }
     }
 
