@@ -56,6 +56,45 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_listening_and_multiple_answers(self):
+        import base64
+        import wave
+
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+            wav.writeframes(bytes(3200))
+        clip = audio.getvalue()
+        question = {"text": "Choose the words you heard", "points": 2,
+                    "options": ["red", "blue", "green"], "correctIndices": [0, 2],
+                    "audioWav": base64.b64encode(clip).decode()}
+        body = {"title": "Listening", "durationMinutes": 60, "questions": [question]}
+        for invalid in ({"correctIndices": [2, 2]}, {"correctIndices": [1, 3]}, {"audioWav": "AAAA"}):
+            bad = {**body, "questions": [{**question, **invalid}]}
+            self.assertEqual(request("/api/Exams", "POST", bad, self.teacher)[0], 400)
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        exam = self.exam["id"]
+        qid = self.exam["questions"][0]["id"]
+        path = f"/api/Exams/{exam}/questions/{qid}/audio"
+        for index, mask, expected in [(0, 5, 100), (1, 7, 0)]:
+            token = self.students[index][1]
+            self.assertEqual(request(path, token=token)[0], 404)
+            status, session = self.start(index)
+            self.assertEqual(status, 200, session)
+            item = request(f"/api/Exams/{exam}", token=token)[1]["questions"][0]
+            self.assertTrue(item["multipleAnswers"] and item["hasAudio"])
+            self.assertFalse({"audioWav", "correctIndex", "correctIndices"} & item.keys())
+            self.assertEqual(request(path, token=token), (200, clip))
+            save = f"/api/ExamSessions/{session['id']}/answers"
+            self.assertEqual(request(save, "PUT", {qid: 8}, token)[0], 400)
+            self.assertIn(request(save, "PUT", {qid: mask}, token)[0], (200, 204))
+            status, result = request(f"/api/Exams/{exam}/submit", "POST",
+                                     {"sessionId": session["id"], "answers": {qid: mask}}, token)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(request(path, token=token)[0], 404)
+
     def test_digital_scratchpad_is_opt_in_and_frozen_per_attempt(self):
         self.assertFalse(self.exam["allowDigitalScratchpad"])
         status, exam = request("/api/Exams", "POST", {

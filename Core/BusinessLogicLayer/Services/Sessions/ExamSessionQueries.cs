@@ -45,6 +45,8 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
             Questions = SessionSnapshot.Questions(root).Select((q, index) => new QuestionDto
             {
                 Id = q.Id,
+                MultipleAnswers = q.MultipleAnswers,
+                HasAudio = q.AudioHash != null,
                 Text = q.Text ?? "Legacy question",
                 Points = q.Points,
                 ReportCategory = q.ReportCategory,

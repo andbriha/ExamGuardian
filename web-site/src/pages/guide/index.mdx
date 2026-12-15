@@ -39,6 +39,16 @@ The attempt captures the exam definition and policy at start. Do not expect late
 
 **Ready to continue:** the student can see the assigned exam at the intended time, and the policy matches the instructions given to participants.
 
+### Listening and multiple answers
+
+For an English listening exercise, write the prompt, choose the answer format and attach an MP3 or WAV under **Listening audio (optional)**. Preview it before saving. The browser converts each clip to mono 16 kHz PCM. Each source file can be up to 32 MiB and three minutes long. The exam can contain up to 12 MiB of converted audio in total.
+
+Students can replay the clip while answering. Switching questions stops playback and clears the clip from memory. Opening it again requires a connection. The exam clock keeps running. If headphones are allowed, ask students to use them. Sound from speakers can trigger microphone observations, so check the context before acting on them.
+
+Choose **Multiple correct answers** for any subject and mark at least two options. Students earn the full question score only when they select every correct option and no others. For example, if A and C are correct, both A alone and A plus B plus C earn zero. You can use this format with or without audio.
+
+Use the updated desktop client for these questions and apply the database migration before creating exams. The QTI importer still accepts only its single-choice subset.
+
 ## 3. Prepare the student and start
 
 Students can select **Check two cameras** in the exam catalog before the scheduled start. Choose a second device for the desk and start the preview. Check that the default camera shows the face and the second shows the whole sheet and both hands. Close the preview to release both devices. This optional local test does not start an attempt, record a clip or upload images. The exam still records only the primary camera and screen.
@@ -150,6 +160,6 @@ In **Archive & Reports**, select a group and an exam, then choose **Student resu
 
 Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the Moodle import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 
-Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Listening and matching interactions are not implemented yet; naming a category does not enable them. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
+Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Attach a recording to create a listening question. Matching remains unsupported. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
 
 The workflow follows the preview-before-import pattern documented in [Moodle bulk user upload](https://docs.moodle.org/501/en/upload_users). Self-enrollment through links or codes, as in [Google Classroom](https://support.google.com/edu/classroom/answer/6020282?hl=en), is useful for existing accounts; importing a roster better fits this system’s pre-issued exam accounts.

@@ -27,6 +27,8 @@ public class ExamDto
 }
 public class QuestionDto
 {
+    public bool MultipleAnswers { get; set; }
+    public bool HasAudio { get; set; }
     public string ReportCategory { get; set; } = "Тестові завдання";
     public int Id { get; set; }
     public string Text { get; set; } = null!;

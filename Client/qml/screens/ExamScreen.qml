@@ -11,6 +11,36 @@ Page {
     // Дані завантажуються через ExamVM
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
+    readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
+    readonly property bool multiple: !!currentQuestion && currentQuestion.multipleAnswers === true
+    readonly property bool listeningQuestion: !!currentQuestion && currentQuestion.hasAudio === true
+    readonly property int answeredCount: questions ? questions.filter(q =>
+        q.multipleAnswers ? !!answers[q.id] : answers[q.id] !== undefined).length : 0
+
+    function stopAudio() {
+        if (ExamVM.listening) ExamVM.listening.stop()
+    }
+    onCurrentIndexChanged: stopAudio()
+    onCanAnswerChanged: if (!canAnswer) stopAudio()
+    Component.onDestruction: stopAudio()
+
+    function selected(value, index) {
+        return multiple ? !!(value & (1 << index)) : value === index
+    }
+
+    function choose(index) {
+        if (!canAnswer || !currentQuestion) return
+        const id = currentQuestion.id
+        const updated = Object.assign({}, answers)
+        updated[id] = multiple ? (updated[id] || 0) ^ (1 << index) : index
+        answers = updated
+        if (conflicts[id] !== undefined) {
+            ExamVM.resolveAnswer(String(id))
+            conflicts = ExamVM.answerConflicts()
+        }
+        ExamVM.saveAnswers(answers)
+    }
+
     property int  currentIndex:   0
     property int  totalSeconds:   ExamVM.durationSeconds
     property var  answers:        ({})  // { questionId: selectedIndex }
@@ -280,55 +310,82 @@ Page {
         }
 
         // Варіанти відповідей
-        Rectangle {
+        Label {
+            visible: root.showQuestions && root.listeningQuestion
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: qsTr("Use headphones if allowed. Microphone monitoring continues during playback.")
+        }
+
+        RowLayout {
+            visible: root.showQuestions && (root.multiple || root.listeningQuestion)
+            Layout.fillWidth: true
+            Button {
+                objectName: "playListening"
+                visible: root.listeningQuestion
+                readonly property string playback: ExamVM.listening ? ExamVM.listening.state : "idle"
+                text: playback === "loading" ? qsTr("Loading audio…")
+                    : playback === "playing" ? qsTr("Stop audio")
+                    : playback === "error" ? qsTr("Retry audio") : qsTr("Play audio")
+                enabled: root.canAnswer && playback !== "loading"
+                onClicked: {
+                    if (playback === "playing") root.stopAudio()
+                    else ExamVM.playQuestionAudio(root.currentQuestion.id)
+                }
+            }
+            Label {
+                visible: root.multiple
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Select all correct answers. Only an exact match earns points.")
+            }
+        }
+
+        ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.showQuestions
-            color: "transparent"
-
+            clip: true
+            contentWidth: availableWidth
             Column {
-                width: parent.width * 0.75
-                spacing: 12
-
+                width: parent.width
+                spacing: 8
                 Repeater {
-                    model: root.questions.length > 0
-                           ? root.questions[root.currentIndex].options
-                           : []
-
-                    delegate: RadioDelegate {
-                        objectName: "answerOption" + modelData.orderIndex
-                        enabled: root.canAnswer
-                        width:         parent.width
-                        text: {
-                            const question = root.questions[root.currentIndex]
-                            const draft = question && root.conflicts[question.id]
-                            return draft === modelData.orderIndex ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
-                        }
-                        font.pixelSize: 15
-                        checked: {
-                            if (!root.questions || root.questions.length <= root.currentIndex) return false;
-                            let q = root.questions[root.currentIndex];
-                            return q && root.answers[q.id] === modelData.orderIndex;
-                        }
-                        onClicked: {
-                            if (!root.questions || root.questions.length <= root.currentIndex) return;
-                            let q = root.questions[root.currentIndex];
-                            if (!q) return;
-                            let updated = Object.assign({}, root.answers);
-                            updated[q.id] = modelData.orderIndex;
-                            root.answers = updated;
-                            if (root.conflicts[q.id] !== undefined) {
-                                ExamVM.resolveAnswer(String(q.id))
-                                root.conflicts = ExamVM.answerConflicts()
+                    model: root.currentQuestion ? root.currentQuestion.options : []
+                    delegate: Loader {
+                        id: option
+                        required property var modelData
+                        width: parent.width
+                        readonly property int number: modelData.orderIndex
+                        readonly property string label: root.currentQuestion && root.selected(root.conflicts[root.currentQuestion.id], number)
+                            ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
+                        readonly property bool chosen: !!root.currentQuestion && root.selected(root.answers[root.currentQuestion.id], number)
+                        sourceComponent: root.multiple ? check : radio
+                        Component {
+                            id: check
+                            CheckDelegate {
+                                objectName: "answerOption" + option.number
+                                enabled: root.canAnswer
+                                text: option.label
+                                checked: option.chosen
+                                onClicked: root.choose(option.number)
                             }
-                            ExamVM.saveAnswers(root.answers);
+                        }
+                        Component {
+                            id: radio
+                            RadioDelegate {
+                                objectName: "answerOption" + option.number
+                                enabled: root.canAnswer
+                                text: option.label
+                                checked: option.chosen
+                                onClicked: root.choose(option.number)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Навігація
         RowLayout {
             Layout.fillWidth: true
 
@@ -341,7 +398,7 @@ Page {
             Item { Layout.fillWidth: true }
 
             Label {
-                text: Object.keys(root.answers).length +
+                text: root.answeredCount +
                       " / " + root.questions.length + " відповідей"
                 color: "#718096"
                 font.pixelSize: 14
@@ -376,7 +433,7 @@ Page {
         modal: true
         standardButtons: Dialog.Yes | Dialog.No
         Label {
-            text: "Відповіли на " + Object.keys(root.answers).length +
+            text: "Відповіли на " + root.answeredCount +
                   " з " + root.questions.length + " питань.\nПродовжити?"
             wrapMode: Text.WordWrap
         }

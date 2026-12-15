@@ -13,6 +13,8 @@ export interface QuestionDto {
   id?: number;
   text: string;
   points: number;
+  multipleAnswers?: boolean;
+  hasAudio?: boolean;
   correctIndex?: number;
   orderIndex?: number;
   options: QuestionOptionDto[];
@@ -71,6 +73,8 @@ export interface CreateExamDto {
     text: string;
     points: number;
     correctIndex: number;
+    correctIndices?: number[];
+    audioWav?: string;
     orderIndex: number;
     options: string[];
   }[];

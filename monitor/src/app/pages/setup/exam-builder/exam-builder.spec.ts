@@ -1,3 +1,4 @@
+import { pcmWave } from './listening-audio';
 import { ExamService } from '../../../services/exam.service';
 import { EMPTY } from 'rxjs';
 import { provideZonelessChangeDetection } from '@angular/core';
@@ -40,5 +41,36 @@ describe('ExamBuilderComponent', () => {
     expect(create).toHaveBeenCalledWith(jasmine.objectContaining({
       allowDigitalScratchpad: true, flagHeadMovement: true, allowedObjects: []
     }));
+  });
+
+  it('renumbers a multiple-answer key after removal and sends the selected set', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    component.exam.title = 'Listening';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.addQuestion('multipleChoice');
+    component.removeQuestion(0);
+    const q = component.questions[0];
+    q.text = 'Which words did you hear?';
+    q.options.forEach((option, i) => option.text = String(i));
+    component.toggleOption(q, 3);
+    expect(component.isValid()).toBeFalse();
+    component.toggleOption(q, 0);
+    component.removeOption(q, 1);
+    expect(q.correctIndices).toEqual([0, 2]);
+    component.createExam();
+    expect(create.calls.mostRecent().args[0].questions[0].correctIndices).toEqual([0, 2]);
+  });
+
+  it('previews a converted audio clip and clears it on removal', async () => {
+    const wav = pcmWave(new Float32Array([0, 0.5, -0.5, 0]));
+    const file = new File([wav], 'words.wav', {type: 'audio/wav'});
+    const q = component.questions[0];
+    await component.attachAudio(q, {files: [file]} as unknown as HTMLInputElement);
+    expect(q.audioError).toBe('');
+    expect(q.audio?.base64).toMatch(/^UklGR/);
+    const revoke = spyOn(URL, 'revokeObjectURL').and.callThrough();
+    component.removeAudio(q);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(q.audio).toBeUndefined();
   });
 });

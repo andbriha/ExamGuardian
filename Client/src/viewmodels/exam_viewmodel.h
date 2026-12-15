@@ -10,6 +10,7 @@
 #include "input_blocker.h"
 #include "auth_service.h"
 #include "answer_sync.h"
+#include "listening_player.h"
 #include "exams/exam_catalog.h"
 #include "exams/interruption_client.h"
 
@@ -19,6 +20,7 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(QString userLogin READ userLogin NOTIFY userChanged)
     Q_PROPERTY(QString userRole  READ userRole  NOTIFY userChanged)
     Q_PROPERTY(QString authToken READ authToken NOTIFY userChanged)
+    Q_PROPERTY(ListeningPlayer* listening READ listening CONSTANT)
     Q_PROPERTY(QVariantList questions READ questions NOTIFY examLoaded)
     Q_PROPERTY(int durationSeconds READ durationSeconds NOTIFY examLoaded)
     Q_PROPERTY(bool allowDigitalScratchpad READ allowDigitalScratchpad NOTIFY examLoaded)
@@ -37,6 +39,8 @@ public:
     Q_INVOKABLE void reportFocusLoss();
     Q_INVOKABLE void reportEnvironmentObservation(const QString &type, const QString &details);
     Q_INVOKABLE void login(const QString &login, const QString &password);
+    ListeningPlayer *listening() { return &m_listening; }
+    Q_INVOKABLE void playQuestionAudio(int questionId);
     Q_INVOKABLE void loadExam();
     Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
@@ -98,6 +102,7 @@ private:
     AuthService  m_auth;
     QTimer m_refreshTimer;
     QNetworkAccessManager m_net;
+    ListeningPlayer m_listening;
     ExamCatalog m_catalog;
     InterruptionClient m_interruptions;
 

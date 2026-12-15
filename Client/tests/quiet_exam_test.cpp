@@ -65,6 +65,33 @@ private slots:
                 QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
                 model->setProperty("sessionId", 18);
                 QVERIFY(editor->property("text").toString().isEmpty());
+                const QVariantList options{
+                    QVariantMap{{"orderIndex", 0}, {"text", "Red"}},
+                    QVariantMap{{"orderIndex", 1}, {"text", "Blue"}},
+                    QVariantMap{{"orderIndex", 2}, {"text", "Green"}}};
+                object->setProperty("questions", QVariantList{QVariantMap{
+                    {"id", 9}, {"text", "Select all"}, {"options", options},
+                    {"multipleAnswers", true}, {"hasAudio", true}},
+                    QVariantMap{{"id", 10}, {"text", "Choose one"}, {"options", options}}});
+                auto *play = findOption(item, "playListening");
+                QVERIFY(play && play->isVisible());
+                auto *first = findOption(item, "answerOption0");
+                auto *third = findOption(item, "answerOption2");
+                QVERIFY(first && third);
+                QVERIFY(QMetaObject::invokeMethod(first, "click"));
+                QVERIFY(QMetaObject::invokeMethod(third, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 5);
+                QVERIFY(first->property("checked").toBool());
+                QVERIFY(third->property("checked").toBool());
+                QVERIFY(QMetaObject::invokeMethod(first, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 4);
+                QVERIFY(QMetaObject::invokeMethod(play, "click"));
+                auto *audio = model->property("listening").value<QObject *>();
+                QVERIFY(audio);
+                QCOMPARE(audio->property("state").toString(), "playing");
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(audio->property("state").toString(), "idle");
+                QVERIFY(!play->isVisible());
                 editor->setProperty("text", "second attempt");
                 QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
             }

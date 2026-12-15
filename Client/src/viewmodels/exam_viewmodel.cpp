@@ -83,7 +83,17 @@ void ExamViewModel::requestResume(int sessionId, const QString &reason, const QU
     m_interruptions.requestResume(m_token, sessionId, reason, photo);
 }
 
+void ExamViewModel::playQuestionAudio(int questionId) {
+    if (questionId <= 0 || m_sessionId <= 0 || m_submitted || durationSeconds() <= 0) return;
+    const auto path = QString("/api/Exams/%1/questions/%2/audio").arg(m_examId).arg(questionId);
+    QNetworkRequest request(QUrl(clientServerUrl() + path));
+    request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
+    request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    m_listening.play(m_net, request, questionId);
+}
+
 void ExamViewModel::loadExam() {
+    m_listening.stop();
     if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Спочатку оберіть іспит та пройдіть перевірку особи."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");

@@ -7,10 +7,11 @@ internal static class SessionGrading
 {
     public static void ValidateAnswers(List<SessionQuestion> questions, Dictionary<int, int> answers)
     {
-        var options = questions.ToDictionary(q => q.Id, q => q.OptionCount);
+        var options = questions.ToDictionary(q => q.Id);
         foreach (var (id, choice) in answers)
         {
-            if (!options.TryGetValue(id, out var count) || choice < 0 || choice >= count)
+            if (!options.TryGetValue(id, out var question) || choice < 0 ||
+                (question.MultipleAnswers ? choice >= (1 << question.OptionCount) : choice >= question.OptionCount))
                 throw new ArgumentException("Invalid question or answer option.");
         }
     }

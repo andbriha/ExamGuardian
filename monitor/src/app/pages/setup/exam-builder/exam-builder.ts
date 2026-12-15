@@ -1,3 +1,4 @@
+import { examAudioLimit, prepareAudio } from './listening-audio';
 // exam-builder.component.ts
 import { Component, ChangeDetectorRef, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -79,9 +80,54 @@ export class ExamBuilderComponent implements OnInit {
     this.questions.push(createQuestion(kind));
   }
 
+  private destroyed = false;
+
+  ngOnDestroy() {
+    this.destroyed = true;
+    this.questions.forEach(q => this.removeAudio(q));
+  }
+
+  removeAudio(q: Question) {
+    if (q.audio) URL.revokeObjectURL(q.audio.url);
+    q.audio = undefined;
+    q.audioError = '';
+  }
+
+  async attachAudio(q: Question, input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || q.audioLoading) return;
+    q.audioLoading = true;
+    q.audioError = '';
+    try {
+      const used = this.questions.reduce((sum, item) => sum + (item === q ? 0 : item.audio?.bytes ?? 0), 0);
+      const audio = await prepareAudio(file, examAudioLimit - used);
+      if (this.destroyed || !this.questions.includes(q)) {
+        URL.revokeObjectURL(audio.url);
+        return;
+      }
+      this.removeAudio(q);
+      q.audio = audio;
+    } catch (error) {
+      q.audioError = error instanceof Error ? error.message : 'Could not attach audio.';
+    } finally {
+      q.audioLoading = false;
+      if (!this.destroyed) this.cdr.markForCheck();
+    }
+  }
+
+  toggleOption(q: Question, index: number) {
+    const selected = new Set(q.correctIndices);
+    if (selected.has(index)) selected.delete(index);
+    else selected.add(index);
+    q.correctIndices = [...selected].sort((a, b) => a - b);
+  }
+
   removeQuestion(index: number) {
-    if (this.questions.length > 1)
+    if (this.questions.length > 1) {
+      this.removeAudio(this.questions[index]);
       this.questions.splice(index, 1);
+    }
   }
 
   addOption(q: Question) {
@@ -92,6 +138,7 @@ export class ExamBuilderComponent implements OnInit {
   removeOption(q: Question, i: number) {
     if (q.kind !== 'trueFalse' && q.options.length > 2) {
       q.options.splice(i, 1);
+      if (q.correctIndices) q.correctIndices = q.correctIndices.filter(n => n !== i).map(n => n > i ? n - 1 : n);
       if (i < q.correctIndex) q.correctIndex--;
       if (q.correctIndex >= q.options.length)
         q.correctIndex = q.options.length - 1;
@@ -100,7 +147,10 @@ export class ExamBuilderComponent implements OnInit {
 
   isValid(): boolean {
     if (!this.exam.title.trim() || !this.exam.startTime || this.exam.durationMinutes < 1 || this.exam.durationMinutes > 480 || this.exam.maxAttempts < 1 || this.exam.maxAttempts > 10 || this.exam.passingScore < 0 || this.exam.passingScore > 100) return false;
+    if (this.questions.reduce((sum, q) => sum + (q.audio?.bytes ?? 0), 0) > examAudioLimit) return false;
     return this.questions.every(q =>
+      !q.audioLoading && !q.audioError &&
+      (q.kind !== 'multipleChoice' || (q.correctIndices?.length ?? 0) >= 2) &&
       q.text.trim() &&
       q.options.length >= 2 &&
       q.options.every(o => o.text.trim()) &&
@@ -135,6 +185,8 @@ export class ExamBuilderComponent implements OnInit {
         points:       q.points,
         reportCategory: q.reportCategory?.trim() || 'Тестові завдання',
         correctIndex: q.correctIndex,
+        correctIndices: q.correctIndices,
+        audioWav: q.audio?.base64,
         orderIndex:   i,
         options:      q.options.map(o => o.text),
       })),

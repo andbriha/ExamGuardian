@@ -68,7 +68,7 @@
       <div class="card question-card">
         
         <div class="q-header">
-          <span class="q-num">Питання {{ qIndex + 1 }} · {{ q.kind === 'trueFalse' ? 'Правда / Неправда' : 'Одна відповідь' }}</span>
+          <span class="q-num">Питання {{ qIndex + 1 }} · {{ q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'Правда / Неправда' : 'Одна відповідь' }}</span>
           <div class="q-header-right">
             <label>Балів:</label>
             <input type="number" [(ngModel)]="q.points" min="1" max="10" class="points-input">
@@ -86,18 +86,34 @@
           <textarea [(ngModel)]="q.text" rows="2" placeholder="Введіть текст питання..."></textarea>
         </div>
 
+        <div class="input-group">
+          <label>Listening audio (optional)</label>
+          <input type="file" #audioInput accept=".mp3,.wav" aria-label="Attach listening audio"
+                 [disabled]="saving || q.audioLoading" (change)="attachAudio(q, audioInput)">
+          <small>MP3 or WAV, up to 3 minutes per clip and 12 MiB of converted audio per exam. Students can replay the clip. Recommend headphones if permitted. Speakers can trigger speech observations.</small>
+          @if (q.audioLoading) { <span role="status">Preparing audio…</span> }
+          @if (q.audioError) { <span role="alert">{{ q.audioError }}</span> }
+          @if (q.audio; as audio) {
+            <span>{{ audio.name }}</span>
+            <audio controls preload="none" [src]="audio.url"></audio>
+          }
+          @if (q.audio || q.audioError) {
+            <button type="button" [disabled]="saving || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
+          }
+        </div>
+
         <div class="options-section">
-          <label class="options-label">Варіанти відповідей (виберіть правильний)</label>
-          
+          <label class="options-label">{{ q.kind === 'multipleChoice' ? 'Mark at least two correct options. Students must select the exact set.' : 'Mark one correct option.' }}</label>
           @for (opt of q.options; track $index; let optIndex = $index) {
-            <div class="option-row" [class.is-correct]="q.correctIndex === optIndex">
+            <div class="option-row" [class.is-correct]="q.correctIndices ? q.correctIndices.includes(optIndex) : q.correctIndex === optIndex">
               
-              <input type="radio" 
-                     [name]="'correct_' + qIndex" 
-                     [value]="optIndex" 
-                     [(ngModel)]="q.correctIndex" 
-                     title="Відмітити як правильну відповідь">
-              
+              @if (q.correctIndices; as selected) {
+                <input type="checkbox" [checked]="selected.includes(optIndex)"
+                       (change)="toggleOption(q, optIndex)" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
+              } @else {
+                <input type="radio" [name]="'correct_' + qIndex" [value]="optIndex"
+                       [(ngModel)]="q.correctIndex" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
+              }
               <input type="text" [(ngModel)]="opt.text" [readonly]="q.kind === 'trueFalse'" [placeholder]="'Варіант ' + (optIndex + 1)">
               
               <button class="btn-icon btn-danger" 
@@ -112,7 +128,7 @@
                     [disabled]="q.kind === 'trueFalse' || q.options.length >= 10">
               + Додати варіант
             </button>
-            <small class="hint">Поточна правильна відповідь: <strong>Варіант {{ q.correctIndex + 1 }}</strong></small>
+            <small *ngIf="!q.correctIndices" class="hint">Поточна правильна відповідь: <strong>Варіант {{ q.correctIndex + 1 }}</strong></small>
           </div>
         </div>
 
@@ -120,6 +136,7 @@
     }
   </div>
 
+  <button class="btn-add-question" (click)="addQuestion('multipleChoice')">+ Multiple correct answers</button>
   <button class="btn-add-question" (click)="addQuestion()">
     + Питання з однією відповіддю
   </button>
