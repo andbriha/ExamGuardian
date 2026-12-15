@@ -57,6 +57,18 @@ We ran three groups on one set of services without restarting any container. Aft
 
 Resident memory rose by 23.0 MiB and then 1.7 MiB between readings. The entire test took 150 seconds including setup of the synthetic media. This is too short to establish a memory ceiling or rule out a leak.
 
+### Three minutes of continuous traffic
+
+A longer run on the same CPU used five students, two 90-second clips per view and a ten-second cooldown. This increases the amount of footage to decode without increasing the number of uploads. The runner prepared all clips in advance. It did not exercise the desktop recorder’s normal rotation schedule.
+
+- All 900 live frames were processed. One took 1038 ms, and the frame p95 was 335 ms.
+- All 720 audio requests and 90 answer saves succeeded. The test compared all 30 MP4s with the originals and finished verification 6.04 seconds after the final upload.
+- An external sampler read the Inference process every ten seconds. The highest observed RSS was 1458.2 MiB. After cooldown the process reported 1451.3 MiB, including 868.4 MiB of anonymous memory. Short spikes can fall between samples. A full-length exam still needs a separate rehearsal.
+
+### Testing a shorter queue delay
+
+The recording worker normally waits two seconds between scans of its queue. We tested an alternative that scanned again immediately after finishing a batch. In one repeat with 15 students, the test processed all 450 live frames and verified all 90 clips. The highest sampled process RSS was 1428.6 MiB. Live frame p95 rose from 537 to 801 ms and verification after the last upload took 19.01 seconds instead of 16.68. The repeat also included process memory sampling. A single pair of runs cannot isolate the cause. We kept the original polling interval.
+
 ### Run the test
 
 Use this test to check whether the server keeps up with live requests while it reviews uploaded footage. It requires Docker, PowerShell 7, Python, the local Inference image and cached weights described in the [performance guide](performance.md#repeat-the-test). Run one command at a time from the repository root. The runner uses localhost ports 55111 and 55112.
@@ -66,17 +78,18 @@ $env:INFERENCE_CPU_THREADS = '4'
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -DeskCamera -QueueLimit 16 -Cohorts 3 -CooldownSeconds 5
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -DeskCamera -QueueLimit 16
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -DeskCamera -QueueLimit 16
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -DeskCamera -QueueLimit 16 -ChunkSeconds 90 -CooldownSeconds 10
 ```
 
-Each simulated student starts an exam that requires a desk camera. The [test client](../tests/test_two_students.py) reports camera readiness, saves answers, sends live face frames and audio, and uploads two 15-second clips per view. It polls the teacher dashboard during the run. The prepared MP4s use a moving 320×180 test pattern for the face and screen and a static 1280×720 sheet for the desk. The sheet compresses easily. A real desk with hands, shadows and camera noise can need much more bandwidth and storage.
+Each simulated student starts an exam that requires a desk camera. The [test client](../tests/test_two_students.py) reports camera readiness, saves answers, sends live face frames and audio, and uploads two clips per view. Each clip lasts 15 seconds by default. It polls the teacher dashboard during the run. The prepared MP4s use a moving 320×180 test pattern for the face and screen and a static 1280×720 sheet for the desk. The sheet compresses easily. A real desk with hands, shadows and camera noise can need much more bandwidth and storage.
 
 ### Reading the results
 
-- **Live coverage** counts processed face frames out of 30 scheduled per student. Check both rejected requests and skipped ticks. For up to ten students the runner waits for each batch to finish. For larger groups it spreads the requests over each second and skips a tick if the prior frame is still in flight.
+- **Live coverage** counts processed face frames out of 30 scheduled per student by default, or 180 with 90-second clips. Check both rejected requests and skipped ticks. For up to ten students the runner waits for each batch to finish. For larger groups it spreads the requests over each second and skips a tick if the prior frame is still in flight.
 - **Delivery** stays Partial for the second student while the last desk clip is withheld. All other attempts must show Delivered. After the missing clip arrives, the test checks each file against its source and verifies the saved answers and scores.
 - **Recorded review** samples the face and desk separately. A synthetic face pattern must trigger review. A blank sheet must produce no intervals. The teacher cannot accept the attempt without addressing the flagged recording. The screen is checked for byte integrity only.
 - **Time after the last upload** includes waiting for outstanding reviews, reading API responses, checking the teacher decision and downloading clips. Some review work finishes during the exam.
-- **Memory** comes from the Inference process in the container. Read VmRSS for resident memory and RssAnon for the anonymous portion. Compare successive cohorts on the same process. Their cooldown starts after verification, and the next group also needs time to prepare its fixtures.
+- **Memory** comes from the Inference process in the container. The runner now reports process readings alongside Docker statistics, the highest sampled RSS during each group and a final reading after any cooldown. Read VmRSS for resident memory and RssAnon for the anonymous portion. Compare successive cohorts on the same process. Their cooldown starts after verification, and the next group also needs time to prepare its fixtures.
 
 ## CPU model comparison
 

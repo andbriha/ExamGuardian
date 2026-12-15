@@ -279,13 +279,17 @@ class ConcurrentStudents(unittest.TestCase):
         def sample():
             names = [os.environ["EXAMGUARDIAN_TEST_" + service + "_CONTAINER"]
                      for service in ("AI", "API", "DB")]
+            highest_rss = 0
             while not stop.is_set():
                 stats = subprocess.check_output(["docker", "stats", "--no-stream", "--format",
                     "{{.Name}} {{.MemUsage}} {{.CPUPerc}}", *names], text=True, timeout=15)
                 health = call("/health/ready")[1]
+                memory = process_memory(names[0])
+                highest_rss = max(highest_rss, memory["VmRSS"])
                 print("sample", round(time.monotonic()-begin), stats.strip().replace("\n", " | "),
-                      json.dumps(health["delivery"]), flush=True)
+                      json.dumps(health["delivery"]), "AI process MiB", json.dumps(memory), flush=True)
                 stop.wait(5)
+            return highest_rss
         begin = time.monotonic()
         monitor = pool.submit(sample)
         resources.callback(stop.set)
@@ -467,7 +471,7 @@ class ConcurrentStudents(unittest.TestCase):
             print("cooldown starts", round(time.monotonic()-begin, 2), flush=True)
             time.sleep(cooldown)
         stop.set()
-        monitor.result()
+        print("highest sampled AI process RSS MiB", monitor.result(), flush=True)
         print("AI process memory MiB after cohort", index + 1,
               json.dumps(process_memory(os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"])), flush=True)
         self.assertEqual(sum(skipped), 0, "Camera cadence exceeded available capacity")
