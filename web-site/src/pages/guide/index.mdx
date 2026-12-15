@@ -92,7 +92,7 @@ With recording review enabled, the worker checks roughly one frame per second of
 2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
 3. Close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
 4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records camera/screen evidence.
+5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records the required views.
 
 **If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
@@ -119,16 +119,17 @@ Check these three outcomes independently.
 | Outcome | What to inspect |
 |---|---|
 | Academic score | Saved answers and calculated score |
-| Evidence delivery | Delivered, Partial, Pending, or Unknown coverage; gaps in camera/screen recordings |
+| Evidence delivery | Check delivery status and gaps in every required view, including the desk for paper exams |
 | Integrity verdict | Examiner decision based on observations and available evidence |
 
-Confirm or dismiss observations after reviewing context. The review rules require:
+Confirm or dismiss observations after reviewing context. Choose a decision that the evidence supports.
 
-- **Accepted:** complete delivered evidence and dismissed observations.
-- **Rejected:** a confirmed observation.
-- **Inconclusive:** insufficient evidence to reach a supported conclusion.
+- **Accepted** requires completed grading, full delivery and resolution of every observation as a detection error or permitted behavior. Check flagged recordings and approved interruptions when prompted. A DEV bypass attempt cannot be accepted.
+- **Rejected** requires a confirmed observation.
+- **Inconclusive** records that the available evidence cannot support a decision.
+- **Close access** prevents the student from continuing or using remaining attempts for this exam. Check that you are reviewing the latest attempt.
 
-Delivered describes file/time coverage; it does not guarantee a useful camera image. Late recordings or observations can return an attempt to review without changing its academic score.
+Delivered describes file and time coverage. Check picture quality separately. Late recordings or observations can return an attempt to review without changing its academic score.
 
 Choose **Review** beside the finished attempt. The form loads its current evidence state, pending/confirmed observation counts and decision history. Follow the materials link to review recordings and dismiss or confirm signals. Refresh the attempt before saving, choose a verdict and provide a reason (up to 2,000 characters). The server rechecks eligibility when saving; a conflict preserves your entered reason. Review history records the reviewer ID and time.
 

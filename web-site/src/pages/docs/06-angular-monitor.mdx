@@ -15,6 +15,12 @@ The dashboard asks Core for active exam counts every ten seconds. Opening an exa
 
 The roster keeps the last successful update visible during a network failure. An error tells the teacher the data may be stale. A successful empty response clears the selection. Changing students cancels outstanding preview and interruption requests.
 
+## Reviewing paper exams
+
+The exam builder can require a second camera. For these exams the monitor adds **Desk camera** beside the face and screen selectors. When switching views, the player looks up the clip at the current elapsed time. The same chunk number can represent different moments in different views. A gap warning means there is no verified clip for that time.
+
+Check the recorded analysis for the selected clip. Compare any possible phone interval with the surrounding footage. A downward head movement during writing needs context. A recorded interval is distinct from a live observation card.
+
 ## How decisions work
 
 An observation concerns one moment in a recording. The teacher can confirm a violation, dismiss a recognition error, record that the event was allowed or ask for more evidence. The player maps the observation time to the camera or screen clip and reports missing intervals.
@@ -22,6 +28,10 @@ An observation concerns one moment in a recording. The teacher can confirm a vio
 The panel keeps separate drafts for each observation. After a successful save it fetches the updated version before accepting another decision. When two teachers edit the same record, a conflict requires a refresh. The draft remains available for comparison.
 
 The attempt verdict is a separate decision. Core checks evidence delivery and observation status when the examiner saves it. Neither the observation nor the verdict deducts points from the answer score.
+
+## Marking a written response
+
+In Reports, open an attempt marked **Awaiting marks**. Read each prompt and answer together. The form allows whole numbers from zero through the question maximum. Check the values before saving. The API accepts a single complete set of marks and rejects a stale review version. If a conflict appears, reopen the attempt to see whether another authorized review has already saved the marks.
 
 ## Reports for large groups
 

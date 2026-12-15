@@ -7,6 +7,8 @@ title: "Performance and test results"
 
 **15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
 
+The classroom figures below cover face and screen recording. [Paper exams](#paper-exams) add a third stream and additional inference work.
+
 ## Simultaneous exams
 
 The tests sent a camera frame every second for each student over 30 seconds. Both runs used four CPU threads for PyTorch and a queue limit of 16.
@@ -43,3 +45,34 @@ The test measured local API requests. Network delays outside the host and browse
 4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
 
 See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/docs/performance.md) and the [teacher guide](/guide).
+
+
+## Paper exams
+
+Two simulated students each sent two five-second clips per view. We repeated the run twice using an isolated API, PostgreSQL and the CPU recording worker. We compared every downloaded file byte for byte with its source.
+
+| Scenario | Result in each run |
+| --- | --- |
+| Both students answer differently | Scores of 100 and 0 stayed attached to the correct attempts |
+| Last desk clip withheld for one student | That attempt showed Partial. The other showed Delivered. |
+| Missing clip delivered and retried | Both attempts showed Delivered. All 12 files matched. |
+| A known phone image placed in one desk clip | The worker flagged only that desk clip. Synthetic face footage triggered missing-face review separately. |
+
+The known image was deliberately selected to exercise delivery of a positive result. The test used prepared files. It did not measure a classroom with real webcams, simultaneous live analysis and full-length recordings.
+
+## Phone detection
+
+We compared four configurations on the same 214 [COCO validation photographs](https://cocodataset.org/#download) with labeled phones. An image counted once if the model localized at least one phone with confidence and intersection over union both at least 0.50. The smallest group contains images where the largest labeled phone covers less than 1% of the image.
+
+| Model and input size | Matched images | Small phones | Median CPU time | p95 | Highest sampled process memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| YOLOv8n 640, default | 59/214 | 18/130 | 46.2 ms | 60.0 ms | 475 MiB |
+| YOLO11n 640 | 58/214 | 14/130 | 51.0 ms | 65.8 ms | 479 MiB |
+| YOLOv8s 640 | 87/214 | 32/130 | 99.0 ms | 130.3 ms | 549 MiB |
+| YOLOv8n 960 | 59/214 | 18/130 | 90.4 ms | 115.6 ms | 534 MiB |
+
+All four produced zero phone predictions on 100 control photographs. This sample cannot establish a zero false-alarm rate. The default missed most small phones. Keep the paper large enough in the frame to inspect it and review video directly when needed.
+
+Each configuration ran in a fresh process with four PyTorch CPU threads on an AMD Ryzen 7 7735HS. The measurements exclude image decoding, network time and competing models. YOLOv8s found 28 additional images but took over twice as long per median prediction. The deployed model remains unchanged.
+
+For the exact selection, hashes, timing method and commands, see [Paper exams and phone detection](https://github.com/andbriha/ExamGuardian/blob/dev/docs/desk-camera.md).

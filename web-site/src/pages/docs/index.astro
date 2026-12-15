@@ -4,12 +4,18 @@ import { sections } from '../../data/navigation'
 ---
 <DocsLayout title="Documentation map">
 <p class="eyebrow">Find the right page</p><h1>Documentation map</h1>
-<p>Start with a task, then use the component chapters for detail. Launch instructions describe commands; the organizer guide describes the exam workflow; architecture pages explain responsibilities and data flow.</p>
-<blockquote><p>For supported features and known limits, see <a href="/docs/11-current-contract">Current behavior &amp; validation</a>. For classroom sizing, see <a href="/docs/performance">Performance and test results</a>.</p></blockquote>
-<h2>Suggested reading paths</h2><ul>
-<li><strong>Developer:</strong> <a href="/start#development">Development launch</a> → <a href="/dev">architecture overview</a> → component reference.</li>
-<li><strong>Administrator:</strong> <a href="/start#production">Production launch</a> → <a href="/docs/09-deployment-view">deployment and storage</a> → validation limits.</li>
-<li><strong>Examiner:</strong> <a href="/guide">Run an exam</a> → <a href="/docs/11-current-contract">attempt and review rules</a>.</li>
+<p>Choose the task you need to complete. The reference chapters below explain how each part works and how to diagnose a problem.</p>
+<h2>Before an exam</h2>
+<ul>
+<li><a href="/docs/07-student-portal">Install the student app</a> and <a href="/guide#paper-and-a-second-camera">check two cameras</a>.</li>
+<li><a href="/guide#2-configure-the-exam">Create questions and choose exam rules</a>, including listening, handwritten notes and written answers.</li>
+<li><a href="/start">Deploy a matching release</a> and <a href="/docs/performance">size a rehearsal for your class</a>.</li>
+</ul>
+<h2>During and after an exam</h2>
+<ul>
+<li><a href="/docs/08-runtime-view">Handle a lost connection or power failure</a> and check which answers reached the server.</li>
+<li><a href="/docs/05-ai-engine">Interpret a possible phone or missing face</a> and <a href="/docs/performance#phone-detection">check detector limitations</a>.</li>
+<li><a href="/guide#written-responses-and-instructor-grading">Grade written work</a>, <a href="/guide#5-review-and-record-the-outcome">review the attempt</a> and <a href="/guide#6-export-approved-grades-to-moodle">export approved grades</a>.</li>
 </ul>
 {sections.map(section => <section><h2>{section.title}</h2><ul>{section.items.filter(item => item.href !== '/docs').map(item => <li><a href={item.href}>{item.title}</a></li>)}</ul></section>)}
 </DocsLayout>

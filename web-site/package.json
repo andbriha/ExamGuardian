@@ -10,7 +10,9 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "check:diagrams": "node scripts/check-diagrams.mjs"
+    "check:diagrams": "node scripts/check-diagrams.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:docs": "npm run check:diagrams && npm run build && npm run check:links"
   },
   "dependencies": {
     "@astro-community/astro-embed-youtube": "^0.5.10",

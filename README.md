@@ -17,7 +17,7 @@ ExamGuardian helps a teacher run a remote exam, see who needs help and review wh
 
 In a separate ten-second test, two simulated students uploaded 12 clips across three streams each. We held back one desk clip. Only that attempt showed incomplete delivery. After a retry, all 12 downloaded clips matched the original files byte for byte.
 
-**A clear phone scan does not rule out phone use.** In a separate image check, the default detector located a phone in 59 of 214 [COCO validation images](https://cocodataset.org/#home) labeled with phones. We counted an image when a predicted box overlapped a labeled phone at an intersection over union of at least 0.5. These are general photographs. Accuracy on real exam desks still needs testing.
+**A clear phone scan does not rule out phone use.** In a separate image check, the default detector located a phone in 59 of 214 [COCO validation images](https://cocodataset.org/#home) labeled with phones. We counted an image when a predicted box overlapped a labeled phone at an intersection over union of at least 0.5. These are general photographs. Accuracy on real exam desks still needs testing. [Compare four detector configurations and rehearse a paper exam](docs/desk-camera.md).
 5. **The teacher shares results.** Prepare a group PDF or export approved grades for Moodle. The answer score and the teacher’s integrity decision stay separate.
 
 For example, a student might look down to think. A camera observation alone cannot tell the teacher why. It gives the teacher a point in the recording to check before drawing a conclusion.
