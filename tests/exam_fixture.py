@@ -61,6 +61,7 @@ class ExamFixture(unittest.TestCase):
             {
                 "title": "Contract " + uuid4().hex,
                 "durationMinutes": 60,
+                "requireDeskCamera": getattr(self, "require_desk_camera", False),
                 "questions": [
                     {
                         "text": (f"Question {n + 1}. " if count > 1 else "")
@@ -90,7 +91,7 @@ class ExamFixture(unittest.TestCase):
         return jwt_token(claims)
 
     def start(self, student=0, **overrides):
-        body = {"examId": self.exam["id"], "admissionToken": self.admission(student)}
+        body = {"examId": self.exam["id"], "admissionToken": self.admission(student), "questionFormatVersion": 1}
         body.update(overrides)
         status, result = request(
             "/api/ExamSessions/start", "POST", body, self.students[student][1]

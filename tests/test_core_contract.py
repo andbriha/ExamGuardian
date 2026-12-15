@@ -56,6 +56,243 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_parallel_paper_attempts_keep_all_streams_separate(self):
+        body = {"title": "Paper cohort", "durationMinutes": 60, "requireDeskCamera": True,
+                "questions": [{"text": "Choose", "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        tokens = [student[1] for student in self.students]
+        counts = {"camera": 2, "screen": 2, "desk": 2}
+        source = Path(os.environ["EXAMGUARDIAN_TEST_VIDEO"]).read_bytes()
+
+        def start_attempt(i):
+            code, attempt = self.start(i, deskCameraReady=True)
+            self.assertEqual(code, 200, attempt)
+            return attempt["id"]
+
+        def upload(key):
+            i, stream, index = key
+            status, receipt = upload_video(ids[i], index, tokens[i], stream, clips[key], offset=index - 1)
+            self.assertEqual(status, 200, receipt)
+            self.assertEqual(receipt["sha256"].lower(), hashlib.sha256(clips[key]).hexdigest())
+
+        def submit(i):
+            answers = {str(self.exam["questions"][0]["id"]): i}
+            code, result = request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                   {"sessionId": ids[i], "answers": answers}, tokens[i])
+            self.assertEqual(code, 200, result)
+            return result["score"]
+
+        def finalize(i):
+            code, result = request(f"/api/video/{ids[i]}/finalize", "POST", counts, tokens[i])
+            self.assertEqual(code, 200, result)
+            return result["status"]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            ids = list(pool.map(start_attempt, range(2)))
+            self.assertNotEqual(ids[0], ids[1])
+            clips = {}
+            for i in range(2):
+                for stream in counts:
+                    for index in (1, 2):
+                        # A unique MP4 free box catches accidental cross-stream delivery.
+                        tag = f"{i}-{stream}-{index}".encode()
+                        clips[i, stream, index] = source + (8 + len(tag)).to_bytes(4, "big") + b"free" + tag
+            late = (1, "desk", 2)
+            list(pool.map(upload, [key for key in clips if key != late]))
+            self.assertEqual(list(pool.map(submit, range(2))), [100, 0])
+            self.assertEqual(list(pool.map(finalize, range(2))), ["Delivered", "Partial"])
+            upload(late)
+            upload(late)
+            self.assertEqual(finalize(1), "Delivered")
+
+        for i, sid in enumerate(ids):
+            for stream in counts:
+                code, rows = request(f"/api/video/{sid}/chunks?stream={stream}", token=self.teacher)
+                self.assertEqual(code, 200)
+                self.assertEqual([row["chunkIndex"] for row in rows], [1, 2])
+                for row in rows:
+                    status, data = request(row["url"])
+                    self.assertEqual(status, 200)
+                    self.assertEqual(data, clips[i, stream, row["chunkIndex"]])
+
+    def test_desk_camera_policy_is_enforced_for_the_whole_attempt(self):
+        token = self.students[0][1]
+        _, ordinary = self.start()
+        self.assertEqual(upload_video(ordinary["id"], 1, token, "desk")[0], 403)
+        body = {"title": "Paper exam", "durationMinutes": 60, "requireDeskCamera": True,
+                "questions": [{"text": "Choose", "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        self.assertTrue(self.exam["requireDeskCamera"])
+        self.assertEqual(self.start()[0], 409)
+        status, session = self.start(deskCameraReady=True)
+        self.assertEqual(status, 200, session)
+        sid, exam = session["id"], self.exam["id"]
+        self.assertTrue(request(f"/api/Exams/{exam}", token=token)[1]["requireDeskCamera"])
+        self.assertTrue(request(f"/api/ExamSessions/{sid}", token=self.teacher)[1]["requireDeskCamera"])
+        for stream in ["camera", "screen"]:
+            self.assertEqual(upload_video(sid, 1, token, stream)[0], 200)
+        self.assertEqual(request(f"/api/Exams/{exam}/submit", "POST", {"sessionId": sid, "answers": {}}, token)[0], 200)
+        path = f"/api/video/{sid}"
+        counts = {"camera": 1, "screen": 1}
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Partial")
+        counts["desk"] = 1
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Partial")
+        self.assertEqual(upload_video(sid, 1, token, "desk")[0], 200)
+        self.assertEqual(request(path + "/finalize", "POST", counts, token)[1]["status"], "Delivered")
+        for stream in counts:
+            clips = request(path + "/chunks?stream=" + stream, token=self.teacher)[1]
+            self.assertEqual(len(clips), 1)
+            self.assertEqual(clips[0]["metadata"]["stream"], stream)
+            self.assertIn("stream=" + stream, clips[0]["url"])
+        self.assertEqual(request(path + "/chunks?stream=desk", token=self.students[1][1])[0], 404)
+
+    def test_interactive_questions_and_client_version(self):
+        def item(text, kind, rows):
+            return {"text": text, "points": 1, "interaction": {"kind": kind, "rows": [
+                {"prompt": prompt, "accepted": answers} for prompt, answers in rows]}}
+        short = item("Name a colour", "short", [("", ["colour", "color"])])
+        gaps = item("___ go to ___", "gaps", [("", ["I"]), ("", ["New York"])])
+        pairs = item("Match", "matching", [("cat", ["animal"]), ("apple", ["fruit"])])
+        body = {"title": "English", "durationMinutes": 60, "questions": [short, gaps, pairs]}
+        for invalid in ({**gaps, "text": "No markers"}, {**short, "written": True},
+                        item("Duplicate", "matching", [("a", ["x"]), ("b", ["x"])])):
+            self.assertEqual(request("/api/Exams", "POST", {**body, "questions": [invalid]}, self.teacher)[0], 400)
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        self.assertEqual(self.start(questionFormatVersion=0)[0], 409)
+        exam = self.exam["id"]
+        for i in range(2):
+            status, session = self.start(i)
+            self.assertEqual(status, 200, session)
+            token = self.students[i][1]
+            path = f"/api/Exams/{exam}"
+            questions = request(path, token=token)[1]["questions"]
+            self.assertEqual(questions, request(path, token=token)[1]["questions"])
+            self.assertNotIn("accepted", str(questions).lower())
+            self.assertNotIn("New York", str(questions))
+            self.assertCountEqual(questions[2]["interaction"]["choices"], ["animal", "fruit"])
+            a, b, c = [str(q["id"]) for q in questions]
+            save = f"/api/ExamSessions/{session['id']}/answers"
+            for bad in ({a: 1}, {b: ["I"]}, {c: ["cat", "fruit"]}, {a: ["x" * 161]}):
+                self.assertEqual(request(save, "PUT", bad, token)[0], 400)
+            answers = {a: [" COLOR "], b: ["i", "new   york"], c: ["animal", "fruit"]}
+            if i:
+                answers.update({b: ["I", ""], c: ["fruit", "animal"]})
+            self.assertEqual(request(save, "PUT", answers, token)[1]["savedAnswers"], answers)
+            status, result = request(path + "/submit", "POST", {"sessionId": session["id"], "answers": answers}, token)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], 33 if i else 100)
+            self.assertTrue(result["session"]["scoreCalculated"])
+
+    def test_written_response_requires_examiner_marks(self):
+        body = {"title": "Mixed exam", "durationMinutes": 60, "questions": [
+            {"text": "Explain", "points": 3, "written": True, "options": []},
+            {"text": "Pick one", "points": 1, "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        exam = self.exam["id"]
+        text, choice = [str(q["id"]) for q in self.exam["questions"]]
+        for index in (0, 1):
+            token = self.students[index][1]
+            status, session = self.start(index)
+            self.assertEqual(status, 200, session)
+            sid = session["id"]
+            path = f"/api/ExamSessions/{sid}"
+            written = path + "/written"
+            answers = {text: "Line one\nLine two", choice: 0}
+            for bad in ({text: 0}, {text: "x" * 4001}, {choice: "0"}):
+                self.assertEqual(request(path + "/answers", "PUT", bad, token)[0], 400)
+            self.assertEqual(request(path + "/answers", "PUT", answers, token)[1]["savedAnswers"], answers)
+            self.assertEqual(request(written, token=self.teacher), (200, []))
+            self.assertNotIn(text, request(path, token=self.teacher)[1]["savedAnswers"])
+            if index:
+                query = f"""UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid)}"""
+                subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"], "psql",
+                                "-U", "tester", "-d", "examguardian_test", "-c", query], check=True, capture_output=True)
+            status, result = request(f"/api/Exams/{exam}/submit", "POST",
+                                     {"sessionId": sid, "answers": {} if index else answers}, token)
+            self.assertEqual(status, 200, result)
+            self.assertFalse(result["session"]["scoreCalculated"])
+            self.assertIsNone(result["score"])
+            self.assertEqual(result["session"]["savedAnswers"], answers)
+            self.assertEqual(request(written, token=token)[0], 403)
+            self.assertEqual(request(written, token=self.teacher)[1][0]["answer"], answers[text])
+            version = request(path, token=self.teacher)[1]["reviewVersion"]
+            marks = {"expectedVersion": version, "awards": {text: 2}}
+            stale = {**marks, "expectedVersion": "outdated"}
+            self.assertEqual(request(written, "POST", stale, self.teacher)[0], 409)
+            for bad in ({}, {text: 4}, {text: -1}, {choice: 1}):
+                self.assertEqual(request(written, "POST", {**marks, "awards": bad}, self.teacher)[0], 400)
+            self.assertEqual(request(written, "POST", marks, token)[0], 403)
+            status, graded = request(written, "POST", marks, self.teacher)
+            self.assertEqual(status, 200, graded)
+            self.assertEqual(graded["score"], 75)
+            self.assertTrue(graded["scoreCalculated"])
+            self.assertEqual(graded["status"], "TimedOut" if index else "Completed")
+            self.assertEqual(request(written, "POST", marks, self.teacher)[0], 409)
+
+    def test_listening_and_multiple_answers(self):
+        import base64
+        import wave
+
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+            wav.writeframes(bytes(3200))
+        clip = audio.getvalue()
+        question = {"text": "Choose the words you heard", "points": 2,
+                    "options": ["red", "blue", "green"], "correctIndices": [0, 2],
+                    "audioWav": base64.b64encode(clip).decode()}
+        body = {"title": "Listening", "durationMinutes": 60, "questions": [question]}
+        for invalid in ({"correctIndices": [2, 2]}, {"correctIndices": [1, 3]}, {"audioWav": "AAAA"}):
+            bad = {**body, "questions": [{**question, **invalid}]}
+            self.assertEqual(request("/api/Exams", "POST", bad, self.teacher)[0], 400)
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        exam = self.exam["id"]
+        qid = self.exam["questions"][0]["id"]
+        path = f"/api/Exams/{exam}/questions/{qid}/audio"
+        for index, mask, expected in [(0, 5, 100), (1, 7, 0)]:
+            token = self.students[index][1]
+            self.assertEqual(request(path, token=token)[0], 404)
+            status, session = self.start(index)
+            self.assertEqual(status, 200, session)
+            item = request(f"/api/Exams/{exam}", token=token)[1]["questions"][0]
+            self.assertTrue(item["multipleAnswers"] and item["hasAudio"])
+            self.assertFalse({"audioWav", "correctIndex", "correctIndices"} & item.keys())
+            self.assertEqual(request(path, token=token), (200, clip))
+            save = f"/api/ExamSessions/{session['id']}/answers"
+            self.assertEqual(request(save, "PUT", {qid: 8}, token)[0], 400)
+            self.assertIn(request(save, "PUT", {qid: mask}, token)[0], (200, 204))
+            status, result = request(f"/api/Exams/{exam}/submit", "POST",
+                                     {"sessionId": session["id"], "answers": {qid: mask}}, token)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(request(path, token=token)[0], 404)
+
+    def test_digital_scratchpad_is_opt_in_and_frozen_per_attempt(self):
+        self.assertFalse(self.exam["allowDigitalScratchpad"])
+        status, exam = request("/api/Exams", "POST", {
+            "title": "Digital scratchpad", "durationMinutes": 60, "allowDigitalScratchpad": True,
+            "questions": [{"text": "One plus one", "points": 1, "correctIndex": 0, "options": ["2", "3"]}]
+        }, self.teacher)
+        self.assertEqual(status, 201, exam)
+        self.exam = exam
+        exam_id = int(exam["id"])
+        token = self.students[0][1]
+        status, catalog = request("/api/Exams", token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(next(e for e in catalog if e["id"] == exam_id)["allowDigitalScratchpad"])
+        self.assertEqual(self.start()[0], 200)
+        self.execute_fixture_sql(f'UPDATE "Exams" SET "AllowDigitalScratchpad"=false WHERE "Id"={exam_id}')
+        self.assertEqual(self.start(1)[0], 200)
+        for index, expected in enumerate((True, False)):
+            status, data = request(f"/api/Exams/{exam_id}", token=self.students[index][1])
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["allowDigitalScratchpad"], expected)
+
     def test_analysis_policy_is_frozen_but_attempt_access_is_live(self):
         def policy(attempt, index=0):
             status, data = self.analysis_session(attempt, index)

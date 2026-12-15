@@ -62,6 +62,8 @@ set(catalog_sources
 )
 
 set(exam_sources
+    src/viewmodels/listening_player.cpp
+    src/viewmodels/listening_player.h
     src/viewmodels/exam_viewmodel.cpp
     src/viewmodels/exam_viewmodel.h
     ${catalog_sources}
@@ -94,9 +96,13 @@ qt_add_qml_module(appClient
         qml/session/EnvironmentMonitor.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
+        qml/screens/CameraCheckDialog.qml
+        qml/screens/CameraPreview.qml
         qml/screens/AgreementScreen.qml
         ${client_process_qml}
         qml/screens/MediaCheckScreen.qml
+        qml/screens/Scratchpad.qml
+        qml/screens/InteractionFields.qml
         qml/screens/ExamScreen.qml
     SOURCES
         src/media/exam_audio_session.h
@@ -160,6 +166,8 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     qt_add_executable(exam_session_test tests/exam_session_test.cpp)
     target_link_libraries(exam_session_test PRIVATE Qt6::QuickTest Qt6::Multimedia)
     add_test(NAME exam_recording_lifecycle COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/session")
+    add_test(NAME camera_preflight COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/cameras")
+    set_tests_properties(camera_preflight PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     set_tests_properties(exam_recording_lifecycle PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     qt_add_executable(continuous_frame_test tests/continuous_frame_test.cpp
@@ -175,6 +183,13 @@ if(EXAMGUARDIAN_BUILD_TESTS)
         target_link_libraries(server_connection_policy_test PRIVATE crypt32)
     endif()
     add_test(NAME server_connection_policy COMMAND server_connection_policy_test)
+    qt_add_executable(listening_player_test tests/listening_player_test.cpp
+        src/viewmodels/listening_player.cpp src/viewmodels/listening_player.h)
+    target_include_directories(listening_player_test PRIVATE src/viewmodels)
+    target_link_libraries(listening_player_test PRIVATE Qt6::Test Qt6::Network Qt6::Multimedia)
+    add_test(NAME listening_playback COMMAND listening_player_test)
+    set_tests_properties(listening_playback PROPERTIES ENVIRONMENT "QT_MEDIA_BACKEND=ffmpeg")
+
     qt_add_executable(quiet_exam_test tests/quiet_exam_test.cpp)
     target_compile_definitions(quiet_exam_test PRIVATE QUIET_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml/screens")
     target_link_libraries(quiet_exam_test PRIVATE Qt6::Test Qt6::Quick)
@@ -211,14 +226,14 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     qt_add_executable(catalog_preview tests/catalog_preview.cpp ${exam_sources})
     target_include_directories(catalog_preview PRIVATE src/viewmodels src/network src/system)
     target_compile_definitions(catalog_preview PRIVATE CATALOG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml/screens")
-    target_link_libraries(catalog_preview PRIVATE answer_sync Qt6::Quick Qt6::Network)
+    target_link_libraries(catalog_preview PRIVATE answer_sync Qt6::Quick Qt6::Network Qt6::Multimedia)
     if(WIN32)
         target_link_libraries(catalog_preview PRIVATE user32)
     endif()
     qt_add_executable(native_core_contract tests/native_core_contract.cpp ${exam_sources})
     target_compile_definitions(native_core_contract PRIVATE EXAMGUARDIAN_TEST_LOOPBACK)
     target_include_directories(native_core_contract PRIVATE src/viewmodels src/network src/system)
-    target_link_libraries(native_core_contract PRIVATE answer_sync Qt6::Quick Qt6::Network)
+    target_link_libraries(native_core_contract PRIVATE answer_sync Qt6::Quick Qt6::Network Qt6::Multimedia)
     if(WIN32)
         target_link_libraries(native_core_contract PRIVATE user32)
     endif()
@@ -238,7 +253,7 @@ if(EXAMGUARDIAN_FLAVOR STREQUAL "development")
         qt_add_executable(native_development_contract tests/native_development_contract.cpp src/development/development_viewmodel.cpp src/development/development_viewmodel.h ${exam_sources})
         target_compile_definitions(native_development_contract PRIVATE EXAMGUARDIAN_DEVELOPMENT)
         target_include_directories(native_development_contract PRIVATE src/development src/viewmodels src/network src/system)
-        target_link_libraries(native_development_contract PRIVATE answer_sync Qt6::Quick Qt6::Network)
+        target_link_libraries(native_development_contract PRIVATE answer_sync Qt6::Quick Qt6::Network Qt6::Multimedia)
         add_test(NAME local_development_controls COMMAND native_development_contract)
         if(WIN32)
             target_link_libraries(native_development_contract PRIVATE user32)

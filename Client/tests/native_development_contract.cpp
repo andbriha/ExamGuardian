@@ -10,6 +10,10 @@ int main(int argc,char **argv) {
     if(!dev.bypass("vmGate"))return 3;
     dev.setOverride("biometricAdmission",true);
     if(!dev.bypass("biometricAdmission"))return 4;
+    dev.enableAll();
+    if (!dev.bypass("virtualDeviceGate") || dev.bypass("deskCameraReady")) return 7;
+    dev.setOverride("deskCameraReady", true);
+    if (dev.bypass("deskCameraReady")) return 8;
     dev.started(1);dev.reset();dev.setOverride("biometricAdmission",false);
     if(!dev.bypass("biometricAdmission"))return 6;
     if(!dev.bypass("vmGate") || !dev.frozen())return 5;

@@ -11,7 +11,7 @@ import Mermaid from '../../components/Mermaid.astro';
 
 For executable setup steps, readiness checks, client packaging, logs, and troubleshooting, use [Launch: dev & production](/start). This chapter explains the deployment structure.
 
-ExamGuardian runs in two isolated environments. Both environments run the same API, AI, panel and landing page. Development adds reload services, Astro documentation and a native client menu for disabling local restrictions. Production excludes that menu. Neither mode seeds sample data.
+ExamGuardian runs in two isolated environments. Both environments use the same service layout. Build settings control which development features are included. Development adds reload services, Astro documentation and a native client menu for disabling local restrictions. Production excludes that menu. Neither mode seeds sample data.
 
 ## 9.1 Environment topology
 
@@ -66,7 +66,7 @@ Qt runs natively for real camera, microphone, screen and OS access. The developm
 
 Nginx exposes the configured HTTPS origin and routes `/api/` to Core and `/verify/` and `/analyze/` to AI. Qt uploads frames/audio through this origin. AI validates active attempts with Core and delivers observations through its durable outbox. PostgreSQL and AI have no public direct port. Refresh cookies are secure in production.
 
-Core and AI use the same implementation in both profiles and expose no development admission routes. The Qt production package contains no override QML, registration or shortcut handler. Environment variables, QSettings and CLI flags cannot activate code that is absent from the artifact. Both client builds require the ordinary identity admission.
+Production omits the development admission endpoint and local override controls. Development can enable a server-authorized identity bypass for disposable tests. Core permanently marks those attempts and excludes them from approval and export. See [development identity settings](/start#skip-ai-identity-verification-in-development).
 
 The release process should use reviewed build manifests and matching installers. The server launcher builds from the selected checkout; it does not implement immutable versioned image promotion. The portal distributes the production client; the same portal serves the DEV installer in development through an environment-specific file mount. Neither installer is treated as current merely because an older binary exists in the portal directory.
 
@@ -76,9 +76,27 @@ PostgreSQL stores accounts, exam snapshots, answers, outcomes and review history
 
 A complete checkpoint needs PostgreSQL, media and online SQLite snapshots with checksums. The current `scripts/Backup.ps1` invokes the legacy default Compose project; it must not be assumed to back up the new profiles unchanged. See the [operational limitation](/start#existing-data-and-backups). Restore verifies integrity and creates an isolated target; switching the working deployment is a separate operation. Retention remains disabled until an administrator configures a period, previews the plan and applies it. Only old finished/reviewed attempts qualify; media expiration preserves answers, scores and decision history.
 
+### Verify recorded review after deployment
+
+The paths below are container paths in `compose.base.yml`. Keep the volume identities consistent across services. Different directories in the two containers can point to the same volume.
+
+| Purpose | Core | Inference |
+| --- | --- | --- |
+| Video | `EXAM_VIDEO_PATH=/app/ExamVideos` | `RECORDING_REVIEW_PATH=/app/recordings` mounted read-only |
+| Review jobs and results | `INFERENCE_IMAGES_PATH=/app/InferenceImages` | `INFERENCE_IMAGES_PATH=/app/images` |
+| Job creation | `RECORDING_REVIEW=1` | Worker starts when the recording path is configured |
+
+1. Use a disposable paper exam. Collect at least one closed clip from each of the three streams.
+2. Check for face files under the session directory, screen files under `screen/` and desk files under `desk/`. A typical file name is `chunk_000001.mp4`.
+3. Verify that face and desk jobs under `recording-review/` become JSON results. The filenames distinguish a desk job from the same numbered face clip. Screen clips have no review job.
+4. Open the monitor as the examiner. Compare timestamps across views. A pending job with no progress calls for checking Inference logs, mount paths and permissions. A Partial delivery calls for checking the upload queue, indices and time coverage first.
+5. Verify that a fresh login can retrieve historical evidence after a controlled service restart. Check the deployment's retention settings before interpreting an expired file as an upload failure.
+
+Before upgrading, back up the database, videos, inference data and credential keys. The schema changes for this branch include `ListeningAndMultipleAnswers`, `InteractiveQuestions` and `DeskCameraPolicy`. Apply migrations in order through the documented deployment workflow. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
+
 ## 9.6 Verifying environment isolation
 
-Before accepting a deployment, verify concurrent launch and independent stop, persistence after restart, distinct keys/databases/queues, and absence of synthetic admission routes in both profiles. Artifact checks confirm absent development resources and are supplemented by direct runtime requests. A client banner or hidden button is not the production security boundary.
+Before accepting a deployment, verify concurrent launch and independent stop, persistence after restart, distinct keys/databases/queues, and absence of development admission routes in production. Artifact checks confirm absent development resources and are supplemented by direct runtime requests. A client banner or hidden button is not the production security boundary.
 
 The verified state of the checkout remains documented separately in [Current implementation and validation](/docs/11-current-contract).
 

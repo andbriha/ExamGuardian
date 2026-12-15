@@ -4,7 +4,8 @@ import QtQuick.Layouts
 
 Page {
     id: page
-    signal examSelected()
+    signal examSelected(string faceId, string deskId)
+    readonly property bool needsDesk: chosenExam?.requireDeskCamera === true
     property string errorText: ""
     property bool loaded: false
     property int chosenId: 0
@@ -39,6 +40,10 @@ Page {
         }
         function onCatalogLoadFailed(message) { page.errorText = message }
     }
+    CameraCheckDialog {
+        id: cameraCheck
+        isBlocked: name => MediaVM.isVirtualCamera(name)
+    }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {
         anchors.fill: parent
@@ -49,6 +54,7 @@ Page {
         RowLayout {
             Layout.fillWidth: true
             Label { text: ExamVM.catalogLoading ? "Оновлення…" : "Автооновлення кожні 5 с" + (page.updatedAt ? " · Оновлено " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            Button { text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
             Button { text: "Оновити"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
         }
         Label { text: page.errorText; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -76,16 +82,36 @@ Page {
                     Label { text: page.statusText(card.modelData); color: page.canStart(card.modelData) ? "#047857" : "#475569"; font.bold: true }
                     Label { text: "Початок: " + page.dateText(card.modelData.scheduledStartTime) + "\nЗавершення: " + page.dateText(card.modelData.scheduledEndTime); wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#334155" }
                     Label { text: "Тривалість: " + card.modelData.durationMinutes + " хв · Прохідний бал: " + card.modelData.passingScore + "/100"; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+                    Label {
+                        visible: card.modelData.requireDeskCamera === true
+                        text: qsTr("Paper allowed. Two cameras required. Check your face and desk views before starting.")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: "#92400e"
+                    }
+                    Label {
+                        visible: card.modelData.allowDigitalScratchpad === true
+                        text: qsTr("Built-in text scratchpad available. Notes are temporary and visible on the screen recording.")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: "#036362"
+                    }
                     Label { visible: !!card.modelData.description; text: card.modelData.description || ""; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
                 }
             }
         }
+        Label {
+            visible: page.needsDesk
+            text: cameraCheck.checkedDeskId ? qsTr("Face and desk cameras selected.") : qsTr("Open Check two cameras and confirm both live views to continue.")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
         Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Далі — перевірка особи. Пізній вхід не подовжує час іспиту." : "Обраний іспит ще не розпочався або вже завершився. Перевірте розклад і з’єднання.") : "Оберіть іспит зі списку."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
         Button {
             text: "Перейти до перевірки особи"
-            enabled: page.canStart(page.chosenExam)
+            enabled: page.canStart(page.chosenExam) && (!page.needsDesk || !!cameraCheck.checkedDeskId)
             highlighted: true
-            onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected() }
+            onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected(page.needsDesk ? cameraCheck.checkedFaceId : "", page.needsDesk ? cameraCheck.checkedDeskId : "") }
         }
     }
 }

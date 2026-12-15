@@ -12,11 +12,19 @@ ExamGuardian helps a teacher run a remote exam, see who needs help and review wh
 2. **Students check in.** The desktop app checks their equipment and guides them through an identity check.
 3. **Students answer questions.** The app saves changes and records the camera and screen. The teacher can see connection status, recent camera images and moments flagged for review.
 4. **The teacher checks the context.** Open a flagged moment, compare the camera and screen recordings and record a decision with a reason.
-5. **The teacher shares results.** Prepare a group PDF or export approved grades for Moodle. The answer score and the teacher’s integrity decision stay separate.
+5. **The teacher shares results.** Prepare a group PDF or export approved grades as a CSV file for a compatible learning management system (LMS). The answer score and the teacher’s integrity decision stay separate.
 
 For example, a student might look down to think. A camera observation alone cannot tell the teacher why. It gives the teacher a point in the recording to check before drawing a conclusion.
 
+## Can students use paper?
+
+The teacher can allow paper and require a second camera. Students check both views before starting. The teacher can compare the desk, face and screen recordings at the same moment. Optional analysis highlights possible phones for human review.
+
+**A clear scan cannot rule out phone use.** The default detector located a phone in 59 of 214 [COCO photographs](https://cocodataset.org/#home) labeled with phones. These were general photographs. Accuracy on real exam desks still needs testing. [See camera setup, the scoring method and four detector configurations](docs/desk-camera.md).
+
 ## How large a class can I plan for?
+
+The table covers face and screen recordings.
 
 | Students at once | What we observed |
 |---|---|
@@ -27,7 +35,9 @@ For example, a student might look down to think. A camera observation alone cann
 
 **Six groups of 15 ran one after another** without restarting the services. That adds up to 90 attempts with 15 students active at a time.
 
-These tests used simulated clients on one CPU host. They do not establish a safe class size for a full-length exam with real cameras, microphones and campus Wi-Fi. For a pilot, use the intended devices and exam duration. Check for missed camera samples, delayed answers and gaps in both recordings before increasing the group size.
+**With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](docs/desk-camera.md#classroom-load-with-three-recordings).
+
+These tests used simulated clients on one CPU host. They do not establish a safe class size for a full-length exam with real cameras, microphones and campus Wi-Fi. For a pilot, use the intended devices and exam duration. Check for missed camera samples, delayed answers and gaps in each recording before increasing the group size.
 
 [See the workload, measurements and commands](docs/performance.md#full-rate-camera-processing)
 
@@ -46,7 +56,7 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 
 Choose a group and an exam to see **50 students per page**, including students who never started. The latest attempt appears first, even if it is unfinished. Search by name or login, show only attempts awaiting a decision, or open an earlier recording.
 
-The totals describe the whole group. Download the group CSV for internal review, including unconfirmed results. Use the separate approved-grade export for Moodle. The [teacher guide](web-site/src/pages/guide/index.mdx) explains what each report contains.
+The totals describe the whole group. Download the group CSV for internal review, including unconfirmed results. For an LMS, use the separate [approved-grade CSV](web-site/src/pages/guide/index.mdx#6-export-approved-grades-to-an-lms). The gradebook must be able to match usernames and import scores on a 0–100 scale.
 
 ## What runs where?
 

@@ -16,6 +16,11 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         ClaimsPrincipal user, string? token, int sessionId, int chunkIndex, IFormFile file,
         string stream, double? startOffsetSeconds, double? durationSeconds, CancellationToken ct)
     {
+        if (stream == "desk")
+        {
+            var attempt = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+            if (attempt == null || !attempt.RequiresDeskCamera()) return new(RecordingOutcome.Forbidden);
+        }
         var path = storage.ChunkPath(sessionId, chunkIndex, stream);
         if (stream == "camera") path = storage.LegacyCameraPath(sessionId, chunkIndex) ?? path;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -48,7 +53,7 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
                 session.ReopenReview();
                 await db.SaveChangesAsync();
             }
-            if (stream == "camera") RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value);
+            if (stream is "camera" or "desk") RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream);
             await transaction.CommitAsync();
             return new(RecordingOutcome.Saved, new { status = "saved", sessionId, chunkIndex, stream, sha256 = hash, sizeBytes = file.Length });
         }
@@ -67,20 +72,21 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (!await access.CanCommandAsync(user, sessionId, token, evidence: true)) return new(RecordingOutcome.Forbidden);
         var session = await db.Sessions.FindAsync(sessionId);
         if (session is null || !session.IsFinished) return new(RecordingOutcome.Conflict, new { message = "Submit answers before finalizing evidence." });
+        var requiresDesk = session.RequiresDeskCamera();
+        if (requiresDesk) manifest.TryAdd("desk", 0);
+        else if (manifest.ContainsKey("desk")) return new(RecordingOutcome.Invalid);
         // An earlier client can reconnect after a resumed attempt has already delivered
         // more clips. A stale manifest must never erase the higher known stream counts.
         if (session.EvidenceManifestJson is { } previous)
         {
             var known = JsonSerializer.Deserialize<Dictionary<string,int>>(previous)!;
-            foreach (var stream in new[] { "camera", "screen" })
+            foreach (var stream in manifest.Keys.ToArray())
                 manifest[stream] = Math.Max(manifest[stream], known.GetValueOrDefault(stream));
         }
         var complete = RecordingCoverage.IsComplete(storage, session, manifest);
-        var normalized = JsonSerializer.Serialize(new Dictionary<string, int>
-        {
-            ["camera"] = manifest["camera"],
-            ["screen"] = manifest["screen"]
-        });
+        var counts = new Dictionary<string, int> { ["camera"] = manifest["camera"], ["screen"] = manifest["screen"] };
+        if (requiresDesk) counts["desk"] = manifest["desk"];
+        var normalized = JsonSerializer.Serialize(counts);
         var status = complete ? "Delivered" : "Partial";
         if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status) session.ReopenReview();
         session.EvidenceManifestJson = normalized;

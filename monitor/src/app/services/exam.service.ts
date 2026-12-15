@@ -13,6 +13,8 @@ export interface QuestionDto {
   id?: number;
   text: string;
   points: number;
+  multipleAnswers?: boolean;
+  hasAudio?: boolean;
   correctIndex?: number;
   orderIndex?: number;
   options: QuestionOptionDto[];
@@ -26,6 +28,8 @@ export interface ExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  requireDeskCamera?: boolean;
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;
@@ -61,6 +65,8 @@ export interface CreateExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  requireDeskCamera?: boolean;
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;
@@ -69,6 +75,10 @@ export interface CreateExamDto {
     text: string;
     points: number;
     correctIndex: number;
+    interaction?: {kind: string; rows: {prompt: string; accepted: string[]}[]};
+    written?: boolean;
+    correctIndices?: number[];
+    audioWav?: string;
     orderIndex: number;
     options: string[];
   }[];

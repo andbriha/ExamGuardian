@@ -216,7 +216,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
     if (!this.selectedSession) return;
     this.activeViolationMarker = null;
     this.evidenceError = '';
-    this.player.load(this.selectedSession.sessionId, stream);
+    this.player.load(this.selectedSession.sessionId, stream, this.player.hasVideo ? this.player.captureTime : undefined);
   }
 
   evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }

@@ -161,21 +161,23 @@ QString CoreApiClient::beginRecording(int sessionId, const QString &stream, int 
     }
     return QUrl::fromLocalFile(path).toString();
 }
-void CoreApiClient::finalizeEvidence(int sessionId, int cameraLast, int screenLast) {
+void CoreApiClient::finalizeEvidence(int sessionId, int cameraLast, int screenLast, int deskLast) {
     if (m_store.path().isEmpty())
         return;
-    m_store.entries.append(QJsonObject{{"kind", "finalize"},
+    QJsonObject entry{{"kind", "finalize"},
                                        {"sessionId", QString::number(sessionId)},
                                        {"camera", cameraLast},
-                                       {"screen", screenLast}});
+                                       {"screen", screenLast}};
+    if (deskLast >= 0) entry.insert("desk", deskLast);
+    m_store.entries.append(entry);
     if (persistQueue())
         pumpUploads();
 }
-void CoreApiClient::fetchNextChunkIndex(int sessionId) {
+void CoreApiClient::fetchNextChunkIndex(int sessionId, bool includeDesk) {
     if (m_store.path().isEmpty())
         return;
     m_startingIndices.clear();
-    // Upload receipts may remove local entries while the two server requests are in flight.
+    // Upload receipts may remove local entries while the server requests are in flight.
     for (const auto &value : std::as_const(m_store.entries)) {
         const auto entry = value.toObject();
         if (entry["sessionId"].toString().toInt() != sessionId || !entry.contains("chunkIndex"))
@@ -183,17 +185,17 @@ void CoreApiClient::fetchNextChunkIndex(int sessionId) {
         const auto stream = entry["stream"].toString();
         m_startingIndices[stream] = qMax(m_startingIndices.value(stream), entry["chunkIndex"].toInt());
     }
-    fetchStreamIndex(sessionId, "camera", 0);
+    fetchStreamIndex(sessionId, "camera", includeDesk);
 }
 
-void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, int cameraIndex) {
+void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk) {
     QNetworkRequest req(
         QUrl(clientServerUrl() + QString("/api/video/%1/chunks?stream=%2").arg(sessionId).arg(stream)));
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", m_store.evidenceTokens[QString::number(sessionId)].toString().toUtf8());
     auto *reply = m_manager->get(req);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, sessionId, stream, cameraIndex, attempt = m_attemptToken]() {
+            [this, reply, sessionId, stream, includeDesk, attempt = m_attemptToken]() {
                 if (attempt != m_attemptToken) {
                     reply->deleteLater();
                     return;
@@ -204,9 +206,9 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, int c
                     reply->deleteLater();
                     emit videoUploadFailed(tr("Could not verify the recording position. Check your connection."));
                     if (!status || status == 401 || status == 408 || status == 429 || status >= 500) {
-                        QTimer::singleShot(5000, this, [this, sessionId, attempt] {
+                        QTimer::singleShot(5000, this, [this, sessionId, attempt, includeDesk] {
                             if (attempt == m_attemptToken)
-                                fetchNextChunkIndex(sessionId);
+                                fetchNextChunkIndex(sessionId, includeDesk);
                         });
                     }
                     return;
@@ -214,10 +216,15 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, int c
                 int last = m_startingIndices.value(stream);
                 for (const auto &value : clips.array())
                     last = qMax(last, value.toObject()["chunkIndex"].toInt());
+                m_startingIndices[stream] = last;
                 if (stream == "camera")
-                    fetchStreamIndex(sessionId, "screen", last + 1);
+                    fetchStreamIndex(sessionId, "screen", includeDesk);
+                else if (stream == "screen" && includeDesk)
+                    fetchStreamIndex(sessionId, "desk", true);
                 else
-                    emit recordingReady(cameraIndex, last + 1);
+                    emit recordingReady(m_startingIndices.value("camera") + 1,
+                                        m_startingIndices.value("screen") + 1,
+                                        includeDesk ? m_startingIndices.value("desk") + 1 : 0);
                 reply->deleteLater();
             });
 }
@@ -296,8 +303,9 @@ void CoreApiClient::sendManifest(int queueIndex, const QJsonObject &entry, const
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Evidence-Token", evidenceToken);
     m_uploadInFlight = true;
-    auto *reply = m_manager->post(
-        req, QJsonDocument(QJsonObject{{"camera", entry["camera"]}, {"screen", entry["screen"]}}).toJson());
+    QJsonObject counts{{"camera", entry["camera"]}, {"screen", entry["screen"]}};
+    if (entry.contains("desk")) counts.insert("desk", entry["desk"]);
+    auto *reply = m_manager->post(req, QJsonDocument(counts).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, entry, queueIndex] {
         m_uploadInFlight = false;
         const auto receipt = QJsonDocument::fromJson(reply->readAll()).object();

@@ -23,6 +23,18 @@ describe('EvidencePlayer', () => {
     return { player, api, video, play, pause };
   }
 
+  it('aligns the desk view by time even when its chunk numbers differ', () => {
+    const {player, api, video} = setup();
+    api.getVideoChunks.and.returnValues(of([clip(1, 'face', 60)]), of([clip(4, 'desk', 77)]));
+    player.load(7, 'camera');
+    player.seekToEvent(92);
+    player.load(7, 'desk', player.captureTime);
+    player.onMetadataLoaded();
+    expect(api.getVideoChunks).toHaveBeenCalledWith(7, 'desk');
+    expect(player.index).toBe(4);
+    expect(video.currentTime).toBe(15);
+  });
+
   it('waits for metadata before seeking into the next recording', () => {
     const { player, api, video, play } = setup();
     api.getVideoChunks.and.returnValue(of([clip(1, 'first'), clip(2, 'second', 60)]));

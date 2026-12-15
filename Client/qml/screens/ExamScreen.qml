@@ -11,9 +11,59 @@ Page {
     // Дані завантажуються через ExamVM
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
+    readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
+    readonly property var interaction: currentQuestion?.interaction
+    readonly property bool written: !!currentQuestion && currentQuestion.written === true
+    readonly property bool multiple: !!currentQuestion && currentQuestion.multipleAnswers === true
+    readonly property bool listeningQuestion: !!currentQuestion && currentQuestion.hasAudio === true
+    readonly property int answeredCount: questions ? questions.filter(q =>
+        q.interaction ? q.interaction.prompts.every((_, i) => !!answers[q.id]?.[i]?.trim()) :
+        q.written ? !!(answers[q.id] || "").trim() : q.multipleAnswers ? !!answers[q.id] : answers[q.id] !== undefined).length : 0
+
+    function prompt(question) {
+        if (question?.interaction?.kind !== "gaps") return question?.text || ""
+        let number = 0
+        return question.text.replace(/___/g, () => "[" + (++number) + "]")
+    }
+
+    function stopAudio() {
+        if (ExamVM.listening) ExamVM.listening.stop()
+    }
+    onCurrentIndexChanged: stopAudio()
+    onCanAnswerChanged: if (!canAnswer) stopAudio()
+    Component.onDestruction: stopAudio()
+
+    function selected(value, index) {
+        return multiple ? !!(value & (1 << index)) : value === index
+    }
+
+    function choose(index) {
+        if (!canAnswer || !currentQuestion) return
+        const id = currentQuestion.id
+        recordAnswer(multiple ? (answers[id] || 0) ^ (1 << index) : index)
+        ExamVM.saveAnswers(answers)
+    }
+
+    function recordAnswer(value) {
+        const id = currentQuestion.id
+        const updated = Object.assign({}, answers)
+        updated[id] = value
+        answers = updated
+        if (conflicts[id] !== undefined) {
+            ExamVM.resolveAnswer(String(id))
+            conflicts = ExamVM.answerConflicts()
+        }
+    }
+
+    Timer {
+        id: saveWritten
+        interval: 350
+        onTriggered: if (root.canAnswer) ExamVM.saveAnswers(root.answers)
+    }
+
     property int  currentIndex:   0
     property int  totalSeconds:   ExamVM.durationSeconds
-    property var  answers:        ({})  // { questionId: selectedIndex }
+    property var  answers:        ({})  // Question ID to index, selection mask, text or ordered answer fields
 
     // Таймер
     Timer {
@@ -86,6 +136,7 @@ Page {
             root.questions    = ExamVM.questions
             root.totalSeconds = ExamVM.durationSeconds
             root.answers = ExamVM.savedAnswers
+            response.reload()
             root.conflicts = ExamVM.answerConflicts()
             root.reviewNextConflict()
             root.isLoaded     = true
@@ -124,9 +175,28 @@ Page {
         ExamVM.loadExam()
     }
 
+    Loader {
+        id: pad
+        objectName: "scratchpadLoader"
+        active: root.showQuestions && ExamVM.allowDigitalScratchpad === true
+        visible: active && padButton.checked
+        width: Math.min(root.width * 0.36, 420)
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        sourceComponent: Scratchpad {
+            editable: root.canAnswer && pad.visible
+            attemptId: ExamVM.sessionId
+            onCloseRequested: padButton.checked = false
+        }
+        onActiveChanged: if (!active) padButton.checked = false
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 40
+        anchors.rightMargin: pad.visible ? pad.width + 32 : 40
         spacing: 16
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
@@ -170,7 +240,7 @@ Page {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: "#92400e"
-                text: qsTr("Answers to review: %1. Server answers are selected. Choose an option to confirm.").arg(Object.keys(root.conflicts).length)
+                text: qsTr("Answers to review: %1. Review each local draft and confirm the answer to keep.").arg(Object.keys(root.conflicts).length)
             }
             Button { text: qsTr("Review"); onClicked: root.reviewNextConflict() }
         }
@@ -202,6 +272,16 @@ Page {
                     font.pixelSize: 18
                     font.bold: true
                     color: root.totalSeconds < 300 ? "#E53E3E" : "#2D3748"
+                }
+
+                Button {
+                    id: padButton
+                    objectName: "scratchpadToggle"
+                    visible: pad.active
+                    enabled: root.canAnswer
+                    checkable: true
+                    text: qsTr("Notes")
+                    onClicked: if (checked && pad.item) pad.item.focusEditor()
                 }
 
                 Button {
@@ -242,7 +322,7 @@ Page {
                 textFormat: Text.PlainText
                 anchors { fill: parent; margins: 20 }
                 text: root.questions.length > 0
-                      ? root.questions[root.currentIndex].text
+                      ? root.prompt(root.currentQuestion)
                       : "Завантаження..."
                 font.pixelSize: 16
                 wrapMode: Text.WordWrap
@@ -251,55 +331,164 @@ Page {
         }
 
         // Варіанти відповідей
-        Rectangle {
+        Label {
+            visible: root.showQuestions && root.listeningQuestion
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: qsTr("Use headphones if allowed. Microphone monitoring continues during playback.")
+        }
+
+        RowLayout {
+            visible: root.showQuestions && (root.multiple || root.listeningQuestion)
+            Layout.fillWidth: true
+            Button {
+                objectName: "playListening"
+                visible: root.listeningQuestion
+                readonly property string playback: ExamVM.listening ? ExamVM.listening.state : "idle"
+                text: playback === "loading" ? qsTr("Loading audio…")
+                    : playback === "playing" ? qsTr("Stop audio")
+                    : playback === "error" ? qsTr("Retry audio") : qsTr("Play audio")
+                enabled: root.canAnswer && playback !== "loading"
+                onClicked: {
+                    if (playback === "playing") root.stopAudio()
+                    else ExamVM.playQuestionAudio(root.currentQuestion.id)
+                }
+            }
+            Label {
+                visible: root.multiple
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Select all correct answers. Only an exact match earns points.")
+            }
+        }
+
+        InteractionFields {
+            visible: root.showQuestions && !!root.interaction
+            enabled: root.canAnswer
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.showQuestions
-            color: "transparent"
+            task: root.interaction
+            response: root.interaction ? root.answers[root.currentQuestion.id] : undefined
+            draft: root.interaction ? root.conflicts[root.currentQuestion.id] : undefined
+            onEdited: values => {
+                if (!root.canAnswer || !root.interaction) return
+                root.recordAnswer(values)
+                if (root.interaction.kind === "matching") ExamVM.saveAnswers(root.answers)
+                else saveWritten.restart()
+            }
+        }
 
+        ColumnLayout {
+            visible: root.showQuestions && root.written
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            readonly property var draft: root.written ? root.conflicts[root.currentQuestion.id] : undefined
+            id: writing
+            RowLayout {
+                visible: writing.draft !== undefined
+                Button {
+                    text: qsTr("Use local draft")
+                    enabled: root.canAnswer
+                    onClicked: { response.restoring = true; response.text = writing.draft; response.restoring = false; response.saveText() }
+                }
+                Button {
+                    text: qsTr("Keep server text")
+                    enabled: root.canAnswer
+                    onClicked: response.saveText()
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 80
+                visible: writing.draft !== undefined
+                TextArea {
+                    readOnly: true
+                    text: writing.draft ?? ""
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea {
+                    id: response
+                    objectName: "writtenResponse"
+                    placeholderText: qsTr("Write your answer here")
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    readOnly: !root.canAnswer
+                    property bool restoring: false
+                    function reload() {
+                        restoring = true
+                        clear()
+                        text = root.currentQuestion?.written ? root.answers[root.currentQuestion.id] || "" : ""
+                        restoring = false
+                    }
+                    function saveText() {
+                        if (restoring || !root.canAnswer || !root.written) return
+                        if (text.length > 4000) {
+                            remove(4000, text.length)
+                            return
+                        }
+                        root.recordAnswer(text)
+                        saveWritten.restart()
+                    }
+                    onTextChanged: saveText()
+                    Connections {
+                        target: root
+                        function onCurrentQuestionChanged() { response.reload() }
+                    }
+                }
+            }
+            Label { text: qsTr("Graded by your instructor (%1 of 4000 characters)").arg(response.text.length) }
+        }
+
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.showQuestions && !root.written && !root.interaction
+            clip: true
+            contentWidth: availableWidth
             Column {
-                width: parent.width * 0.75
-                spacing: 12
-
+                width: parent.width
+                spacing: 8
                 Repeater {
-                    model: root.questions.length > 0
-                           ? root.questions[root.currentIndex].options
-                           : []
-
-                    delegate: RadioDelegate {
-                        objectName: "answerOption" + modelData.orderIndex
-                        enabled: root.canAnswer
-                        width:         parent.width
-                        text: {
-                            const question = root.questions[root.currentIndex]
-                            const draft = question && root.conflicts[question.id]
-                            return draft === modelData.orderIndex ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
-                        }
-                        font.pixelSize: 15
-                        checked: {
-                            if (!root.questions || root.questions.length <= root.currentIndex) return false;
-                            let q = root.questions[root.currentIndex];
-                            return q && root.answers[q.id] === modelData.orderIndex;
-                        }
-                        onClicked: {
-                            if (!root.questions || root.questions.length <= root.currentIndex) return;
-                            let q = root.questions[root.currentIndex];
-                            if (!q) return;
-                            let updated = Object.assign({}, root.answers);
-                            updated[q.id] = modelData.orderIndex;
-                            root.answers = updated;
-                            if (root.conflicts[q.id] !== undefined) {
-                                ExamVM.resolveAnswer(String(q.id))
-                                root.conflicts = ExamVM.answerConflicts()
+                    model: root.currentQuestion ? root.currentQuestion.options : []
+                    delegate: Loader {
+                        id: option
+                        required property var modelData
+                        width: parent.width
+                        readonly property int number: modelData.orderIndex
+                        readonly property string label: root.currentQuestion && root.selected(root.conflicts[root.currentQuestion.id], number)
+                            ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
+                        readonly property bool chosen: !!root.currentQuestion && root.selected(root.answers[root.currentQuestion.id], number)
+                        sourceComponent: root.multiple ? check : radio
+                        Component {
+                            id: check
+                            CheckDelegate {
+                                objectName: "answerOption" + option.number
+                                enabled: root.canAnswer
+                                text: option.label
+                                checked: option.chosen
+                                onClicked: root.choose(option.number)
                             }
-                            ExamVM.saveAnswers(root.answers);
+                        }
+                        Component {
+                            id: radio
+                            RadioDelegate {
+                                objectName: "answerOption" + option.number
+                                enabled: root.canAnswer
+                                text: option.label
+                                checked: option.chosen
+                                onClicked: root.choose(option.number)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Навігація
         RowLayout {
             Layout.fillWidth: true
 
@@ -312,7 +501,7 @@ Page {
             Item { Layout.fillWidth: true }
 
             Label {
-                text: Object.keys(root.answers).length +
+                text: root.answeredCount +
                       " / " + root.questions.length + " відповідей"
                 color: "#718096"
                 font.pixelSize: 14
@@ -347,7 +536,7 @@ Page {
         modal: true
         standardButtons: Dialog.Yes | Dialog.No
         Label {
-            text: "Відповіли на " + Object.keys(root.answers).length +
+            text: "Відповіли на " + root.answeredCount +
                   " з " + root.questions.length + " питань.\nПродовжити?"
             wrapMode: Text.WordWrap
         }

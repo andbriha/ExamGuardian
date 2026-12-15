@@ -58,6 +58,18 @@ Page {
         Label { text: "Книги: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("book") >= 0 ? "дозволено" : "позначаються") + ". Додатковий ноутбук: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("laptop") >= 0 ? "дозволено" : "позначається"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: "Телефон: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("cell_phone") >= 0 ? "дозволено правилами цього іспиту" : "приберіть до початку іспиту"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: "Чернетка та інші матеріали — за попередньо погодженими правилами викладача. До початку перевірте камеру й мікрофон та закрийте програми, зазначені на екрані перевірки середовища. Якщо потрібні особливі умови, узгодьте їх до старту."; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Label {
+            visible: ExamVM.selectedExam.requireDeskCamera === true
+            text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. Your instructor can review the desk video.")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        Label {
+            visible: ExamVM.selectedExam.allowDigitalScratchpad === true
+            text: qsTr("You can use the built-in scratchpad. Notes are visible on the screen recording. They are not answers and are lost when the app closes or the attempt ends. Enter your answers separately.")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
         CheckBox {
             id: checkAgree
             text: "Я розумію умови, надаю дозволи та погоджуюсь"

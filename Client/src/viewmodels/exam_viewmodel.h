@@ -10,6 +10,7 @@
 #include "input_blocker.h"
 #include "auth_service.h"
 #include "answer_sync.h"
+#include "listening_player.h"
 #include "exams/exam_catalog.h"
 #include "exams/interruption_client.h"
 
@@ -19,8 +20,11 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(QString userLogin READ userLogin NOTIFY userChanged)
     Q_PROPERTY(QString userRole  READ userRole  NOTIFY userChanged)
     Q_PROPERTY(QString authToken READ authToken NOTIFY userChanged)
+    Q_PROPERTY(ListeningPlayer* listening READ listening CONSTANT)
     Q_PROPERTY(QVariantList questions READ questions NOTIFY examLoaded)
     Q_PROPERTY(int durationSeconds READ durationSeconds NOTIFY examLoaded)
+    Q_PROPERTY(bool requireDeskCamera READ requireDeskCamera NOTIFY examLoaded)
+    Q_PROPERTY(bool allowDigitalScratchpad READ allowDigitalScratchpad NOTIFY examLoaded)
     Q_PROPERTY(QString examTitle READ examTitle NOTIFY examLoaded)
     Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
     Q_PROPERTY(QVariantList availableExams READ availableExams NOTIFY availableExamsChanged)
@@ -36,6 +40,8 @@ public:
     Q_INVOKABLE void reportFocusLoss();
     Q_INVOKABLE void reportEnvironmentObservation(const QString &type, const QString &details);
     Q_INVOKABLE void login(const QString &login, const QString &password);
+    ListeningPlayer *listening() { return &m_listening; }
+    Q_INVOKABLE void playQuestionAudio(int questionId);
     Q_INVOKABLE void loadExam();
     Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
@@ -63,6 +69,9 @@ public:
 
     QVariantList questions() const { return m_questions; }
     int durationSeconds() const { return qMax(0, m_durationSeconds - (m_sessionClock.isValid() ? int(m_sessionClock.elapsed()/1000) : 0)); }
+    Q_INVOKABLE void setDeskCameraReady(bool ready) { m_deskCameraReady = ready; }
+    bool requireDeskCamera() const { return m_requireDeskCamera; }
+    bool allowDigitalScratchpad() const { return m_allowDigitalScratchpad; }
     QString examTitle() const { return m_examTitle; }
     int sessionId() const { return m_sessionId; }
 
@@ -96,6 +105,7 @@ private:
     AuthService  m_auth;
     QTimer m_refreshTimer;
     QNetworkAccessManager m_net;
+    ListeningPlayer m_listening;
     ExamCatalog m_catalog;
     InterruptionClient m_interruptions;
 
@@ -114,6 +124,9 @@ private:
     QString m_attemptToken;
     QString m_evidenceToken;
     int m_examId = 0;
+    bool m_deskCameraReady = false;
+    bool m_requireDeskCamera = false;
+    bool m_allowDigitalScratchpad = false;
     int m_sessionId = 0;
     QDateTime m_examStartTime;
     QElapsedTimer m_sessionClock;

@@ -32,6 +32,9 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (await db.Sessions.AnyAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && s.IntegrityVerdict == ExamSession.Retake))
             throw new InvalidOperationException("Access to this exam has been closed.");
         var now = DateTime.UtcNow;
+        if (dto.QuestionFormatVersion < 1 && exam.Questions.Any(q =>
+            q.Options.Count == 0 || q.MultipleAnswers || q.AudioHash != null))
+            throw new InvalidOperationException("Update the desktop client to use this exam's question formats.");
         var scheduledStart=exam.ScheduledStartTime ?? exam.CreatedAt;
         var scheduledEnd=scheduledStart.AddMinutes(exam.DurationMinutes);
         if (now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");
@@ -77,9 +80,11 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.AdmissionId ??= dto.AdmissionId;
         if(session.DeadlineUtc is null || session.DeadlineUtc > scheduledEnd) session.DeadlineUtc=scheduledEnd;
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
+        if (session.RequiresDeskCamera() && !dto.DeskCameraReady)
+            throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return session.ToDto();
+        return session.ToDto(includeWritten: true);
     }
 
     private async Task<ExamSession> OwnSession(Guid studentId, int id) {
@@ -89,7 +94,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         return session;
     }
 
-    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, int> answers, string clientId)
+    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, JsonElement> answers, string clientId)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
@@ -101,7 +106,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         s.SavedAnswersJson = JsonSerializer.Serialize(answers);
         s.LastSeenAt = DateTime.UtcNow;
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto();
+        return s.ToDto(includeWritten: true);
     }
 
     public async Task<ExamSessionDto> SubmitAsync(Guid studentId, int examId, SubmitAnswersDto dto)
@@ -110,7 +115,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{dto.SessionId})");
         var s = await OwnSession(studentId, dto.SessionId);
         if (s.ExamId != examId) throw new ArgumentException("Session does not belong to this exam.");
-        if (s.IsFinished) { await tx.CommitAsync(); return s.ToDto(); }
+        if (s.IsFinished) { await tx.CommitAsync(); return s.ToDto(includeWritten: true); }
         var deadline = s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes);
         var timedOut = DateTime.UtcNow >= deadline;
         if (dto.DeadlineSubmission && !timedOut) throw new InvalidOperationException("The deadline has not elapsed.");
@@ -125,15 +130,14 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             s.IntegrityNotes = "The attempt did not resume before the deadline.";
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return s.ToDto();
+            return s.ToDto(includeWritten: true);
         }
         SessionGrading.Grade(s, dto.Answers, timedOut);
         s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
         s.EndTime = timedOut ? deadline : DateTime.UtcNow;
         s.IsFinished = true;
-        s.Status = timedOut ? "TimedOut" : "Completed";
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto();
+        return s.ToDto(includeWritten: true);
     }
 
     public async Task<ExamSessionDto> HeartbeatAsync(Guid studentId, int sessionId, string clientId)

@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface ExamSessionDto {
+  requireDeskCamera?: boolean;
   id: number;
   reviewVersion?: string;
   identityVerificationSkipped?: boolean;
@@ -79,5 +80,11 @@ export class SessionService {
     return this.http.post(`${this.apiUrl}/${id}/interruption/decision`, {allow, notes, at});
   }
   terminate(id: number): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/terminate`, {}); }
+  written(id: number) {
+    return this.http.get<{id: number; prompt: string; answer: string; maximum: number}[]>(`${this.apiUrl}/${id}/written`);
+  }
+  gradeWritten(id: number, awards: Record<number, number>, expectedVersion: string) {
+    return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/written`, {awards, expectedVersion});
+  }
   review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
 }

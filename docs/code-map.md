@@ -47,7 +47,7 @@ The [player tests](../monitor/src/app/services/evidence-player.spec.ts) cover de
 |---|---|
 | Starting an attempt, rotating recordings and waiting for both streams to close | [ExamSession](../Client/qml/session/ExamSession.qml) |
 | Camera preview, microphone and screen capture | [ExamCapture](../Client/qml/session/ExamCapture.qml) |
-| Reserving and closing individual camera or screen files | [RecordingStream](../Client/qml/session/RecordingStream.qml) |
+| Reserving and closing individual face, screen or desk files | [RecordingStream](../Client/qml/session/RecordingStream.qml) |
 | Periodic environment checks during an attempt | [EnvironmentMonitor](../Client/qml/session/EnvironmentMonitor.qml) |
 | Exam cards, selection lookup and server time | [ExamCatalog](../Client/src/network/exams/exam_catalog.cpp) |
 | A student's explanation and optional photo after an interruption | [InterruptionClient](../Client/src/network/exams/interruption_client.cpp) |
@@ -55,7 +55,7 @@ The [player tests](../monitor/src/app/services/evidence-player.spec.ts) cover de
 | Checking unfinished recordings one at a time after restart | [RecordingRecovery](../Client/src/network/recordings/recording_recovery.cpp) |
 | Sending clips, observations and finalization requests, then checking receipts | [CoreApiClient](../Client/src/network/core_api_client.cpp) |
 
-The [catalog tests](../Client/tests/exam_catalog_test.cpp) check that a clock update leaves unchanged exam cards in place. The [recording tests](../Client/tests/upload_queue_test.cpp) cover interrupted uploads, switching students and independent camera and screen numbering. A local clip is removed only after the server confirms its contents and the client saves the updated queue.
+The [catalog tests](../Client/tests/exam_catalog_test.cpp) check that a clock update leaves unchanged exam cards in place. The [recording tests](../Client/tests/upload_queue_test.cpp) cover interrupted uploads, switching students and independent face, screen and desk numbering. A local clip is removed only after the server confirms its contents and the client saves the updated queue.
 
 The [recording lifecycle tests](../Client/tests/session/tst_recording.qml) use simulated recorders to reproduce delayed stops, a full disk and a deadline that passes before recording starts. They check that finalization happens once, with the last allocated index for each stream.
 
@@ -88,3 +88,24 @@ The [Qt delivery test](../Client/tests/continuous_frame_test.cpp) uses a local H
 | Exam audio, duplicate packets and gaps | [Audio route](../Inference/api/routes/audio.py), [PCM window](../Inference/core/audio/window.py) and [audio pipeline](../Inference/core/audio/pipeline.py) |
 
 The [Qt capture tests](../Client/tests/verification_capture_test.cpp) check that a late challenge cannot restart pronunciation after verification stops. The [Python route tests](../Inference/tests/test_continuous_routes.py) check that a repeated audio packet produces only one analysis and one receipt.
+
+
+## Trace a paper exam
+
+To check the documentation after changing a workflow, run `npm run check:docs` from `web-site/` after installing the locked dependencies with `npm ci`. This command parses Mermaid diagrams, builds Astro pages and checks local links and fragment IDs in the generated HTML. It does not test external URLs or visual layout.
+
+| If the problem concerns | Start here | Then check |
+| --- | --- | --- |
+| Primary input missing or duplicate cameras | [Camera selection](../Client/qml/screens/CameraCheckDialog.qml) | [Live preview](../Client/qml/screens/CameraPreview.qml) |
+| Recording stops when rotating clips | [Session coordinator](../Client/qml/session/ExamSession.qml) | [Capture sources](../Client/qml/session/ExamCapture.qml) and [stream lifecycle](../Client/qml/session/RecordingStream.qml) |
+| A file arrived but delivery remains Partial | [Manifest handling](../Core/Core/Services/Recordings/RecordingService.cs) | [Coverage calculation](../Core/Core/Services/Recordings/RecordingCoverage.cs) |
+| A desk interval is missing | [Review jobs](../Core/Core/Services/Recordings/RecordingReview.cs) | [Recording worker](../Inference/core/recording_review.py) and [detector](../Inference/models/object_detector.py) |
+| Two views open at different times | [Playback](../monitor/src/app/services/evidence-player.ts) | [Time mapping tests](../monitor/src/app/services/evidence-player.spec.ts) |
+
+## Trace a question from creation to grading
+
+1. [Draft question types](../monitor/src/app/pages/setup/exam-builder/question-types.ts) define editor rows. [Listening conversion](../monitor/src/app/pages/setup/exam-builder/listening-audio.ts) prepares the WAV payload.
+2. [Exam creation](../Core/BusinessLogicLayer/Services/Exams/ExamService.cs) validates the question. [InteractionKey](../Core/BusinessLogicLayer/DTOs/Exam/InteractionKey.cs) separates the accepted answers from the student view.
+3. [SessionSnapshot](../Core/BusinessLogicLayer/Services/Sessions/SessionSnapshot.cs) freezes the question and shuffles matching choices. [ExamSessionQueries](../Core/BusinessLogicLayer/Services/Sessions/ExamSessionQueries.cs) prepares the student response.
+4. [ExamScreen](../Client/qml/screens/ExamScreen.qml) displays the prompt and [AnswerSync](../Client/src/network/answer_sync.cpp) reconciles local and server state.
+5. [SessionGrading](../Core/BusinessLogicLayer/Services/Sessions/SessionGrading.cs) calculates objective marks. [SessionReviewService](../Core/BusinessLogicLayer/Services/Sessions/SessionReviewService.cs) applies written marks and records review history. [GroupResultsService](../Core/Core/Exports/GroupResultsService.cs) aggregates the saved marks for reports.

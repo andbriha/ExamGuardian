@@ -79,7 +79,9 @@ export class GroupResultsComponent {
   }
 
   load() { this.retry.update(value => value + 1); }
-  score(s?: ExamSessionDto) { return s?.isFinished && s.scoreCalculated && ['Completed', 'TimedOut'].includes(s.status) ? `${s.score}/100` : '—'; }
+  score(s?: ExamSessionDto) {
+    if (s && ['PendingGrading', 'TimedOutPendingGrading'].includes(s.status)) return 'Awaiting marks';
+    return s?.isFinished && s.scoreCalculated && ['Completed', 'TimedOut'].includes(s.status) ? `${s.score}/100` : '—'; }
   selectGroup() { this.page.set(1); this.examId.set(0); this.search.set(''); this.pendingOnly.set(false); }
   download() {
     const group = this.group();

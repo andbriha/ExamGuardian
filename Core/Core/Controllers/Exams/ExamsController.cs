@@ -111,7 +111,7 @@ public class ExamsController : ControllerBase
             dto.ClientId=await _access.CommandClientIdAsync(User,dto.SessionId,Request.Headers["X-Session-Token"]);
             if (dto.ClientId is null) return Forbid();
             var session = await _sessionService.SubmitAsync(SessionAccess.UserId(User), id, dto);
-            var score = session.Score;
+            double? score = session.Status is "PendingGrading" or "TimedOutPendingGrading" ? null : session.Score;
             return Ok(new { score, session });
         }
         catch (KeyNotFoundException ex)

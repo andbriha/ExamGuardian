@@ -13,11 +13,13 @@ namespace DataAccessLayer.Data
         public DbSet<Exam> Exams => Set<Exam>();
         public DbSet<ExamSession> Sessions => Set<ExamSession>();
         public DbSet<ViolationAlert> Violations => Set<ViolationAlert>();
+        public DbSet<QuestionAudio> QuestionAudio => Set<QuestionAudio>();
         public DbSet<Question> Questions => Set<Question>();
         public DbSet<QuestionOption> QuestionOptions => Set<QuestionOption>();
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<QuestionAudio>().HasKey(a => a.QuestionId);
             modelBuilder.Entity<AuthSession>().HasKey(s => s.Id);
             modelBuilder.Entity<AuthSession>().HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<AuthSession>().Property(s => s.CredentialStamp).HasMaxLength(64);

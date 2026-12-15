@@ -1,9 +1,14 @@
 using System.Text.Json;
+using BusinessLogicLayer.DTOs.Exam;
 using DataAccessLayer.Entities;
 
 namespace BusinessLogicLayer.Services.Sessions;
 
-public record SessionQuestion(int Id, int Points, int CorrectIndex, int OptionCount, string? Text = null, string[]? Options = null, string ReportCategory = "Тестові завдання");
+public record SessionQuestion(int Id, int Points, int CorrectIndex, int OptionCount, string? Text = null, string[]? Options = null, string ReportCategory = "Тестові завдання", bool MultipleAnswers = false, string? AudioHash = null, InteractionKey? Interaction = null, string[]? ShuffledChoices = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Written => OptionCount == 0 && Interaction == null;
+}
 
 internal static class SessionSnapshot
 {
@@ -13,12 +18,18 @@ internal static class SessionSnapshot
         exam.Description,
         exam.DurationMinutes,
         exam.PassingScore,
+        exam.RequireDeskCamera,
+        exam.AllowDigitalScratchpad,
         exam.AllowSpeech,
         exam.FlagHeadMovement,
         AllowedObjects = JsonSerializer.Deserialize<List<string>>(exam.AllowedObjectsJson),
-        Questions = exam.Questions.OrderBy(q => q.OrderIndex).Select(q => new SessionQuestion(
+        Questions = exam.Questions.OrderBy(q => q.OrderIndex).Select(q =>
+        {
+            var key = InteractionKey.Read(q.InteractionJson);
+            return new SessionQuestion(
             q.Id, q.Points, q.CorrectIndex, q.Options.Count, q.Text,
-            q.Options.OrderBy(o => o.OrderIndex).Select(o => o.Text).ToArray(), q.ReportCategory))
+            q.Options.OrderBy(o => o.OrderIndex).Select(o => o.Text).ToArray(), q.ReportCategory, q.MultipleAnswers, q.AudioHash, key, InteractionKey.ShuffleChoices(key));
+        })
     });
 
     public static List<SessionQuestion> Questions(string? json)

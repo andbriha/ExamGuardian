@@ -1,6 +1,6 @@
 import { ExamSessionDto } from '../../../services/session.service';
 
-export function verdictLabel(verdict?: string): string { return ({Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Очікує висновку',Accepted:'Перевірено: прийнято',Rejected:'Добросовісність не підтверджено',Inconclusive:'Недостатньо доказів'} as Record<string,string>)[verdict || 'UnderReview'] || 'Очікує висновку'; }
+export function verdictLabel(verdict?: string): string { return ({WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Очікує висновку',Accepted:'Перевірено: прийнято',Rejected:'Добросовісність не підтверджено',Inconclusive:'Недостатньо доказів'} as Record<string,string>)[verdict || 'UnderReview'] || 'Очікує висновку'; }
 
 export function printAttempt(s: ExamSessionDto): void {
   if (!s.isFinished) return;
@@ -17,6 +17,9 @@ export function printAttempt(s: ExamSessionDto): void {
   if (s.status === "TerminatedByProctor") {
     status = 'aborted';
     statusText = 'Припинено викладачем';
+  } else if (['PendingGrading', 'TimedOutPendingGrading'].includes(s.status)) {
+    status = 'unknown';
+    statusText = 'Awaiting written marks';
   } else if (s.scoreCalculated === false) {
     status = "unknown"; statusText="Історичний бал потребує перевірки";
   } else if (score >= (s.passingScoreAtStart ?? 60)) {

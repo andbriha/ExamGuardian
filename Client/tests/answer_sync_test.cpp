@@ -1,3 +1,4 @@
+#include <QJsonArray>
 #include "answer_sync.h"
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -162,6 +163,27 @@ private slots:
         QTRY_COMPARE(bodies.size(), 3);
         respond(2, R"({"id":7,"savedAnswers":{"1":1,"2":2,"3":2,"4":0}})");
         QTRY_VERIFY(!QFile::exists(path));
+    }
+
+    void restoreOrderedAnswerFields() {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version":1,"session":7,"base":{},"answers":{"1":["one",""],"2":["X","Y"]}})");
+        file.close();
+        const auto merged = sync.begin(7, path, {{"2", QJsonArray{"Y", "X"}}});
+        QCOMPARE(merged.value("1").toStringList(), QStringList({"one", ""}));
+        QCOMPARE(sync.conflicts().value("2").toStringList(), QStringList({"X", "Y"}));
+    }
+
+    void recoverWrittenDraftAndKeepServerConflict() {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version":1,"session":7,"base":{"1":"old"},"answers":{"1":"edited","2":"draft"}})");
+        file.close();
+        const auto merged = sync.begin(7, path, {{"1", "server"}});
+        QCOMPARE(merged.value("1").toString(), "server");
+        QCOMPARE(merged.value("2").toString(), "draft");
+        QCOMPARE(sync.conflicts().value("1").toString(), "edited");
     }
 
     void legacyDraftNeverReplacesDifferentServerChoice() {

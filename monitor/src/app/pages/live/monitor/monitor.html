@@ -60,7 +60,9 @@
 
       <div *ngIf="previewUrl"><h3>Останній кадр камери</h3><img [src]="previewUrl" alt="Останній отриманий кадр вибраної сесії" style="max-width:100%;max-height:240px"><p>Час отримання: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'невідомий' }}. Кадр може бути застарілим при втраті зв’язку.</p></div>
       <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" (click)="terminateSelected()">Припинити спробу</button>
-      <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Запис екрана</button></div>
+      <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Запис екрана</button>@if (exam?.requireDeskCamera) {
+        <button class="cs-btn" [class.active]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
+      }</div>
       <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
       @if (selectedSession?.resumeRequested) {
         <button [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(selectedSession!.sessionId)">Review interruption</button>
@@ -78,7 +80,7 @@
             @for (interval of review.intervals; track interval.start) {
               <span>{{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.start) }} –
                 {{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.end) }}
-                {{ interval.reason === 'no_face' ? 'Face not detected' : interval.reason === 'multiple_faces' ? 'Multiple faces' : 'Image unclear' }} · </span>
+                {{ interval.reason === 'cell_phone' ? 'Possible phone on desk' : interval.reason === 'no_face' ? 'Face not detected' : interval.reason === 'multiple_faces' ? 'Multiple faces' : 'Image unclear' }} · </span>
             }
           </section>
         }

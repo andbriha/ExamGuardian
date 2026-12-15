@@ -83,13 +83,23 @@ void ExamViewModel::requestResume(int sessionId, const QString &reason, const QU
     m_interruptions.requestResume(m_token, sessionId, reason, photo);
 }
 
+void ExamViewModel::playQuestionAudio(int questionId) {
+    if (questionId <= 0 || m_sessionId <= 0 || m_submitted || durationSeconds() <= 0) return;
+    const auto path = QString("/api/Exams/%1/questions/%2/audio").arg(m_examId).arg(questionId);
+    QNetworkRequest request(QUrl(clientServerUrl() + path));
+    request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
+    request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    m_listening.play(m_net, request, questionId);
+}
+
 void ExamViewModel::loadExam() {
+    m_listening.stop();
     if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Спочатку оберіть іспит та пройдіть перевірку особи."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
@@ -129,6 +139,8 @@ void ExamViewModel::loadExam() {
         connect(detailReply, &QNetworkReply::finished, this, [this,detailReply]() {
             if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(detailReply->errorString()); detailReply->deleteLater(); return; }
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
+            m_requireDeskCamera = exam["requireDeskCamera"].toBool();
+            m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
             m_examTitle = exam["title"].toString();
             m_questions = exam["questions"].toArray().toVariantList();
             if (m_questions.isEmpty()) emit examLoadFailed("В іспиті немає доступних запитань.");
@@ -176,10 +188,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
 
-    QJsonObject answersJson;
-    for (auto it = answers.begin(); it != answers.end(); ++it) {
-        answersJson.insert(it.key(), it.value().toInt());
-    }
+    const auto answersJson = QJsonObject::fromVariantMap(answers);
 
     QJsonObject body;
     body["sessionId"] = m_sessionId;
@@ -202,6 +211,11 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
             }
             m_submitted = true;
             m_answerSync.finish(session["savedAnswers"].toObject());
+            if (session["status"].toString().endsWith("PendingGrading")) {
+                emit submitFinished(true, "Responses submitted. Your instructor will grade the written answers.");
+                reply->deleteLater();
+                return;
+            }
             if (!session["scoreCalculated"].toBool()) {
                 emit submitFinished(true,"Спробу завершено без розрахованого бала. Результат потребує розбору викладача.");
                 reply->deleteLater(); return;

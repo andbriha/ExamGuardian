@@ -20,6 +20,20 @@
   @if (review; as session) {
     <section class="workflow-panel" aria-labelledby="review-heading">
       <h3 id="review-heading">Рішення викладача · {{ session.studentName }} · спроба #{{ session.id }}</h3>
+      @if (responses.length && session.integrityVerdict !== 'Retake') {
+        <fieldset [disabled]="reviewSaving">
+          <legend>Grade written responses</legend>
+          @for (row of responses; track row.id) {
+            <h4>{{ row.prompt }}</h4>
+            <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ row.answer || 'No answer submitted' }}</p>
+            <label>Points out of {{ row.maximum }}
+              <input type="number" min="0" step="1" [max]="row.maximum" [(ngModel)]="row.mark" [ngModelOptions]="{standalone: true}">
+            </label>
+          }
+          <p>Check each mark before saving. Saved marks are final.</p>
+          <button type="button" (click)="gradeWritten()" [disabled]="!validMarks">Save final marks</button>
+        </fieldset>
+      }
       <p>{{ session.examTitle }} · Академічний бал: {{ session.scoreCalculated ? session.score + '/100' : 'Не розраховано' }}</p>
       <label *ngIf="needsRecordingCheck && reviewVerdict === 'Accepted'">
         <input type="checkbox" [(ngModel)]="recordingChecked"> I checked the camera and screen recordings, including any flagged clips and approved interruptions.

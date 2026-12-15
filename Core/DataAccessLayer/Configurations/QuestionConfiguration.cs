@@ -9,6 +9,8 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
     public void Configure(EntityTypeBuilder<Question> builder)
     {
         builder.HasKey(q => q.Id);
+        builder.HasOne(q => q.Audio).WithOne().HasForeignKey<QuestionAudio>(a => a.QuestionId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.Property(q => q.ReportCategory).HasMaxLength(80).HasDefaultValue("Тестові завдання");
 
         // Текст питання може бути довгим, виділяємо достатньо місця

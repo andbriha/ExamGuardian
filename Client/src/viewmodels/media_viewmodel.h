@@ -21,10 +21,10 @@ public:
     Q_INVOKABLE void startContinuousProctoring(int elapsedSeconds);
     Q_INVOKABLE void stopContinuousProctoring();
 
-    Q_INVOKABLE void prepareRecording() { m_coreApi.fetchNextChunkIndex(m_sessionId); }
+    Q_INVOKABLE void prepareRecording(bool includeDesk) { m_coreApi.fetchNextChunkIndex(m_sessionId, includeDesk); }
     Q_INVOKABLE void uploadExamVideoChunk(const QString &filePath, int chunkIndex, const QString &stream, double startOffsetSeconds, double durationSeconds);
     Q_INVOKABLE QString beginVideoChunk(const QString &stream, int chunkIndex, double offsetSeconds);
-    Q_INVOKABLE void finalizeEvidence(int cameraLast, int screenLast) { m_coreApi.finalizeEvidence(m_sessionId, cameraLast, screenLast); }
+    Q_INVOKABLE void finalizeEvidence(int cameraLast, int screenLast, int deskLast) { m_coreApi.finalizeEvidence(m_sessionId, cameraLast, screenLast, deskLast); }
 
     Q_INVOKABLE void setAuthToken(const QString &token);
     Q_INVOKABLE void setSessionId(int sessionId);
@@ -43,7 +43,7 @@ signals:
     void videoUploadFinished();
     void pendingUploadsChanged(int count);
     void videoUploadFailed(const QString &message);
-    void recordingReady(int cameraIndex, int screenIndex);
+    void recordingReady(int cameraIndex, int screenIndex, int deskIndex);
     void evidenceFinalized(const QString &status);
     void analysisStatusChanged(const QString &message);
     void cameraAvailabilityChanged(bool available);

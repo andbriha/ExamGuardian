@@ -27,9 +27,9 @@ Core is the authority for attempts. AI validates active attempts with Core; it d
 
 1. The examiner creates accounts, reference photos, an exam, and its policy.
 2. The client requests an identity/pose challenge. Successful verification allows signed admission.
-3. Core freezes the exam definition and controls timing. The client submits answers and captures camera/screen clips; AI receives frames/audio through Nginx.
+3. Core freezes the exam definition and controls timing. The client saves answers and records the face, screen and optional desk view. AI receives live samples through Nginx.
 4. AI observations reach Core through a durable outbox. The examiner panel polls Core and loads authorized previews and recordings.
-5. Submission finalizes the academic result. Evidence can continue arriving; the examiner reviews it separately.
+5. Submission freezes the answers. Core scores objective questions immediately. Written work awaits examiner marks. Evidence can continue arriving and is reviewed separately.
 
 [Runtime sequences](/docs/08-runtime-view) explain the detailed transitions. Resume preserves the original deadline, and late evidence can reopen review without changing the score.
 
@@ -45,6 +45,6 @@ Both profiles run the same examination logic with separate Compose projects, set
 
 ## Boundaries to keep in mind
 
-The panel uses REST polling, not SignalR/WebSocket video. AI models share a bounded analysis slot; horizontal scaling and classroom capacity are not established by startup tests. OS checks are not an absolute sandbox, and automated observations do not establish cheating.
+The panel polls Core over HTTP. AI models share bounded capacity. Use a rehearsal to measure live coverage and recording review delays. OS checks are not an absolute sandbox, and automated observations do not establish cheating.
 
-Read [current implementation & validation](/docs/11-current-contract) before treating design chapters or the [roadmap](/docs/10-system-improvements) as delivered behavior.
+See [current capabilities and limits](/docs/11-current-contract) and [performance measurements](/docs/performance). The [source code map](https://github.com/andbriha/ExamGuardian/blob/dev/docs/code-map.md) lists the files behind each workflow.

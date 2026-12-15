@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
             await runtime.warmup(liveness, detector)
             app.state.model_hashes=verify_weights(require_all=True)
             worker = asyncio.create_task(delivery_loop())
-            reviews = asyncio.create_task(run_reviews(liveness, live_busy))
+            reviews = asyncio.create_task(run_reviews(liveness, live_busy, detector))
             try:
                 yield {"frame_runtime": runtime}
             finally:

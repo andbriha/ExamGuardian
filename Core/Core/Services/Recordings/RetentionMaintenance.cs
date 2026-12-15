@@ -33,7 +33,7 @@ public sealed class RetentionMaintenance(AppDbContext db, IWebHostEnvironment en
             if (!directory.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.Ordinal)) throw new InvalidOperationException("Invalid retention target.");
             DeleteIfPresent(Path.Combine(directory, "interruption.jpg"));
             // Preserve sidecars containing hashes/timing; remove media only.
-            foreach (var folder in new[] {directory,Path.Combine(directory,"screen")})
+            foreach (var folder in new[] {directory,Path.Combine(directory,"screen"),Path.Combine(directory,"desk")})
                 if (Directory.Exists(folder)) foreach (var file in Directory.GetFiles(folder,"chunk_*.mp4")) DeleteIfPresent(file);
             var images=config["INFERENCE_IMAGES_PATH"] ?? Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
             if (!string.IsNullOrWhiteSpace(images))

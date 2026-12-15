@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Core.Services.Recordings;
 using Core.Services.Sessions;
 using BusinessLogicLayer.Interfaces;
@@ -73,7 +74,7 @@ public class ExamSessionsController(
     }
 
     [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student)]
-    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int,int> answers)
+    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int, JsonElement> answers)
     {
         if (!await access.OwnsSessionAsync(User,id)) return NotFound();
         var clientId=await access.CommandClientIdAsync(User,id,Request.Headers["X-Session-Token"]);
@@ -113,6 +114,24 @@ public class ExamSessionsController(
         return File(await System.IO.File.ReadAllBytesAsync(path),"image/jpeg");
     }
 
+    [HttpGet("{id:int}/written"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Written(int id)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        return Ok(await reviews.WrittenResponsesAsync(id));
+    }
+
+    public record WrittenMarks(Dictionary<int, int> Awards, string ExpectedVersion);
+
+    [HttpPost("{id:int}/written"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Grade(int id, WrittenMarks request)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        try { return Ok(await reviews.GradeAsync(id, SessionAccess.UserId(User), request.Awards, request.ExpectedVersion)); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
     [HttpPost("{id:int}/review"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Review(int id, SessionReview request) {
         if (!await access.CanReadAsync(User,id)) return NotFound();
@@ -132,7 +151,7 @@ public class ExamSessionsController(
                 return Conflict(new { message = "Wait for the recorded camera review to finish." });
             if (!request.RecordingChecked && review.Flagged.Count > 0)
                 return Conflict(new { code = "check_recording", message =
-                    $"Review camera clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
+                    $"Review clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
         }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
         try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }

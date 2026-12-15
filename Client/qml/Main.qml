@@ -14,6 +14,7 @@ ApplicationWindow {
 
     property int pendingVideoUploads: 0
     property string uploadStatus: ""
+    readonly property bool deskCameraLive: capture.deskReady
     readonly property bool isExamActive: session.active
     property string technicalStatus: ""
     property bool cameraNeedsAttention: false
@@ -54,13 +55,20 @@ ApplicationWindow {
         exam: ExamVM
         processes: ProcessVM
         cameraRecorder: capture.cameraRecorder
+        deskRecorder: capture.deskRecorder
         screenRecorder: capture.screenRecorder
         onFailed: function(message) { mainWindow.technicalStatus = message }
         onEntered: mainWindow.lockWindow()
         onExited: mainWindow.restoreWindow()
     }
 
-    function enterExamMode() { session.prepare() }
+    function enterExamMode() {
+        if (ExamVM.requireDeskCamera && !capture.deskReady) {
+            mainWindow.technicalStatus = qsTr("Desk camera disconnected. Contact your instructor.")
+            return
+        }
+        session.prepare()
+    }
     function exitExamMode() { session.stop() }
 
     function lockWindow() {
@@ -92,7 +100,13 @@ ApplicationWindow {
 
     Component {
         id: examSelectionComponent
-        ExamSelectionScreen { onExamSelected: stackView.push(processCheckComponent) }
+        ExamSelectionScreen {
+            onExamSelected: function(faceId, deskId) {
+                capture.faceId = faceId
+                capture.deskId = deskId
+                stackView.push(processCheckComponent)
+            }
+        }
     }
     Component {
         id: processCheckComponent
@@ -113,6 +127,7 @@ ApplicationWindow {
         MediaCheckScreen {
             preview: capture
             onMediaCheckPassed: {
+                ExamVM.setDeskCameraReady(capture.deskReady)
                 ProcessVM.runFullScan()
                 if (ProcessVM.virtualizationBlocked) { stackView.push(processCheckComponent); return }
                 stackView.push(examComponent)

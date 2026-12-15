@@ -11,7 +11,18 @@ internal static class SessionMapping
     public static IQueryable<ExamSession> WithDetails(this IQueryable<ExamSession> sessions) =>
         sessions.Include(s => s.Student).Include(s => s.Exam).Include(s => s.Violations);
 
-    public static ExamSessionDto ToDto(this ExamSession s) => new() {
+    // Text and interactive drafts belong only in the student's save, resume and submission receipts.
+    // Examiners fetch submitted text separately for grading.
+    private static Dictionary<int, JsonElement> ReceiptAnswers(ExamSession s, bool includeWritten)
+    {
+        var answers = SessionGrading.ReadAnswers(s);
+        if (!includeWritten)
+            foreach (var id in answers.Where(a => a.Value.ValueKind is JsonValueKind.String or JsonValueKind.Array).Select(a => a.Key).ToArray())
+                answers.Remove(id);
+        return answers;
+    }
+
+    public static ExamSessionDto ToDto(this ExamSession s, bool includeWritten = false) => new() {
         ReviewVersion = ReviewStateVersion.Session(s),
         IdentityVerificationSkipped = s.AdmissionId?.StartsWith("dev_") == true,
         Id = s.Id,
@@ -42,6 +53,6 @@ internal static class SessionMapping
         IntegrityReviewedAt = s.IntegrityReviewedAt,
         IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
         EvidenceStatus = s.EvidenceStatus,
-        SavedAnswers = JsonSerializer.Deserialize<Dictionary<int,int>>(s.SavedAnswersJson) ?? new()
+        SavedAnswers = ReceiptAnswers(s, includeWritten)
     };
 }
