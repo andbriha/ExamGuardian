@@ -7,7 +7,7 @@ title: "Performance and test results"
 
 **15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
 
-The classroom figures below cover face and screen recording. [Paper exams](#paper-exams) add a third stream and additional inference work.
+The first table covers face and screen recording. For exams that require a second camera, see [paper exams](#paper-exams).
 
 ## Simultaneous exams
 
@@ -41,13 +41,33 @@ The test measured local API requests. Network delays outside the host and browse
 
 1. Use real cameras and microphones and complete the identity checks.
 2. Have students save answers at the same time. Check that answers reach the server before the deadline.
-3. Interrupt one connection briefly. Check the preview timestamp and verify that the queued camera and screen clips arrive after reconnection.
+3. Interrupt one connection briefly. Check the preview timestamp. After reconnection, verify that the queued face and screen clips arrive, along with the desk clips if the exam requires them.
 4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
 
 See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/docs/performance.md) and the [teacher guide](/guide).
 
 
 ## Paper exams
+
+### Three recordings per student
+
+Each student uploaded two clips per view while also sending live face frames, silent audio and answers. The CPU worker reviewed face and desk recordings. The test withheld the last desk clip from one student and checked that only that attempt showed incomplete delivery. After the missing clip arrived, every file matched its source.
+
+| Students | Live frames | Verified clips | Live frame p95 | Time to finish checks after last upload |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 150/150 | 30/30 | 330 ms | 1.55 s |
+| 10 | 300/300 | 60/60 | 840 ms | 6.60 s |
+| 15 | 450/450 | 90/90 | 537 ms | 16.68 s |
+
+The smaller groups sent frames together. With 15 students the test spread requests over each second. This difference matters when comparing response times. The last column includes waiting for analysis and downloading files for verification.
+
+Each run simulated 30 seconds of traffic. The desk footage showed a static sheet that compressed easily. Before planning a full exam, repeat the test with real movement, room lighting and the intended network.
+
+### Consecutive groups
+
+Three groups of five used the same services. After the last group, the test retrieved all 90 clips again and verified the previews and evidence for all 15 attempts. Inference process memory measured 1438, 1461 and 1463 MiB after each group. The run lasted about two and a half minutes including media preparation.
+
+### A delayed clip and a known phone image
 
 Two simulated students each sent two five-second clips per view. We repeated the run twice using an isolated API, PostgreSQL and the CPU recording worker. We compared every downloaded file byte for byte with its source.
 

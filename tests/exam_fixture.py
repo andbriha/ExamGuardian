@@ -61,6 +61,7 @@ class ExamFixture(unittest.TestCase):
             {
                 "title": "Contract " + uuid4().hex,
                 "durationMinutes": 60,
+                "requireDeskCamera": getattr(self, "require_desk_camera", False),
                 "questions": [
                     {
                         "text": (f"Question {n + 1}. " if count > 1 else "")

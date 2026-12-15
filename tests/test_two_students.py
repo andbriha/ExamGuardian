@@ -134,8 +134,10 @@ class ConcurrentStudents(unittest.TestCase):
         fixture.student_count = count
         fixture.question_count = int(os.environ.get("EXAMGUARDIAN_TEST_QUESTIONS", "1"))
         self.assertIn(fixture.question_count, range(1, 501))
+        fixture.require_desk_camera = os.environ.get("EXAMGUARDIAN_TEST_DESK_CAMERA") == "1"
         fixture.setUp()
-        streams = ("camera", "screen")
+        streams = ("camera", "screen", "desk") if fixture.require_desk_camera else ("camera", "screen")
+        delayed_stream = streams[-1]
         tokens = [student[1] for student in fixture.students]
         phase = index / cohorts
         frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={(i+phase)*360/count}",
@@ -154,12 +156,18 @@ class ConcurrentStudents(unittest.TestCase):
         for i in range(count):
             for stream in streams:
                 for n in (1, 2):
-                    hue = 90 * (len(clips) + phase) / count
+                    hue = 360 * (len(clips) + phase) / (2 * len(streams) * count)
+                    source = f"testsrc2=size=320x180:rate=10:duration={duration},hue=h={hue}"
+                    if stream == "desk":
+                        # A blank sheet should trigger neither a phone nor a missing-face alert.
+                        x = 100 + (2 * i + n) * 10 + index * 2
+                        source = (f"color=c=gray:s=1280x720:r=10:d={duration},"
+                                  f"drawbox=x={x}:y=60:w=450:h=600:color=white:t=fill")
                     clips[i, stream, n] = media(
-                        f"testsrc2=size=320x180:rate=10:duration={duration},hue=h={hue}",
+                        source,
                         "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
                         "frag_keyframe+empty_moov", "-f", "mp4")
-        self.assertEqual(len(set(clips.values())), 4 * count)
+        self.assertEqual(len(set(clips.values())), 2 * len(streams) * count)
         # Keep each student's camera and audio connections independent. Close
         # them only after the worker pool has drained, including on failure.
         endpoint = urlsplit(AI)
@@ -170,7 +178,10 @@ class ConcurrentStudents(unittest.TestCase):
                 resources.callback(connection.close)
                 connections[i, channel] = connection, threading.Lock()
         pool = resources.enter_context(ThreadPoolExecutor(5 * count + 3))
-        starts = list(pool.map(fixture.start, range(count)))
+        def start_attempt(i):
+            return fixture.start(i, deskCameraReady=fixture.require_desk_camera)
+
+        starts = list(pool.map(start_attempt, range(count)))
         self.assertEqual([s for s, _ in starts], [200] * count)
         ids = [attempt["id"] for _, attempt in starts]
         self.assertEqual(len(set(ids)), count)
@@ -326,7 +337,7 @@ class ConcurrentStudents(unittest.TestCase):
                     jobs.add(pool.submit(timed, save, saves, i))
                 if tick in (0, duration):
                     for stream in streams:
-                        if (tick, i, stream) != (duration, 1, "screen"):
+                        if (tick, i, stream) != (duration, 1, delayed_stream):
                             jobs.add(pool.submit(timed, upload, uploads, i, stream, 1 + tick//duration))
                 if i == 0 and tick % 8 == 0:
                     jobs.add(pool.submit(timed, participants, roster_times))
@@ -411,36 +422,39 @@ class ConcurrentStudents(unittest.TestCase):
 
         def finalize(i):
             status, data = core.request(f"/api/video/{ids[i]}/finalize", "POST",
-                                        {"camera":2, "screen":2}, tokens[i])
+                                        {stream: 2 for stream in streams}, tokens[i])
             self.assertEqual(status, 200, data)
             return data["status"]
         self.assertEqual(list(pool.map(finalize, range(count))), ["Delivered", "Partial"] + ["Delivered"] * (count - 2))
-        upload(1, "screen", 2)
+        upload(1, delayed_stream, 2)
+        last_upload = time.monotonic()
         self.assertEqual(finalize(1), "Delivered")
         for i, sid in enumerate(ids):
             for stream in streams:
                 chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
-                if stream == "camera":
-                    until = time.monotonic() + 60
+                if stream in ("camera", "desk"):
+                    until = last_upload + 180 if fixture.require_desk_camera else time.monotonic() + 60
                     while any(c["cameraReview"]["status"] == "pending" for c in chunks) and time.monotonic() < until:
                         time.sleep(.5)
-                        chunks = read(f"/api/video/{sid}/chunks?stream=camera")
+                        chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
                     for chunk in chunks:
                         review = chunk["cameraReview"]
-                        self.assertEqual(review["status"], "review", review)
+                        self.assertEqual(review["status"], "review" if stream == "camera" else "clear", review)
                         self.assertGreaterEqual(review["samples"], duration)
-                        self.assertTrue(review["intervals"])
-                    session = read(f"/api/ExamSessions/{sid}")
-                    status, error = core.request(f"/api/ExamSessions/{sid}/review", "POST",
-                        {"verdict":"Accepted", "notes":"Recordings received",
-                         "expectedVersion":session["reviewVersion"]}, fixture.teacher)
-                    self.assertEqual(status, 409, error)
-                    self.assertEqual(error["code"], "check_recording")
+                        self.assertEqual(bool(review["intervals"]), stream == "camera")
                 self.assertEqual([c["chunkIndex"] for c in chunks], [1, 2])
                 for chunk in chunks:
                     status, actual = core.request(chunk["url"])
                     self.assertEqual(status, 200)
                     self.assertTrue(actual == clips[i, stream, chunk["chunkIndex"]], "Wrong clip contents")
+            session = read(f"/api/ExamSessions/{sid}")
+            status, error = core.request(f"/api/ExamSessions/{sid}/review", "POST",
+                {"verdict":"Accepted", "notes":"Recordings received",
+                 "expectedVersion":session["reviewVersion"]}, fixture.teacher)
+            self.assertEqual(status, 409, error)
+            self.assertEqual(error["code"], "check_recording")
+        print("verified clips", len(clips), "seconds after final upload",
+              round(time.monotonic() - last_upload, 2), flush=True)
         for _ in range(25):
             health = call("/health/ready")[1]
             if not health["delivery"]["pending"]:

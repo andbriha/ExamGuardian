@@ -6,7 +6,7 @@ These are recorded experiments from different stages of development. Each sectio
 
 **Reading the tables.** A p95 of 176 ms means 95% of measured requests finished within 176 ms. HTTP 429 means the service refused a request under load. A skipped tick means the client missed a scheduled sample before sending it. Both reduce live coverage even if every MP4 arrives.
 
-The main classroom benchmark uses face and screen recordings. For the separate three-stream delivery check, phone detection measurements and reproduction commands, see [Paper exams and phone detection](desk-camera.md).
+The main classroom benchmark uses face and screen recordings. For a paper exam, start with the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
 
 ## Concurrent exams
 

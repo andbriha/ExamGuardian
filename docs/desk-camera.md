@@ -2,7 +2,7 @@
 
 A second camera lets the examiner see the sheet, both hands and nearby objects. Enable **Allow paper and require a second camera to record the desk** when creating the exam. The setting defaults to off. A clear scan cannot establish that the student never used a phone.
 
-[Student instructions](../web-site/src/pages/guide/index.mdx#paper-and-a-second-camera) · [Reproduce the model comparison](#reproduce-the-model-comparison) · [Classroom load tests](performance.md)
+[Student instructions](../web-site/src/pages/guide/index.mdx#paper-and-a-second-camera) · [Reproduce the model comparison](#reproduce-the-model-comparison) · [Three-stream load tests](#classroom-load-with-three-recordings) · [Other performance tests](performance.md)
 
 ## Rehearse before using this mode
 
@@ -30,6 +30,53 @@ Two simulated students completed the same exam against an isolated Core API and 
 A separate local Qt check received simultaneous frames from the laptop's integrated camera and a second built-in input. It did not verify an independent overhead angle. The two-student runs used prepared media. Neither test measures a full classroom with physical cameras.
 
 The repository regression test `test_parallel_paper_attempts_keep_all_streams_separate` in [test_core_contract.py](../tests/test_core_contract.py) exercises the delivery and scoring case using shorter disposable fixtures without the model. The Qt tests in [tst_recording.qml](../Client/tests/session/tst_recording.qml) and [upload_queue_test.cpp](../Client/tests/upload_queue_test.cpp) cover delayed recorder shutdown and reconnect delivery.
+
+## Classroom load with three recordings
+
+The tests used an AMD Ryzen 7 7735HS, Docker with 16 logical CPUs and 7.57 GiB of available memory, four PyTorch threads and a queue limit of 16. Core ran from a prebuilt Release publish mounted into the test image. PostgreSQL used temporary in-memory storage. Inference ran on CPU with the default YOLOv8n model. Each student answered one question and sent 640×360 live test frames and silent audio for 30 seconds. The desk video was reviewed from uploaded clips.
+
+| Students | Live frames | MP4s verified | Frame p95 | Audio p95 | Upload p95 | Verification after final upload | Inference RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5, first group | 150/150 | 30/30 | 330 ms | 184 ms | 384 ms | 1.55 s | 1438.2 MiB |
+| 10 | 300/300 | 60/60 | 840 ms | 423 ms | 814 ms | 6.60 s | 1476.6 MiB |
+| 15 | 450/450 | 90/90 | 537 ms | 82 ms | 216 ms | 16.68 s | 1433.4 MiB |
+
+No frames were rejected or skipped. At ten students, six requests took at least one second, with a maximum of 1219 ms. The ten-student test sent synchronized batches. The fifteen-student test staggered requests, reducing bursts. The lower p95 at fifteen students does not mean that adding students improves performance. For a rehearsal, check how quickly all pending reviews finish after submission.
+
+The upload percentile excludes the deliberately withheld clip. Each row started with fresh services. Memory was sampled after verification, with an additional five seconds of cooldown for the five-student run. These readings do not measure peak memory.
+
+### Three consecutive groups of five
+
+We ran three groups on one set of services without restarting any container. After the third group, the runner fetched the previews, evidence and all 90 recordings again. The hashes matched all 15 attempts. A five-second cooldown preceded each memory reading.
+
+| Group | Live frames | Clips | Frame p95 | Verification after final upload | Inference RSS | Anonymous RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 150/150 | 30/30 | 330 ms | 1.55 s | 1438.2 MiB | 856.4 MiB |
+| Second | 150/150 | 30/30 | 327 ms | 1.68 s | 1461.2 MiB | 878.2 MiB |
+| Third | 150/150 | 30/30 | 348 ms | 2.12 s | 1462.9 MiB | 879.9 MiB |
+
+Resident memory rose by 23.0 MiB and then 1.7 MiB between readings. The entire test took 150 seconds including setup of the synthetic media. This is too short to establish a memory ceiling or rule out a leak.
+
+### Run the test
+
+Use this test to check whether the server keeps up with live requests while it reviews uploaded footage. It requires Docker, PowerShell 7, Python, the local Inference image and cached weights described in the [performance guide](performance.md#repeat-the-test). Run one command at a time from the repository root. The runner uses localhost ports 55111 and 55112.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -DeskCamera -QueueLimit 16 -Cohorts 3 -CooldownSeconds 5
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -DeskCamera -QueueLimit 16
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -DeskCamera -QueueLimit 16
+```
+
+Each simulated student starts an exam that requires a desk camera. The [test client](../tests/test_two_students.py) reports camera readiness, saves answers, sends live face frames and audio, and uploads two 15-second clips per view. It polls the teacher dashboard during the run. The prepared MP4s use a moving 320×180 test pattern for the face and screen and a static 1280×720 sheet for the desk. The sheet compresses easily. A real desk with hands, shadows and camera noise can need much more bandwidth and storage.
+
+### Reading the results
+
+- **Live coverage** counts processed face frames out of 30 scheduled per student. Check both rejected requests and skipped ticks. For up to ten students the runner waits for each batch to finish. For larger groups it spreads the requests over each second and skips a tick if the prior frame is still in flight.
+- **Delivery** stays Partial for the second student while the last desk clip is withheld. All other attempts must show Delivered. After the missing clip arrives, the test checks each file against its source and verifies the saved answers and scores.
+- **Recorded review** samples the face and desk separately. A synthetic face pattern must trigger review. A blank sheet must produce no intervals. The teacher cannot accept the attempt without addressing the flagged recording. The screen is checked for byte integrity only.
+- **Time after the last upload** includes waiting for outstanding reviews, reading API responses, checking the teacher decision and downloading clips. Some review work finishes during the exam.
+- **Memory** comes from the Inference process in the container. Read VmRSS for resident memory and RssAnon for the anonymous portion. Compare successive cohorts on the same process. Their cooldown starts after verification, and the next group also needs time to prepare its fixtures.
 
 ## CPU model comparison
 
