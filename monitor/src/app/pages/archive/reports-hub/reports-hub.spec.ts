@@ -70,11 +70,11 @@ describe('Teacher review workflow', () => {
   }
   it('blocks acceptance until all observations are dismissed and explains why', () => {
     const {fixture,component} = setup(); component.reviewNotes = 'Checked'; fixture.detectChanges();
-    expect(component.reviewBlock('Accepted')).toContain('сигнали');
+    expect(component.reviewBlock('Accepted')).toContain('signals');
     component.reviewVerdict = 'Accepted'; component.saveReview(); http.expectNone(r => r.method === 'POST');
     component.review!.pendingObservationCount = 0; component.review!.evidenceStatus = 'Partial';
-    expect(component.reviewBlock('Accepted')).toContain('доказів');
-    expect(component.reviewBlock('Rejected')).toContain('підтвердьте');
+    expect(component.reviewBlock('Accepted')).toContain('evidence');
+    expect(component.reviewBlock('Rejected')).toContain('confirm');
     expect(component.reviewBlock('Inconclusive')).toBe('');
   });
   it('preserves the reason when the server rejects a stale decision', () => {
@@ -85,6 +85,31 @@ describe('Teacher review workflow', () => {
     request.flush({message:'Late evidence arrived'}, {status:409,statusText:'Conflict'});
     expect(component.reviewNotes).toBe('Recordings checked'); expect(component.reviewError).toBe('Late evidence arrived'); expect(component.reviewSaving).toBeFalse();
   });
+  it('lets teachers confirm a recording check before choosing acceptance again', () => {
+    const {fixture, component} = setup();
+    component.review!.pendingObservationCount = 0;
+    component.reviewVerdict = 'Accepted';
+    component.reviewNotes = 'Recordings reviewed';
+    component.saveReview();
+    http.expectOne(r => r.method === 'POST').flush(
+      {code: 'check_recording'}, {status: 409, statusText: 'Recording check required'}
+    );
+    component.reviewVerdict = 'Inconclusive';
+    fixture.detectChanges();
+    expect(component.reviewBlock('Accepted')).toContain('recording');
+    fixture.nativeElement.querySelector('.decision input[type=checkbox]').click();
+    expect(component.reviewBlock('Accepted')).toBe('');
+  });
+
+  it('preserves a zero mark when the examiner cancels a refresh', () => {
+    const {component} = setup();
+    component.responses = [{id: 3, prompt: 'Explain', answer: '', maximum: 5, mark: 0}];
+    spyOn(window, 'confirm').and.returnValue(false);
+    component.refreshReview();
+    expect(component.gradedCount).toBe(1);
+    http.expectNone(r => r.url.endsWith('/ExamSessions/1'));
+  });
+
   it('offers an actionable decision for DEV without allowing acceptance', () => {
     const {component} = setup();
     component.openReview('2');

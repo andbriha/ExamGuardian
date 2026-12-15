@@ -1,7 +1,7 @@
 import { Observable, takeUntil } from 'rxjs';
 import { ViolationAlertDto, ViolationService } from '../../../services/violation.service';
 
-const refreshError = 'Не вдалося оновити спостереження.';
+const refreshError = 'Could not refresh the observation.';
 
 type ReviewApi = Pick<ViolationService, 'markAsReviewed' | 'getById'>;
 export type Decision = Parameters<ReviewApi['markAsReviewed']>[1];
@@ -48,7 +48,7 @@ export class ObservationReview {
     this.success = '';
     const notes = this.notes;
     if (!notes.trim()) {
-      this.error = 'Поясніть рішення після перегляду контексту.';
+      this.error = 'Explain the decision after reviewing the context.';
       return;
     }
 
@@ -62,7 +62,7 @@ export class ObservationReview {
           target.reviewNotes = notes;
           target.isReviewed = true;
           this.decision = '';
-          this.success = `Рішення для спостереження #${target.id} збережено.`;
+          this.success = `Decision for observation #${target.id} saved.`;
           // PATCH returns 204. A second decision needs the version from the GET.
           this.needsRefresh.add(target.id);
           this.fetch(target, saved);
@@ -70,7 +70,7 @@ export class ObservationReview {
         error: error => {
           this.busy = false;
           if (error.status === 409 || error.status === 428) this.needsRefresh.add(target.id);
-          this.error = error.error?.message || 'Рішення не збережено. Перевірте з’єднання та спробуйте повторно.';
+          this.error = error.error?.message || 'Decision not saved. Check your connection and try again.';
           this.changed();
         }
       });

@@ -42,7 +42,7 @@ export class GroupResultsComponent {
   });
 
   private retry = signal(0);
-  private readonly failure = 'Не вдалося завантажити склад груп. Спробуйте ще раз.';
+  private readonly failure = 'Could not load group rosters. Try again.';
 
   constructor() {
     effect(onCleanup => {
@@ -89,11 +89,11 @@ export class GroupResultsComponent {
     if (this.busy || this.exporting() || !examId || group === null || !this.result()?.total) return;
     const exam = this.availableExams().find(e => e.id === examId);
     this.exporting.set(true);
-    this.archive.exportRows(group, examId, r => [group || 'Без групи',exam?.title || '',String(examId),r.student.fullName,r.student.login,this.score(r.latest),this.verdict(r.latest),String(r.latest?.id || '')])
+    this.archive.exportRows(group, examId, r => [group || 'No group',exam?.title || '',String(examId),r.student.fullName,r.student.login,this.score(r.latest),this.verdict(r.latest),String(r.latest?.id || '')])
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: rows => {
           this.exporting.set(false);
-          this.saveCsv(examId, [['Група','Іспит','ID іспиту','Студент','Логін','Бал','Висновок','Спроба'], ...rows]);
+          this.saveCsv(examId, [['Group','Exam','Exam ID','Student','Username','Score','Verdict','Attempt'], ...rows]);
         },
         error: () => {
           this.exporting.set(false);

@@ -44,11 +44,11 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
   activeMarker: ViolationAlertDto | null = null;
 
   studentInfo = {
-    name: 'Завантаження...',
-    initials: 'СІ',
+    name: 'Loading...',
+    initials: 'SI',
     login: 'student',
-    examName: 'Іспит',
-    group: 'Групу не вказано'
+    examName: 'Exam',
+    group: 'No group specified'
   };
 
   constructor(
@@ -89,7 +89,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
         this.loadSessionData(vio.examSessionId, vio);
       },
       error: (err) => {
-        this.review.error = 'Не вдалося завантажити спостереження. Оновіть сторінку.'; this.cdr.detectChanges();
+        this.review.error = 'Could not load observations. Refresh the page.'; this.cdr.detectChanges();
       }
     });
   }
@@ -111,24 +111,24 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
       next: (session: ExamSessionDto) => {
         this.requireDeskCamera = !!session.requireDeskCamera;
         this.sessionExamId = session.examId;
-        const studentName = session.studentName || `Студент #${session.studentId.substring(0, 8)}`;
-        const initials = studentName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase() || 'СТ';
+        const studentName = session.studentName || `Student #${session.studentId.substring(0, 8)}`;
+        const initials = studentName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase() || 'ST';
         this.studentInfo = {
           name: studentName,
           initials,
           login: session.studentId,
-          examName: session.examTitle || `Іспит #${session.examId}`,
-          group: 'Групу не вказано'
+          examName: session.examTitle || `Exam #${session.examId}`,
+          group: 'No group specified'
         };
         this.cdr.detectChanges();
       },
       error: () => {
         this.studentInfo = {
-          name: `Сесія #${sessionId}`,
-          initials: 'СЕ',
+          name: `Session #${sessionId}`,
+          initials: 'SE',
           login: `session_${sessionId}`,
-          examName: `Іспит сесії #${sessionId}`,
-          group: 'Групу не вказано'
+          examName: `Session exam #${sessionId}`,
+          group: 'No group specified'
         };
       }
     });
@@ -175,7 +175,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
           this.cdr.detectChanges();
         },
         error: () => {
-          this.evidenceError = 'Кадр спостереження недоступний. Перевірте запис.';
+          this.evidenceError = 'Observation frame unavailable. Check the recording.';
           this.cdr.detectChanges();
         },
       });
@@ -203,45 +203,45 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     this.selectObservation(v);
     this.evidenceError = '';
     if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
-      this.player.error = 'Фрагмент для цього моменту відсутній або час невідомий.';
+      this.player.error = 'The segment for this moment is missing or its time is unknown.';
       return;
     }
     this.activeMarker = v;
   }
 
 
-  confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Оцінка детектора об’єкта: ${Math.round(v.confidence*100)}%` : 'Потрібна перевірка контексту'; }
+  confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Object detector score: ${Math.round(v.confidence*100)}%` : 'Context review required'; }
   getViolationLabel(type: string): string {
     const map: Record<string, string> = {
-      'identity_uncertain': 'Особа потребує повторної перевірки',
-      'cell_phone': 'Предмет, схожий на телефон',
-      'book': 'Предмет, схожий на книгу',
-      'laptop': 'Предмет, схожий на ноутбук',
-      'extra_person': 'Можлива додаткова людина в кадрі',
-      'analysis_unavailable': 'Тривало недостатня якість кадру',
-      'micro_earpiece': '🎧 Мікронавушник у вусі',
-      'earphone_detected': '🎧 Навушники виявлено',
-      'looking_away_left': '👀 Поворот голови ліворуч',
-      'looking_away_right': '👀 Поворот голови праворуч',
-      'looking_down': '⬇️ Нахил голови вниз',
-      'looking_away': '👀 Відведення погляду',
-      'multiple_faces': 'Виявлено кілька облич — перевірте контекст',
-      'face_missing': '🚫 Обличчя не розпізнано у кадрі',
-      'voice_detected': '🎙️ Мовленнєва активність',
-      'voice_activity': '🎙️ Мовленнєва активність',
-      'background_noise': '🔊 Сторонній шум',
-      'app_switched': '💻 Перемикання вікна',
-      'prohibited_app': '🛑 Заборонена програма (Discord/Telegram тощо)',
-      'discord_detected': '🛑 Discord у фоні',
-      'telegram_detected': '🛑 Telegram у фоні',
-      'remote_control': '⚠️ Віддалений доступ (AnyDesk/TeamViewer)',
-      'virtual_machine': '🖥️ Запуск у віртуальній машині (VM)',
-      'vm_detected': '🖥️ Віртуальна машина (VM)',
-      'spoofed_process': '⚙️ Спроба маскування процесу (Spoofing)',
-      'virtual_camera': '📹 Віртуальна камера (OBS/ManyCam)',
-      'multiple_monitors': '🖥️ Підключено кілька моніторів'
+      'identity_uncertain': 'Identity needs to be rechecked',
+      'cell_phone': 'Object resembling a phone',
+      'book': 'Object resembling a book',
+      'laptop': 'Object resembling a laptop',
+      'extra_person': 'Possible additional person in the frame',
+      'analysis_unavailable': 'Prolonged insufficient frame quality',
+      'micro_earpiece': 'Micro-earpiece in ear',
+      'earphone_detected': 'Headphones detected',
+      'looking_away_left': 'Head turned left',
+      'looking_away_right': 'Head turned right',
+      'looking_down': 'Head tilted down',
+      'looking_away': 'Looking away',
+      'multiple_faces': 'Multiple faces detected: check the context',
+      'face_missing': 'Face not recognized in the frame',
+      'voice_detected': 'Speech activity',
+      'voice_activity': 'Speech activity',
+      'background_noise': 'Background noise',
+      'app_switched': 'Window switching',
+      'prohibited_app': 'Prohibited program (Discord/Telegram etc)',
+      'discord_detected': 'Discord in the background',
+      'telegram_detected': 'Telegram in the background',
+      'remote_control': 'Remote access (AnyDesk/TeamViewer)',
+      'virtual_machine': 'Running in a virtual machine (VM)',
+      'vm_detected': 'Virtual machine (VM)',
+      'spoofed_process': 'Attempt to disguise a process (Spoofing)',
+      'virtual_camera': 'Virtual camera (OBS/ManyCam)',
+      'multiple_monitors': 'Multiple monitors connected'
     };
-    return map[type] || `⚠️ ${type}`;
+    return map[type] || `${type}`;
   }
 
   getViolationDetail(v: ViolationAlertDto | null): string {
@@ -249,11 +249,11 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     try {
       const meta = JSON.parse(v.metadata);
       if (meta.desc) return meta.desc;
-      if (meta.app) return `Програма: ${meta.app}`;
-      if (meta.details) return `Деталі: ${meta.details}`;
-      if (meta.direction && meta.yaw !== undefined) return `Поворот: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
-      if (meta.earpiece_type) return `Навушник: ${meta.earpiece_type} (${meta.side || 'вухо'})`;
-      if (meta.speech_seconds) return `Тривалість мови: ${meta.speech_seconds}с`;
+      if (meta.app) return `Program: ${meta.app}`;
+      if (meta.details) return `Details: ${meta.details}`;
+      if (meta.direction && meta.yaw !== undefined) return `Turn: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
+      if (meta.earpiece_type) return `Earpiece: ${meta.earpiece_type} (${meta.side || 'ear'})`;
+      if (meta.speech_seconds) return `Speech duration: ${meta.speech_seconds} s`;
     } catch {}
     return '';
   }
@@ -281,7 +281,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
       if (!advance) return;
       const next = nextObservation(this.sessionViolations, target);
       if (next) this.seekToViolation(next);
-      else this.review.success += ' Нових спостережень у цій спробі немає.';
+      else this.review.success += ' No new observations in this attempt.';
     });
   }
 }

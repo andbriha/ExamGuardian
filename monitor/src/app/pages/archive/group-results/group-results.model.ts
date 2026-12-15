@@ -20,9 +20,9 @@ export function groupResults(students: StudentDto[], sessions: ExamSessionDto[],
 }
 
 export function resultVerdict(session?: ExamSessionDto): string {
-  if (!session) return 'Не розпочато';
-  if (!session.isFinished) return 'Триває';
+  if (!session) return 'Not started';
+  if (!session.isFinished) return 'In progress';
   if (session.integrityVerdict === 'Retake') return 'Failed · access closed';
-  if (session.identityVerificationSkipped) return 'DEV: тестова спроба';
-  return ({Accepted: 'Прийнято', Rejected: 'Відхилено', Inconclusive: 'Недостатньо доказів'} as Record<string, string>)[session.integrityVerdict] || 'Очікує рішення';
+  if (session.identityVerificationSkipped) return 'DEV: test attempt';
+  return ({Accepted: 'Accepted', Rejected: 'Rejected', Inconclusive: 'Insufficient evidence'} as Record<string, string>)[session.integrityVerdict] || 'Awaiting decision';
 }

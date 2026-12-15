@@ -16,7 +16,7 @@ describe('Whole group results', () => {
     const rows = groupResults(students, sessions, 'A', 1);
     expect(rows.length).toBe(2); expect(rows[0].latest?.id).toBe(2);
     expect(rows[0].attempts.length).toBe(2); expect(rows[1].latest).toBeUndefined();
-    expect(resultVerdict(rows[0].latest)).toBe('Триває'); expect(resultVerdict(rows[1].latest)).toBe('Не розпочато');
+    expect(resultVerdict(rows[0].latest)).toBe('In progress'); expect(resultVerdict(rows[1].latest)).toBe('Not started');
   });
   it('never presents a development bypass as an accepted result', () => {
     expect(resultVerdict({isFinished:true, identityVerificationSkipped:true, integrityVerdict:'Accepted'} as ExamSessionDto)).toContain('DEV');

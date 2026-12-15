@@ -1,39 +1,185 @@
-<section class="sheet">
-  <h3 id="group-results-heading">Відомість групи</h3>
-  <p>Усі студенти в одній таблиці. Бал показано за останньою спробою; висновок викладача — окремо.</p>
-  <p class="muted">Склад групи відповідає поточному списку студентів.</p>
-  @if (loading()) { <p role="status">Завантаження груп…</p> }
-  @if (error()) { <p role="alert">{{ error() }} <button (click)="load()">Повторити</button></p> }
+<section class="sheet surface">
+  <h3 id="group-results-heading" tabindex="-1">Group report</h3>
+  <p>Each score comes from the latest attempt. The integrity decision is separate.</p>
+  <p class="muted">The group roster matches the current student list.</p>
+  @if (loading()) {
+    <p role="status">Loading groups…</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }} <button (click)="load()">Retry</button></p>
+  }
   <div class="filters">
-    <label>Група<select [(ngModel)]="group" (ngModelChange)="selectGroup()"><option [ngValue]="null">Оберіть групу</option>@for (g of groups(); track g) { <option [ngValue]="g">{{ g || 'Без групи' }}</option> }</select></label>
-    <label>Іспит<select [(ngModel)]="examId" (ngModelChange)="page.set(1)" [disabled]="group() === null"><option [ngValue]="0">Оберіть іспит</option>@for (exam of availableExams(); track exam.id) { <option [ngValue]="exam.id">{{ exam.title }} · #{{ exam.id }} · {{ exam.scheduledStartTime | date:'dd.MM.yyyy HH:mm' }}</option> }</select></label>
+    <label
+      >Group<select [(ngModel)]="group" (ngModelChange)="selectGroup()">
+        <option [ngValue]="null">Select a group</option>
+        @for (g of groups(); track g) {
+          <option [ngValue]="g">{{ g || 'No group' }}</option>
+        }
+      </select></label
+    >
+    <label
+      >Exam<select [(ngModel)]="examId" (ngModelChange)="page.set(1)" [disabled]="group() === null">
+        <option [ngValue]="0">Select an exam</option>
+        @for (exam of availableExams(); track exam.id) {
+          <option [ngValue]="exam.id">
+            {{ exam.title }} · #{{ exam.id }} ·
+            {{ exam.scheduledStartTime | date: 'dd.MM.yyyy HH:mm' }}
+          </option>
+        }
+      </select></label
+    >
   </div>
-  @if (group() !== null && !availableExams().length) { <p>Для цієї групи ще немає іспитів.</p> }
+  @if (group() !== null && !availableExams().length) {
+    <p>There are no exams for this group yet.</p>
+  }
   @if (examId()) {
     <app-group-report-download [group]="group() || ''" [examId]="examId()" />
-    <div class="summary"><span>Студентів: <b>{{ result()?.total ?? '…' }}</b></span><span>Завершили: <b>{{ result()?.finished ?? '…' }}</b></span><span>Прийнято: <b>{{ result()?.accepted ?? '…' }}</b></span><button (click)="download()" [disabled]="busy || exporting() || !result()?.total">Завантажити відомість CSV</button></div>
-    <p class="muted">Відомість містить усі результати, зокрема непідтверджені та DEV. Для Moodle використовуйте окремий експорт перевірених оцінок нижче.</p>
-    <div class="filters"><label>Пошук студента<input [(ngModel)]="search" (ngModelChange)="page.set(1)" maxlength="200" placeholder="Ім’я або логін"></label><label class="check"><input type="checkbox" [(ngModel)]="pendingOnly" (ngModelChange)="page.set(1)">Лише очікують рішення</label></div>
+    <div class="summary">
+      <span
+        >Students: <b>{{ result()?.total ?? '…' }}</b></span
+      ><span
+        >Finished: <b>{{ result()?.finished ?? '…' }}</b></span
+      ><span
+        >Accepted: <b>{{ result()?.accepted ?? '…' }}</b></span
+      ><button (click)="download()" [disabled]="busy || exporting() || !result()?.total">
+        Download report CSV
+      </button>
+    </div>
+    <p class="muted">
+      The report includes all results, including unapproved and DEV. Use Grade export below for
+      approved LMS grades.
+    </p>
+    <div class="filters">
+      <label
+        >Search students<input
+          [(ngModel)]="search"
+          (ngModelChange)="page.set(1)"
+          maxlength="200"
+          placeholder="Name or username" /></label
+      ><label class="check"
+        ><input type="checkbox" [(ngModel)]="pendingOnly" (ngModelChange)="page.set(1)" />Only
+        pending decisions</label
+      >
+    </div>
     @if (result(); as data) {
-    <div class="table-wrap"><table><caption>Останні спроби студентів · {{ group() || 'Без групи' }}</caption><thead><tr><th>Студент</th><th>Бал</th><th>Висновок</th><th>Матеріали та рішення</th></tr></thead><tbody>
-      @for (row of data.rows; track row.student.id) {
-        <tr><td><strong>{{ row.student.fullName }}</strong><small>{{ row.student.login }}</small></td><td class="score">{{ score(row.latest) }}</td><td><span [class.accepted]="row.latest?.integrityVerdict === 'Accepted'">{{ verdict(row.latest) }}</span>@if (row.latest) {<small>Спроба #{{ row.latest.id }} · {{ row.latest.startTime | date:'dd.MM HH:mm' }}</small>}</td>
-        <td>@if (row.latest; as s) {<a [routerLink]="['/monitor', s.examId]" [queryParams]="{session:s.id}">Матеріали</a><button (click)="review.emit(s.id.toString())" [disabled]="busy || !s.isFinished">Перевірити</button>
-          @if (row.attempts.length > 1) { <details><summary>Усі спроби ({{ row.attempts.length }})</summary>@for (attempt of row.attempts; track attempt.id) { <p>#{{ attempt.id }} · {{ score(attempt) }}
-            @if (attempt.status === 'PendingGrading' || attempt.status === 'TimedOutPendingGrading') {
-              <button (click)="review.emit(attempt.id.toString())" [disabled]="busy">Grade responses</button>
-            } · {{ verdict(attempt) }} <a [routerLink]="['/monitor', attempt.examId]" [queryParams]="{session:attempt.id}">Матеріали</a></p> }</details> }
-          @if (s.isFinished) { <button (click)="report.emit(s)">Протокол</button> }
-        } @else { <span class="muted">Спроби ще немає</span> }</td></tr>
-      } @empty { <tr><td colspan="4">Немає студентів за вибраними умовами.</td></tr> }
-    </tbody></table></div>
-    @if (data.matched > pageSize) {
-      <nav class="filters" aria-label="Pages">
-        <button type="button" aria-label="Previous" [disabled]="page() === 1" (click)="page.set(page() - 1)">←</button>
-        <span aria-live="polite">{{ (page() - 1) * pageSize + 1 }}–{{ (page() - 1) * pageSize + data.rows.length }} / {{ data.matched }}</span>
-        <button type="button" aria-label="Next" [disabled]="page() * pageSize >= data.matched" (click)="page.set(page() + 1)">→</button>
-      </nav>
+      <div class="table-wrap">
+        <table>
+          <caption>
+            Latest student attempts ·
+            {{
+              group() || 'No group'
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Score</th>
+              <th>Verdict</th>
+              <th>Evidence and decisions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of data.rows; track row.student.id) {
+              <tr [attr.id]="row.latest ? 'review-attempt-' + row.latest.id : null" tabindex="-1">
+                <td>
+                  <strong>{{ row.student.fullName }}</strong
+                  ><small>{{ row.student.login }}</small>
+                </td>
+                <td class="score" data-label="Score">{{ score(row.latest) }}</td>
+                <td data-label="Verdict">
+                  <span [class.accepted]="row.latest?.integrityVerdict === 'Accepted'">{{
+                    verdict(row.latest)
+                  }}</span>
+                  @if (row.latest) {
+                    <small
+                      >Attempt #{{ row.latest.id }} ·
+                      {{ row.latest.startTime | date: 'dd.MM HH:mm' }}</small
+                    >
+                  }
+                </td>
+                <td>
+                  @if (row.latest; as s) {
+                    <a [routerLink]="['/monitor', s.examId]" [queryParams]="{ session: s.id }"
+                      >Evidence</a
+                    ><button
+                      (click)="review.emit(s.id.toString())"
+                      [disabled]="busy || !s.isFinished"
+                    >
+                      {{
+                        s.status === 'PendingGrading' || s.status === 'TimedOutPendingGrading'
+                          ? 'Grade responses'
+                          : 'Review'
+                      }}
+                    </button>
+                    @if (row.attempts.length > 1) {
+                      <details>
+                        <summary>All attempts ({{ row.attempts.length }})</summary>
+                        @for (attempt of row.attempts; track attempt.id) {
+                          <p>
+                            #{{ attempt.id }} · {{ score(attempt) }}
+                            @if (
+                              attempt.status === 'PendingGrading' ||
+                              attempt.status === 'TimedOutPendingGrading'
+                            ) {
+                              <button
+                                (click)="review.emit(attempt.id.toString())"
+                                [disabled]="busy"
+                              >
+                                Grade responses
+                              </button>
+                            }
+                            · {{ verdict(attempt) }}
+                            <a
+                              [routerLink]="['/monitor', attempt.examId]"
+                              [queryParams]="{ session: attempt.id }"
+                              >Evidence</a
+                            >
+                          </p>
+                        }
+                      </details>
+                    }
+                    @if (s.isFinished) {
+                      <button (click)="report.emit(s)">Print record</button>
+                    }
+                  } @else {
+                    <span class="muted">No attempt yet</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">No students match the selected criteria.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (data.matched > pageSize) {
+        <nav class="filters" aria-label="Pages">
+          <button
+            type="button"
+            aria-label="Previous"
+            [disabled]="page() === 1"
+            (click)="page.set(page() - 1)"
+          >
+            ←
+          </button>
+          <span aria-live="polite"
+            >{{ (page() - 1) * pageSize + 1 }}–{{ (page() - 1) * pageSize + data.rows.length }} /
+            {{ data.matched }}</span
+          >
+          <button
+            type="button"
+            aria-label="Next"
+            [disabled]="page() * pageSize >= data.matched"
+            (click)="page.set(page() + 1)"
+          >
+            →
+          </button>
+        </nav>
+      }
     }
-    }
-  } @else { <p class="empty">Оберіть групу та іспит, щоб переглянути оцінки всіх студентів.</p> }
+  } @else {
+    <p class="empty">Select a group and exam to view all student grades.</p>
+  }
 </section>

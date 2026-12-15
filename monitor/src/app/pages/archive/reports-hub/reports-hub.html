@@ -1,80 +1,206 @@
 <div class="hub-wrap">
-  <div class="page-heading"><div>
-    <h2>Reports</h2>
-    <p>Review attempts and export group grades.</p></div>
-    <button class="secondary" (click)="loadReports()" [disabled]="isLoading || reviewSaving">Refresh archive</button>
+  <div class="page-heading" [hidden]="!!review">
+    <div>
+      <h2>Reports</h2>
+      <p>Review attempts and export group grades.</p>
+    </div>
+    <button class="secondary" (click)="loadReports()" [disabled]="isLoading || reviewSaving">
+      Refresh archive
+    </button>
   </div>
 
-  <div *ngIf="isLoading" style="text-align: center; padding: 40px; color: #64748b;">
-    <p>⏳ Loading report archive...</p>
+  <div *ngIf="isLoading" style="text-align: center; padding: 40px; color: #64748b">
+    <p>Loading report archive…</p>
   </div>
 
-  <div *ngIf="!isLoading && errorMessage" style="text-align: center; padding: 40px; color: #ef4444;">
+  <div *ngIf="!isLoading && errorMessage" style="text-align: center; padding: 40px; color: #ef4444">
     <p>{{ errorMessage }}</p>
   </div>
 
-
   <p *ngIf="reviewSuccess" role="status">{{ reviewSuccess }}</p>
-  <app-group-results [hidden]="!!errorMessage" [catalog]="catalog" [busy]="isLoading || reviewLoading || reviewSaving" (review)="openReview($event)" (report)="downloadReport($event)" />
+  <app-group-results
+    [hidden]="!!errorMessage || !!review"
+    [catalog]="catalog"
+    [busy]="isLoading || reviewLoading || reviewSaving"
+    (review)="openReview($event)"
+    (report)="downloadReport($event)"
+  />
   <p *ngIf="reviewLoading" role="status">Refreshing attempt status…</p>
-  <p *ngIf="reviewError" role="alert">{{ reviewError }}</p>
+  <p *ngIf="reviewError" role="alert" id="review-error" tabindex="-1">{{ reviewError }}</p>
   @if (review; as session) {
     <section class="workflow-panel" aria-labelledby="review-heading">
-      <h3 id="review-heading">Teacher decision · {{ session.studentName }} · attempt #{{ session.id }}</h3>
+      <header class="page-heading">
+        <div>
+          <h2 id="review-heading" tabindex="-1">{{ session.studentName || 'Student' }}</h2>
+          <p>{{ session.examTitle }} · Attempt #{{ session.id }}</p>
+        </div>
+        <button class="secondary" [disabled]="reviewSaving" (click)="returnToReport()">
+          ← Return to report
+        </button>
+      </header>
+      <div class="metrics surface">
+        <div>
+          Academic score<strong>{{
+            session.scoreCalculated ? session.score + '/100' : 'Not calculated'
+          }}</strong>
+        </div>
+        <div>
+          Evidence<strong>{{ evidenceLabel(session.evidenceStatus) }}</strong>
+        </div>
+        <div>
+          Pending review<strong>{{ session.pendingObservationCount ?? 0 }}</strong>
+        </div>
+        <div>
+          Confirmed signals<strong>{{ session.confirmedObservationCount ?? 0 }}</strong>
+        </div>
+      </div>
       @if (responses.length && session.integrityVerdict !== 'Retake') {
-        <fieldset [disabled]="reviewSaving">
-          <legend>Grade written responses</legend>
+        <fieldset class="surface" [disabled]="reviewSaving">
+          <legend>Written responses</legend>
+          <p role="status">{{ gradedCount }} of {{ responses.length }} graded</p>
           @for (row of responses; track row.id) {
-            <h4>{{ row.prompt }}</h4>
-            <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ row.answer || 'No answer submitted' }}</p>
-            <label>Points out of {{ row.maximum }}
-              <input type="number" min="0" step="1" [max]="row.maximum" [(ngModel)]="row.mark" [ngModelOptions]="{standalone: true}">
-            </label>
+            <article>
+              <h4>{{ $index + 1 }}. {{ row.prompt }}</h4>
+              <p class="answer">{{ row.answer || 'No answer submitted' }}</p>
+              <label
+                >Points out of {{ row.maximum }}
+                <input
+                  type="number"
+                  [attr.aria-invalid]="row.mark != null && !isValidMark(row)"
+                  min="0"
+                  step="1"
+                  [max]="row.maximum"
+                  [(ngModel)]="row.mark"
+                  [ngModelOptions]="{ standalone: true }"
+                />
+              </label>
+              @if (row.mark != null && !isValidMark(row)) {
+                <p role="alert">Enter a whole number between 0 and {{ row.maximum }}.</p>
+              }
+            </article>
           }
-          <p>Check each mark before saving. Saved marks are final.</p>
-          <button type="button" (click)="gradeWritten()" [disabled]="!validMarks">Save final marks</button>
+          <p class="hint">Check each mark before saving. Saved marks are final.</p>
+          <button type="button" class="action" (click)="confirmMarks()" [disabled]="!validMarks">
+            Save final marks
+          </button>
         </fieldset>
       }
-      <p>{{ session.examTitle }} · Academic score: {{ session.scoreCalculated ? session.score + '/100' : 'Not calculated' }}</p>
-      <label *ngIf="needsRecordingCheck && reviewVerdict === 'Accepted'">
-        <input type="checkbox" [(ngModel)]="recordingChecked"> I checked the camera and screen recordings, including any flagged clips and approved interruptions.
-      </label>
-      <p *ngIf="hasResumed" role="status">The attempt was reopened. Check the interruption times in the history and review the camera and screen recordings. Close access if the student left or closed the client without an approved exception. A network interruption alone does not invalidate continuous recordings.</p>
-      <p *ngIf="session.identityVerificationSkipped" role="status">DEV: identity verification skipped. A test attempt cannot be approved or exported.</p>
-      <p>Current verdict: {{ verdictLabel(session.integrityVerdict) }}. The decision does not change the answer score.</p>
-      <ul><li>Evidence: {{ evidenceLabel(session.evidenceStatus) }}</li><li>Pending review: {{ session.pendingObservationCount ?? 0 }}</li><li>Confirmed signals: {{ session.confirmedObservationCount ?? 0 }}</li></ul>
-      <a [routerLink]="['/monitor', session.examId]" [queryParams]="{session: session.id}">View recordings and review signals</a>
-      <button type="button" [disabled]="reviewSaving" (click)="openReview(session.id.toString())">Refresh attempt status</button>
-      <label for="review-verdict">Verdict</label>
-      <select id="review-verdict" [(ngModel)]="reviewVerdict" [disabled]="reviewSaving">
-        <option value="">Select a verdict</option><option value="Accepted" [disabled]="!!reviewBlock('Accepted')">Accepted after review</option><option value="Rejected" [disabled]="!!reviewBlock('Rejected')">Integrity not confirmed</option><option value="Retake">Fail attempt and close access</option><option value="Inconclusive">Insufficient evidence</option>
-      </select>
-      <p *ngIf="reviewVerdict === 'Retake'" role="status">This decision is final. The score will not be approved. This student will lose access to this exam, including unused attempts. Record the reason and time of the interruption below.</p>
-      <p *ngIf="reviewBlock('Accepted') && reviewVerdict !== 'Accepted'" class="review-guidance">Acceptance unavailable: {{ reviewBlock('Accepted') }}</p>
-      <p *ngIf="reviewBlock(reviewVerdict)" role="status">{{ reviewBlock(reviewVerdict) }}</p>
-      <label for="review-notes">Reason for the record and appeal (required)</label>
-      <textarea id="review-notes" [(ngModel)]="reviewNotes" maxlength="2000" rows="4" [disabled]="reviewSaving"></textarea>
-      <small>{{ reviewNotes.length }}/2000. Late evidence may return the attempt to review.</small>
-      <button type="button" (click)="saveReview()" [disabled]="reviewSaving || !!reviewBlock(reviewVerdict) || !reviewNotes.trim()">{{ reviewSaving ? 'Saving…' : 'Save decision' }}</button>
-      <button type="button" (click)="closeReview()" [disabled]="reviewSaving">Return to report</button>
-      <details><summary>Decision history ({{ reviewHistory.length }})</summary>
+      <div class="decision surface">
+        <h3>Integrity decision</h3>
+        <p>
+          Current verdict · <strong>{{ verdictLabel(session.integrityVerdict) }}</strong>. This
+          decision does not change the academic score.
+        </p>
+        <div class="actions">
+          <a
+            class="secondary"
+            [routerLink]="['/monitor', session.examId]"
+            [queryParams]="{ session: session.id }"
+            target="_blank"
+            rel="noopener"
+            >Open evidence in a new tab ↗</a
+          >
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="reviewSaving"
+            (click)="refreshReview()"
+          >
+            Refresh attempt status
+          </button>
+        </div>
+        <p *ngIf="hasResumed" role="status">
+          The attempt was reopened. Check the interruption times in the history and review the
+          camera and screen recordings. Close access if the student left or closed the client
+          without an approved exception. A network interruption alone does not invalidate continuous
+          recordings.
+        </p>
+        <p *ngIf="session.identityVerificationSkipped" role="status">
+          DEV: identity verification skipped. A test attempt cannot be approved or exported.
+        </p>
+        <label for="review-verdict">Verdict</label>
+        <select id="review-verdict" [(ngModel)]="reviewVerdict" [disabled]="reviewSaving">
+          <option value="">Select a verdict</option>
+          <option value="Accepted" [disabled]="!!reviewBlock('Accepted')">
+            Accepted after review
+          </option>
+          <option value="Rejected" [disabled]="!!reviewBlock('Rejected')">
+            Integrity not confirmed
+          </option>
+          <option value="Retake">Fail attempt and close access</option>
+          <option value="Inconclusive">Insufficient evidence</option>
+        </select>
+        <label *ngIf="needsRecordingCheck">
+          <input type="checkbox" [(ngModel)]="recordingChecked" [disabled]="reviewSaving" /> I
+          checked the camera and screen recordings, including flagged clips and approved
+          interruptions.
+        </label>
+        <p *ngIf="reviewVerdict === 'Retake'" class="warning" role="status">
+          This decision is final. The score will not be approved. This student will lose access to
+          this exam, including unused attempts. Record the reason and time of the interruption
+          below.
+        </p>
+        <p *ngIf="reviewBlock('Accepted') && reviewVerdict !== 'Accepted'" class="hint">
+          Acceptance unavailable: {{ reviewBlock('Accepted') }}
+        </p>
+        <p *ngIf="reviewBlock(reviewVerdict)" role="status">{{ reviewBlock(reviewVerdict) }}</p>
+        <label for="review-notes">Reason for the record and appeal (required)</label>
+        <textarea
+          id="review-notes"
+          [(ngModel)]="reviewNotes"
+          maxlength="2000"
+          rows="4"
+          [disabled]="reviewSaving"
+        ></textarea>
+        <small
+          >{{ reviewNotes.length }}/2000. Late evidence may return the attempt to review.</small
+        >
+        <button
+          type="button"
+          class="action"
+          [class.danger]="reviewVerdict === 'Retake'"
+          (click)="confirmDecision()"
+          [disabled]="reviewSaving || !!reviewBlock(reviewVerdict) || !reviewNotes.trim()"
+        >
+          {{
+            reviewSaving
+              ? 'Saving…'
+              : reviewVerdict === 'Retake'
+                ? 'Fail and close access'
+                : 'Save decision'
+          }}
+        </button>
+      </div>
+      <details class="surface">
+        <summary>Decision history ({{ reviewHistory.length }})</summary>
         @for (entry of reviewHistory; track $index) {
           <p>
-            <strong>{{ entry.at | date:'medium' }} · {{ verdictLabel(entry.verdict) }}</strong>
-            @if (entry.reviewerId) { · {{ entry.reviewerId }} }
-            @if (entry.notes) { <br>{{ entry.notes }} }
+            <strong>{{ entry.at | date: 'medium' }} · {{ verdictLabel(entry.verdict) }}</strong>
+            @if (entry.reviewerId) {
+              · {{ entry.reviewerId }}
+            }
+            @if (entry.notes) {
+              <br />{{ entry.notes }}
+            }
             @if (entry.verdict === 'Resumed') {
-              @if (entry.approvedInterruption) { <br>Continuation authorized by the examiner }
-              @if (entry.lastSeenAt) {
-                <br>Last contact {{ entry.lastSeenAt | date:'medium' }} · time to reconnect {{ contactGap(entry.lastSeenAt, entry.at) }}
+              @if (entry.approvedInterruption) {
+                <br />Continuation authorized by the examiner
               }
-              @if (entry.lastCameraAt) { <br>Last camera analysis {{ entry.lastCameraAt | date:'medium' }} }
-              @if (entry.lastAudioAt) { <br>Last audio analysis {{ entry.lastAudioAt | date:'medium' }} }
+              @if (entry.lastSeenAt) {
+                <br />Last contact {{ entry.lastSeenAt | date: 'medium' }} · time to reconnect
+                {{ contactGap(entry.lastSeenAt, entry.at) }}
+              }
+              @if (entry.lastCameraAt) {
+                <br />Last camera analysis {{ entry.lastCameraAt | date: 'medium' }}
+              }
+              @if (entry.lastAudioAt) {
+                <br />Last audio analysis {{ entry.lastAudioAt | date: 'medium' }}
+              }
             }
           </p>
         }
       </details>
     </section>
   }
-  <app-grade-export />
+  <app-grade-export [hidden]="!!review" />
 </div>

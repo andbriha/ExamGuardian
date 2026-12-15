@@ -1,61 +1,77 @@
 <div class="violation-page">
-  <div class="topbar">
-    <div class="tb-left" style="display:flex;align-items:center">
-      <div class="tb-logo">
-        <div class="tb-icon">
-          <svg viewBox="0 0 24 24"><path d="M12 2L4 6v6c0 5.25 3.5 10.15 8 11.35C16.5 22.15 20 17.25 20 12V6l-8-4z"/></svg>
-        </div>
-        <span class="tb-name">Exam<span>Guardian</span></span>
-      </div>
-      <div class="tb-sep"></div>
-      <span class="tb-exam">{{ studentInfo.examName }} · {{ studentInfo.group }}</span>
-    </div>
-    <div class="tb-right">
-      <div class="pill observation-priority" [attr.data-priority]="currentViolation ? observationPriority(currentViolation) : 'Observation'">
-        Спостереження #{{ violationId }}
-      </div>
-      <div class="avatar">{{ studentInfo.initials }}</div>
-    </div>
-  </div>
-  
   <div class="breadcrumb">
-    <a *ngIf="sessionExamId && currentViolation; else historyBack" [routerLink]="['/monitor', sessionExamId]" [queryParams]="{session: currentViolation.examSessionId}">← До цієї спроби</a>
-    <ng-template #historyBack><button (click)="goBack()">← Назад</button></ng-template>
-    <span>›</span>
-    <span class="muted">{{ studentInfo.name }}</span>
-    <span>›</span>
-    <span style="color:#475569;font-weight:600">Детальний розбір відеофіксації</span>
+    <a
+      *ngIf="sessionExamId && currentViolation; else historyBack"
+      [routerLink]="['/monitor', sessionExamId]"
+      [queryParams]="{ session: currentViolation.examSessionId }"
+      >← Back to this attempt</a
+    >
+    <ng-template #historyBack><button (click)="goBack()">← Back</button></ng-template>
   </div>
-  
-  <p *ngIf="review.error" role="alert">{{ review.error }}</p>
+  <div class="page-heading">
+    <div>
+      <h2>Observation #{{ violationId }}</h2>
+      <p>{{ studentInfo.name }} · {{ studentInfo.examName }}</p>
+    </div>
+    @if (currentViolation) {
+      <button class="secondary" (click)="decisionPanel.focus(); decisionPanel.scrollIntoView()">
+        Review decision ↓
+      </button>
+    }
+  </div>
+  <p *ngIf="review.error && !currentViolation" role="alert">{{ review.error }}</p>
   <div class="content">
-    <div style="display:flex;flex-direction:column;gap:16px">
-      <div class="card">
+    <div class="stack">
+      <div class="card surface">
         <div class="card-header">
-          <div class="card-title">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            Відеозапис сесії тестування
-          </div>
-          <span *ngIf="currentViolation">{{ getViolationLabel(currentViolation.violationType) }}</span>
+          <h3>Session recording</h3>
+          <span *ngIf="currentViolation">{{
+            getViolationLabel(currentViolation.violationType)
+          }}</span>
         </div>
         <div class="card-body">
-          
           <div class="stream-selector">
             @if (requireDeskCamera) {
-              <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
+              <button
+                [disabled]="review.busy"
+                [attr.aria-pressed]="player.stream === 'desk'"
+                (click)="changeStream('desk')"
+              >
+                Desk camera
+              </button>
             }
-            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Камера</button>
-            <button [disabled]="review.busy" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Екран</button>
+            <button
+              [disabled]="review.busy"
+              [attr.aria-pressed]="player.stream === 'camera'"
+              (click)="changeStream('camera')"
+            >
+              Camera
+            </button>
+            <button
+              [disabled]="review.busy"
+              [attr.aria-pressed]="player.stream === 'screen'"
+              (click)="changeStream('screen')"
+            >
+              Screen
+            </button>
           </div>
           <!-- Chunk Selector (if multiple chunks exist) -->
           <div class="chunk-selector" *ngIf="player.chunks.length > 1">
-            <span class="cs-label">Записані фрагменти:</span>
+            <span class="cs-label">Recorded segments:</span>
             <div class="cs-list">
               @for (chunk of player.chunks; track chunk.chunkIndex) {
-                <button class="cs-btn" 
-                        [class.active]="player.index === chunk.chunkIndex"
-                        (click)="selectChunk(chunk.chunkIndex)">
-                  Фрагмент {{ chunk.chunkIndex }} · {{ chunk.metadata?.startOffsetSeconds != null ? formatTime(chunk.metadata!.startOffsetSeconds!) : 'Час невідомий' }}
+                <button
+                  class="cs-btn"
+                  [attr.aria-pressed]="player.index === chunk.chunkIndex"
+                  [class.active]="player.index === chunk.chunkIndex"
+                  (click)="selectChunk(chunk.chunkIndex)"
+                >
+                  Segment {{ chunk.chunkIndex }} ·
+                  {{
+                    chunk.metadata?.startOffsetSeconds != null
+                      ? formatTime(chunk.metadata!.startOffsetSeconds!)
+                      : 'Time unknown'
+                  }}
                 </button>
               }
             </div>
@@ -64,21 +80,25 @@
           <!-- Real HTML5 Video Player Container -->
           <div class="video-player-wrap">
             <div class="video-container" *ngIf="player.hasVideo">
-              <video #videoPlayer
-                     [src]="player.url"
-                     (loadedmetadata)="player.onMetadataLoaded()"
-                     (error)="player.onVideoError()"
-                     (timeupdate)="player.onTimeUpdate()"
-                     (play)="player.isPlaying = true"
-                     (pause)="player.isPlaying = false"
-                     playsinline
-                     class="main-video">
-              </video>
-              
+              <video
+                #videoPlayer
+                [src]="player.url"
+                (loadedmetadata)="player.onMetadataLoaded()"
+                (error)="player.onVideoError()"
+                (timeupdate)="player.onTimeUpdate()"
+                (play)="player.isPlaying = true"
+                (pause)="player.isPlaying = false"
+                playsinline
+                class="main-video"
+              ></video>
+
               <!-- Active Violation Overlay on Video -->
               <div class="video-overlay" *ngIf="activeMarker">
                 <div class="video-overlay-dot"></div>
-                <span>{{ getViolationLabel(activeMarker.violationType) }} &bull; {{ confidenceLabel(activeMarker) }}</span>
+                <span
+                  >{{ getViolationLabel(activeMarker.violationType) }} &bull;
+                  {{ confidenceLabel(activeMarker) }}</span
+                >
               </div>
 
               <div class="video-timestamp">
@@ -89,12 +109,16 @@
             <!-- Video Empty / Loading Placeholder -->
             <div class="video-placeholder" *ngIf="!player.hasVideo">
               <div class="vp-box">
-                <span style="font-size: 36px;">📹</span>
-                <p style="margin: 8px 0; font-weight: 600; color: #475569;">
-                  {{ player.loading ? 'Завантаження відеозапису...' : 'Відеозапис для даної сесії ще обробляється або відсутній на сервері' }}
+                <svg aria-hidden="true"><use href="ui.svg#live" /></svg>
+                <p style="margin: 8px 0; font-weight: 600; color: white">
+                  {{
+                    player.loading
+                      ? 'Loading video recording...'
+                      : 'The recording for this session is still processing or is missing on the server'
+                  }}
                 </p>
-                <span style="font-size: 13px; color: #94a3b8;">
-                  Файл зберігається автоматично щохвилини під час іспиту
+                <span style="font-size: 13px; color: #94a3b8">
+                  The file is saved automatically every minute during the exam
                 </span>
               </div>
             </div>
@@ -105,18 +129,34 @@
             <div class="timeline-container">
               <div class="timeline-track" (click)="player.onTimelineClick($event)">
                 <!-- Filled playback progress -->
-                <div class="timeline-progress" [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
+                <div
+                  class="timeline-progress"
+                  [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"
+                ></div>
                 <!-- Playhead handle -->
-                <div class="timeline-thumb" [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
+                <div
+                  class="timeline-thumb"
+                  [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"
+                ></div>
 
                 <!-- Violation Marker Pins on Timeline -->
-                @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
+                @for (
+                  marker of sessionViolations
+                    | evidenceMarkers: player.chunks : player.index : player.duration;
+                  track marker.event.id
+                ) {
                   @let v = marker.event;
-                  <div class="timeline-pin"
-                       [class.active]="activeMarker?.id === v.id"
-                       [style.left.%]="marker.percent"
-                       (click)="$event.stopPropagation(); seekToViolation(v)"
-                       [title]="formatTime(marker.offset) + ' - ' + getViolationLabel(v.violationType)">
+                  <div
+                    class="timeline-pin"
+                    role="button"
+                    tabindex="0"
+                    (keydown.enter)="seekToViolation(v)"
+                    (keydown.space)="$event.preventDefault(); seekToViolation(v)"
+                    [class.active]="activeMarker?.id === v.id"
+                    [style.left.%]="marker.percent"
+                    (click)="$event.stopPropagation(); seekToViolation(v)"
+                    [title]="formatTime(marker.offset) + ' - ' + getViolationLabel(v.violationType)"
+                  >
                     <div class="pin-popup">
                       {{ formatTime(marker.offset) }} {{ getViolationLabel(v.violationType) }}
                     </div>
@@ -129,7 +169,7 @@
             <div class="controls-bar">
               <div class="cb-left">
                 <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
-                  {{ player.isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
+                  {{ player.isPlaying ? '⏸ Pause' : '▶ Play' }}
                 </button>
                 <span class="ctrl-time">
                   {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
@@ -137,60 +177,86 @@
               </div>
 
               <div class="cb-right">
-                <span class="speed-label">Швидкість:</span>
-                <button class="speed-btn" [class.active]="player.playbackRate === 1.0" (click)="player.setSpeed(1.0)">1x</button>
-                <button class="speed-btn" [class.active]="player.playbackRate === 1.5" (click)="player.setSpeed(1.5)">1.5x</button>
-                <button class="speed-btn" [class.active]="player.playbackRate === 2.0" (click)="player.setSpeed(2.0)">2x</button>
+                <span class="speed-label">Speed:</span>
+                <button
+                  class="speed-btn"
+                  [class.active]="player.playbackRate === 1.0"
+                  (click)="player.setSpeed(1.0)"
+                >
+                  1x
+                </button>
+                <button
+                  class="speed-btn"
+                  [class.active]="player.playbackRate === 1.5"
+                  (click)="player.setSpeed(1.5)"
+                >
+                  1.5x
+                </button>
+                <button
+                  class="speed-btn"
+                  [class.active]="player.playbackRate === 2.0"
+                  (click)="player.setSpeed(2.0)"
+                >
+                  2x
+                </button>
               </div>
             </div>
           </div>
 
           <!-- Violations Timeline List / Keyframes -->
-          <div style="margin-top: 24px;">
-            <p style="font-size: 13px; color: #475569; margin-bottom: 10px; font-weight: 600;">
-              📌 Хронологія спостережень у цій сесії ({{ sessionViolations.length }})
+          <div style="margin-top: 24px">
+            <p style="font-size: 13px; color: #475569; margin-bottom: 10px; font-weight: 600">
+              Session timeline ({{ sessionViolations.length }})
             </p>
-            
+
             <div class="violations-table-wrap">
               <table class="violations-table">
                 <thead>
                   <tr>
-                    <th>Таймкод</th>
-                    <th>Тип спостереження</th>
-                    <th>Оцінка моделі</th>
-                    <th>Час у спробі</th>
-                    <th>Дія</th>
+                    <th>Timecode</th>
+                    <th>Observation type</th>
+                    <th>Model score</th>
+
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (v of sessionViolations; track v.id) {
                     <tr [class.highlight]="activeMarker?.id === v.id">
                       <td>
-                        <span class="tc-badge">{{ formatTime(v.relativeTimestampSeconds) }}</span><br>{{ decisionLabel(v.reviewDecision) }}
+                        <span class="tc-badge"
+                          >#{{ v.id }} · {{ formatTime(v.relativeTimestampSeconds) }}</span
+                        ><br />{{ decisionLabel(v.reviewDecision) }}
                       </td>
                       <td>
                         <strong>{{ getViolationLabel(v.violationType) }}</strong>
                         @if (getViolationDetail(v)) {
-                          <div style="font-size: 0.8rem; color: #64748b; margin-top: 2px;">{{ getViolationDetail(v) }}</div>
+                          <div style="font-size: 0.8rem; color: #64748b; margin-top: 2px">
+                            {{ getViolationDetail(v) }}
+                          </div>
                         }
                       </td>
                       <td>
                         <span class="conf-badge">{{ confidenceLabel(v) }}</span>
                       </td>
+
                       <td>
-                        {{ formatTime(v.relativeTimestampSeconds) }} від початку сесії
-                      </td>
-                      <td>
-                        <button class="btn-jump" (click)="seekToViolation(v)">
-                          ▶ Перейти до моменту
+                        <button
+                          class="btn-jump"
+                          [disabled]="review.busy"
+                          [attr.aria-label]="'Review observation #' + v.id"
+                          (click)="seekToViolation(v)"
+                        >
+                          Review
                         </button>
                       </td>
                     </tr>
                   }
                   @if (sessionViolations.length === 0) {
                     <tr>
-                      <td colspan="5" style="text-align: center; color: #10b981; padding: 20px;">
-                        Спостережень у цій сесії немає. Це не замінює перевірку доступності записів.
+                      <td colspan="4" style="text-align: center; color: #10b981; padding: 20px">
+                        There are no observations in this session. This does not replace checking
+                        recording availability.
                       </td>
                     </tr>
                   }
@@ -198,87 +264,147 @@
               </table>
             </div>
           </div>
-
         </div>
       </div>
     </div>
-  
-    <!-- Right Sidebar with Student & AI Details -->
-    <div style="display:flex;flex-direction:column;gap:16px">
-      <div class="card">
-        <div class="card-header"><div class="card-title">Студент</div></div>
-        <div class="card-body">
-          <div class="student-card">
-            <div class="student-avatar">{{ studentInfo.initials }}</div>
-            <div>
-              <div class="student-name">{{ studentInfo.name }}</div>
-              <div class="student-sub">ID: {{ studentInfo.login.substring(0, 13) }} &bull; {{ studentInfo.group }}</div>
-            </div>
-          </div>
-          <div class="info-section">
-            <div class="info-row">
-              <span class="info-key">Іспит</span>
-              <span class="info-val">{{ studentInfo.examName }}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-key">Спостережень у сесії</span>
-              <span class="info-val">{{ sessionViolations.length }}</span>
-            </div>
-            <div class="info-row" *ngIf="currentViolation">
-              <span class="info-key">Час інциденту</span>
-              <span class="info-val">{{ formatTime(currentViolation.relativeTimestampSeconds) }}</span>
-            </div>
-          </div>
+
+    <div class="stack" #decisionPanel id="observation-decision" tabindex="-1">
+      <div class="identity">
+        <span>{{ studentInfo.initials }}</span>
+        <div>
+          <strong>{{ studentInfo.name }}</strong>
+          <p>ID · {{ studentInfo.login }}</p>
         </div>
       </div>
-  
-      <div class="card" *ngIf="currentViolation">
+      <div class="card surface" *ngIf="currentViolation">
         <div class="card-header">
-          <div class="card-title">Перевірка спостереження</div>
-          <span class="observation-priority" [attr.data-priority]="observationPriority(currentViolation)">{{ priorityLabel(currentViolation) }}</span>
+          <h3>Review decision</h3>
+          <span
+            class="observation-priority"
+            [attr.data-priority]="observationPriority(currentViolation)"
+            >{{ priorityLabel(currentViolation) }}</span
+          >
         </div>
-        <div class="card-body">
-          <div class="confidence-bar" *ngIf="currentViolation && ['cell_phone','book','laptop'].includes(currentViolation.violationType)">
+        <div class="card-body decision">
+          <div
+            class="confidence-bar"
+            *ngIf="
+              currentViolation &&
+              ['cell_phone', 'book', 'laptop'].includes(currentViolation.violationType)
+            "
+          >
             <div class="conf-label">
-              <span>Оцінка детектора (не доказ порушення)</span>
+              <span>Detector score (not proof of a violation)</span>
               <span class="conf-val">{{ Math.round(currentViolation.confidence * 100) }}%</span>
             </div>
             <div class="conf-track">
-              <div class="conf-fill" [style.width.%]="Math.round(currentViolation.confidence * 100)"></div>
+              <div
+                class="conf-fill"
+                [style.width.%]="Math.round(currentViolation.confidence * 100)"
+              ></div>
             </div>
           </div>
-  
-          <label>Підстава рішення<textarea #notes maxlength="2000" [(ngModel)]="review.notes" [disabled]="review.busy" placeholder="Пояснення для протоколу"></textarea></label>
-          <p *ngIf="review.error" role="alert">{{ review.error }} <button (click)="reloadObservation()" [disabled]="review.busy">Оновити матеріали, зберігши пояснення</button></p>
+
+          <p *ngIf="review.error" role="alert">
+            {{ review.error }}
+            <button (click)="reloadObservation()" [disabled]="review.busy">
+              Refresh evidence and keep explanation
+            </button>
+          </p>
           <section *ngIf="currentViolation.violationType === 'voice_activity'">
-            <p>Виявлено мовлення. Особу мовця не встановлено. Це не доказ підказки: прослухайте запис у контексті та обґрунтуйте рішення.</p>
-            <p *ngIf="speechTranscript">Автоматична розшифровка (можливі помилки): «{{ speechTranscript }}»</p>
-            <p *ngIf="!speechTranscript">Розшифровка недоступна. Перевірте оригінальний звук запису.</p>
+            <p>
+              Speech detected. The speaker has not been identified. This does not prove assistance:
+              listen to the recording in context and explain your decision.
+            </p>
+            <p *ngIf="speechTranscript">
+              Automatic transcript (may contain errors): «{{ speechTranscript }}»
+            </p>
+            <p *ngIf="!speechTranscript">
+              Transcript unavailable. Check the original recording audio.
+            </p>
           </section>
-          <p>{{ episodeLabel(currentViolation) }}</p><p>Чернетки пояснень зберігаються окремо для кожного спостереження під час роботи на цій сторінці.</p>
-          <p>Рішення: {{ decisionLabel(currentViolation.reviewDecision) }}</p>
-          <p>Факт появи предмета не доводить порушення. Перевірте правила іспиту та запис до й після події.</p>
-          <img *ngIf="evidenceImageUrl" [src]="evidenceImageUrl" alt="Кадр, за яким сформовано сигнал" style="max-width:100%">
-          <p *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
-          <p><strong>Рішення стосується #{{ currentViolation.id }} · {{ formatTime(currentViolation.relativeTimestampSeconds) }} · {{ getViolationLabel(currentViolation.violationType) }}</strong></p>
-          <label>Висновок щодо цього спостереження
+          <p>{{ episodeLabel(currentViolation) }}</p>
+          <p>Decision: {{ decisionLabel(currentViolation.reviewDecision) }}</p>
+          <p>Check the exam rules and review the recording before and after the event.</p>
+          <img
+            *ngIf="evidenceImageUrl"
+            [src]="evidenceImageUrl"
+            alt="Frame that triggered the signal"
+            style="max-width: 100%"
+          />
+          <p *ngIf="player.error || evidenceError" role="alert">
+            {{ player.error || evidenceError }}
+          </p>
+          <p>
+            <strong
+              >The decision concerns #{{ currentViolation.id }} ·
+              {{ formatTime(currentViolation.relativeTimestampSeconds) }} ·
+              {{ getViolationLabel(currentViolation.violationType) }}</strong
+            >
+          </p>
+          <label
+            >Verdict for this observation
             <select [(ngModel)]="review.decision" [disabled]="review.busy">
-              <option value="">Оберіть рішення</option>
-              <option value="Dismissed">Помилка розпізнавання</option>
-              <option value="NoViolation">Подія була, порушення немає</option>
-              <option value="InsufficientEvidence">Недостатньо даних — очікує матеріалів</option>
-              <option value="Confirmed">Порушення підтверджено</option>
+              <option value="">Select a decision</option>
+              <option value="Dismissed">Recognition error</option>
+              <option value="NoViolation">Event occurred without a violation</option>
+              <option value="InsufficientEvidence">Insufficient data: awaiting evidence</option>
+              <option value="Confirmed">Violation confirmed</option>
             </select>
           </label>
-          <p *ngIf="review.decision === 'Confirmed'">Вкажіть заборонену дію та відповідне правило. Це рішення не змінює академічний бал.</p>
-          <p *ngIf="review.decision === 'InsufficientEvidence'">Укажіть, яких матеріалів бракує. Спостереження залишиться відкритим для перевірки.</p>
+          <p *ngIf="review.decision === 'Confirmed'">
+            Specify the prohibited action and the applicable rule. This decision does not change the
+            academic score.
+          </p>
+          <p *ngIf="review.decision === 'InsufficientEvidence'">
+            Specify which evidence is missing. The observation will remain open for review.
+          </p>
+          <label
+            >Reason for decision (required)<textarea
+              rows="4"
+              #notes
+              maxlength="2000"
+              [(ngModel)]="review.notes"
+              [disabled]="review.busy"
+              placeholder="Explanation for the record"
+            ></textarea>
+          </label>
+          <small>{{ review.notes.length }}/2000 · Drafts stay on this page until you leave.</small>
           <p role="status" *ngIf="review.success">{{ review.success }}</p>
           <div class="action-btns">
-            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected()">Зберегти рішення</button>
-            <button class="btn btn-ghost" [disabled]="review.busy || review.requiresRefresh(currentViolation) || !review.decision || !review.notes.trim()" (click)="saveSelected(true)">Зберегти й наступне</button>
+            <button
+              class="secondary"
+              [disabled]="
+                review.busy ||
+                review.requiresRefresh(currentViolation) ||
+                !review.decision ||
+                !review.notes.trim()
+              "
+              (click)="saveSelected()"
+            >
+              Save decision
+            </button>
+            <button
+              class="action"
+              [disabled]="
+                review.busy ||
+                review.requiresRefresh(currentViolation) ||
+                !review.decision ||
+                !review.notes.trim()
+              "
+              (click)="saveSelected(true)"
+            >
+              Save and next
+            </button>
           </div>
-          <details><summary>Попередні рішення</summary>
-            @for (entry of reviewHistory; track $index) { <p>{{ entry.at | date:'medium' }} · {{ decisionLabel(entry.decision) }} · {{ entry.reviewerId }}<br>{{ entry.notes }}</p> }
+          <details>
+            <summary>Previous decisions</summary>
+            @for (entry of reviewHistory; track $index) {
+              <p>
+                {{ entry.at | date: 'medium' }} · {{ decisionLabel(entry.decision) }} ·
+                {{ entry.reviewerId }}<br />{{ entry.notes }}
+              </p>
+            }
           </details>
         </div>
       </div>
