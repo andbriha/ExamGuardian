@@ -56,6 +56,66 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_parallel_paper_attempts_keep_all_streams_separate(self):
+        body = {"title": "Paper cohort", "durationMinutes": 60, "requireDeskCamera": True,
+                "questions": [{"text": "Choose", "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        tokens = [student[1] for student in self.students]
+        counts = {"camera": 2, "screen": 2, "desk": 2}
+        source = Path(os.environ["EXAMGUARDIAN_TEST_VIDEO"]).read_bytes()
+
+        def start_attempt(i):
+            code, attempt = self.start(i, deskCameraReady=True)
+            self.assertEqual(code, 200, attempt)
+            return attempt["id"]
+
+        def upload(key):
+            i, stream, index = key
+            status, receipt = upload_video(ids[i], index, tokens[i], stream, clips[key], offset=index - 1)
+            self.assertEqual(status, 200, receipt)
+            self.assertEqual(receipt["sha256"].lower(), hashlib.sha256(clips[key]).hexdigest())
+
+        def submit(i):
+            answers = {str(self.exam["questions"][0]["id"]): i}
+            code, result = request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                   {"sessionId": ids[i], "answers": answers}, tokens[i])
+            self.assertEqual(code, 200, result)
+            return result["score"]
+
+        def finalize(i):
+            code, result = request(f"/api/video/{ids[i]}/finalize", "POST", counts, tokens[i])
+            self.assertEqual(code, 200, result)
+            return result["status"]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            ids = list(pool.map(start_attempt, range(2)))
+            self.assertNotEqual(ids[0], ids[1])
+            clips = {}
+            for i in range(2):
+                for stream in counts:
+                    for index in (1, 2):
+                        # A unique MP4 free box catches accidental cross-stream delivery.
+                        tag = f"{i}-{stream}-{index}".encode()
+                        clips[i, stream, index] = source + (8 + len(tag)).to_bytes(4, "big") + b"free" + tag
+            late = (1, "desk", 2)
+            list(pool.map(upload, [key for key in clips if key != late]))
+            self.assertEqual(list(pool.map(submit, range(2))), [100, 0])
+            self.assertEqual(list(pool.map(finalize, range(2))), ["Delivered", "Partial"])
+            upload(late)
+            upload(late)
+            self.assertEqual(finalize(1), "Delivered")
+
+        for i, sid in enumerate(ids):
+            for stream in counts:
+                code, rows = request(f"/api/video/{sid}/chunks?stream={stream}", token=self.teacher)
+                self.assertEqual(code, 200)
+                self.assertEqual([row["chunkIndex"] for row in rows], [1, 2])
+                for row in rows:
+                    status, data = request(row["url"])
+                    self.assertEqual(status, 200)
+                    self.assertEqual(data, clips[i, stream, row["chunkIndex"]])
+
     def test_desk_camera_policy_is_enforced_for_the_whole_attempt(self):
         token = self.students[0][1]
         _, ordinary = self.start()

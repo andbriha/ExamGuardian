@@ -26,7 +26,7 @@ Dialog {
         close()
     }
     readonly property var inputs: devices.videoInputs
-    readonly property int primary: defaultIndex(inputs)
+    readonly property int primary: defaultIndex(inputs, devices.defaultVideoInput.id.toString())
     readonly property int secondary: deskChoice.currentIndex
     readonly property bool usable: validPair(inputs, primary, secondary)
     readonly property bool ready: testing && usable && bothLive(face.item, desk.item)
@@ -35,10 +35,10 @@ Dialog {
         return !!first && !!second && first.ready && second.ready
     }
 
-    function defaultIndex(list) {
-        for (let i = 0; i < list.length; ++i)
-            if (list[i].isDefault) return i
-        return -1
+    function defaultIndex(list, defaultId) {
+        // Some Windows drivers leave isDefault false on every enumerated input.
+        if (!defaultId) return -1
+        return list.findIndex(device => device.id.toString() === defaultId)
     }
 
     function validPair(list, a, b) {

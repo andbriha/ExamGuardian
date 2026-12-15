@@ -22,8 +22,12 @@ TestCase {
     ]
 
     function test_deviceSelection() {
-        compare(check.defaultIndex([]), -1)
-        compare(check.defaultIndex(devices), 1)
+        compare(check.defaultIndex([], "face"), -1)
+        compare(check.defaultIndex(devices, "face"), 1)
+        compare(check.defaultIndex(devices, "missing"), -1)
+        compare(check.defaultIndex(devices, ""), -1)
+        const unmarked = [{id: "usb", isDefault: false}, {id: "built-in", isDefault: false}]
+        compare(check.defaultIndex(unmarked, "built-in"), 1)
         verify(check.validPair(devices, 1, 0))
         verify(!check.validPair(devices, 1, 1))
         verify(!check.validPair(devices, 1, 2))
