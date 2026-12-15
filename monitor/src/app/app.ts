@@ -9,28 +9,42 @@ import { AuthService } from './services/auth.service';
   standalone: true,
   imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
   templateUrl: './app.html',
-  styleUrl: './app.css'
+  styleUrl: './app.css',
 })
 export class App implements OnInit, OnDestroy {
   private authSubscription?: Subscription;
   userLogin: string | null = null;
+  menuOpen = false;
   isLoggedIn: boolean = false;
 
   constructor(
     public authService: AuthService,
     private router: Router,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
   ) {}
 
   ngOnInit() {
-    this.authSubscription = this.authService.stateChanged.subscribe(() => { this.checkAuth(); this.cdr.markForCheck(); });
+    this.authSubscription = this.authService.stateChanged.subscribe(() => {
+      this.checkAuth();
+      this.cdr.markForCheck();
+    });
   }
 
-  ngOnDestroy() { this.authSubscription?.unsubscribe(); }
+  ngOnDestroy() {
+    this.authSubscription?.unsubscribe();
+  }
 
   checkAuth() {
     this.isLoggedIn = this.authService.isAuthenticated();
     this.userLogin = this.authService.getLogin();
+  }
+
+  get section() {
+    const path = this.router.url.split(/[?#]/)[0];
+    if (path.startsWith('/monitor/')) return 'monitoring';
+    if (path.startsWith('/violation/')) return 'reports';
+    if (path.startsWith('/student/') || path === '/import-students') return 'students';
+    return path === '/create-exam' ? 'exams' : '';
   }
 
   logout() {

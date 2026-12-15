@@ -1,100 +1,99 @@
-.auth-container {
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 20px;
+}
+.surface {
+  width: min(894px, 100%);
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  overflow: hidden;
+  box-shadow: 0 18px 64px #0d2b4514;
+  border-radius: 20px;
+}
+.intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 60px;
+  background: radial-gradient(ellipse at bottom left, #086e68, transparent 74%), #10283f;
+  color: white;
+  padding: 44px;
+}
+h1 {
+  letter-spacing: -1.4px;
+  font-size: 40px;
+  line-height: 1.12;
+}
+.intro p {
+  font-size: 16px;
+  color: #d0e6ee;
+  margin-top: 18px;
+}
+a {
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 1.5rem;
-  background-color: #f8fafc;
+  gap: 9px;
+  color: #a4f6e2;
+  text-decoration: none;
+  font-weight: 600;
 }
-
-.auth-card {
-  width: 100%;
-  max-width: 420px;
-  background: #ffffff;
-  padding: 2rem;
-  border-radius: 12px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  border: 1px solid #e2e8f0;
+a:hover {
+  text-decoration: underline;
 }
-
-.auth-header {
-  text-align: center;
-  margin-bottom: 2rem;
+form {
+  padding: 60px clamp(24px, 5vw, 62px);
 }
-
-.auth-header h1 {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #1e293b;
-  margin: 0 0 0.5rem 0;
-}
-
-.auth-header p {
-  font-size: 0.95rem;
-  color: #64748b;
-  margin: 0;
-}
-
-.form-group {
-  margin-bottom: 1.25rem;
-}
-
-.form-group label {
+label {
   display: block;
-  font-size: 0.875rem;
+  margin: 24px 0 7px;
   font-weight: 600;
-  color: #334155;
-  margin-bottom: 0.35rem;
 }
-
-.form-group input {
+input {
   width: 100%;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 0.95rem;
-  box-sizing: border-box;
-  transition: border-color 0.15s ease-in-out;
+  border: 1px solid #bbcbd9;
+  border-radius: 8px;
+  padding: 12px;
 }
-
-.form-group input:focus {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+.password {
+  position: relative;
 }
-
-.error-message {
-  margin-bottom: 1.25rem;
-  padding: 0.75rem;
-  background-color: #fee2e2;
-  color: #b91c1c;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  text-align: center;
+.password input {
+  padding-right: 72px;
 }
-
-.error-message p {
-  margin: 0;
-}
-
-.btn-submit {
-  width: 100%;
-  padding: 0.75rem;
-  background-color: #2563eb;
-  color: #ffffff;
+.password button {
+  background: none;
   border: none;
-  border-radius: 6px;
-  font-size: 1rem;
+  color: var(--accent);
   font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  bottom: 5px;
 }
-
-.btn-submit:hover:not(:disabled) {
-  background-color: #1d4ed8;
+.action {
+  width: 100%;
+  margin-top: 28px;
+  padding: 13px;
 }
-
-.btn-submit:disabled {
-  background-color: #94a3b8;
-  cursor: not-allowed;
+[role='alert'] {
+  margin-top: 16px;
+  color: #b92333;
+}
+@media (max-width: 720px) {
+  .surface {
+    grid-template-columns: 1fr;
+    max-width: 440px;
+  }
+  .intro {
+    gap: 14px;
+    padding: 24px;
+  }
+  .intro div + div {
+    display: none;
+  }
+  form {
+    padding: 26px;
+  }
 }

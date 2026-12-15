@@ -1,46 +1,42 @@
-<div class="hub-wrap">
-  <div class="header">
-    <h2>📡 Live Моніторинг</h2>
-    <p>Оберіть активний іспит для перегляду стану спроб та матеріалів</p>
+<div class="page-heading">
+  <div>
+    <h2>Live monitoring</h2>
+    <p>Exams with unfinished attempts appear here automatically.</p>
   </div>
-
-  <div *ngIf="isLoading" style="text-align: center; padding: 40px; color: #64748b;">
-    <p>⏳ Завантаження списку іспитів...</p>
-  </div>
-
-  <div *ngIf="!isLoading && errorMessage" style="text-align: center; padding: 40px; color: #ef4444;">
-    <p>{{ errorMessage }}</p>
-  </div>
-
-  <div class="grid" *ngIf="!isLoading && !errorMessage">
-    @for (exam of activeExams; track exam.id) {
-      <div class="live-card">
-        <div class="card-top">
-          <div class="live-badge">
-            <span class="pulse-dot"></span> АКТИВНІ СПРОБИ
-          </div>
-          <span class="time">{{ exam.startTime }}</span>
-        </div>
-        
-        <h3 class="title">{{ exam.title }}</h3>
-        <p class="group">Група: <strong>{{ exam.groupName }}</strong></p>
-        
-        <div class="stats-box">
-          <span class="stat-label">Незавершених спроб:</span>
-          <span class="stat-value">{{ exam.activeStudents }} / {{ exam.totalStudents }}</span>
-        </div>
-        
-        <button class="btn-connect" [routerLink]="['/monitor', exam.id]">
-          Підключитися до диспетчерської ➔
-        </button>
-      </div>
-    }
-    
-    @if (activeExams.length === 0) {
-      <div class="empty-state">
-        <span class="icon">☕</span>
-        <p>Зараз немає іспитів із незавершеними спробами</p>
-      </div>
-    }
-  </div>
+  <a class="secondary" routerLink="/exams">All exams</a>
 </div>
+@if (isLoading) {
+  <p role="status" class="surface blank">Loading sessions…</p>
+} @else if (errorMessage) {
+  <p role="alert" class="surface blank">{{ errorMessage }}</p>
+} @else {
+  <div class="grid">
+    @for (exam of activeExams; track exam.id) {
+      <article class="surface">
+        <div class="meta">
+          <span>Exam #{{ exam.id }}</span
+          ><span>{{ exam.durationMinutes }} min</span>
+        </div>
+        <h3>{{ exam.title }}</h3>
+        <p>{{ exam.groupName }}</p>
+        <div class="meta">
+          <span>Unfinished attempts</span
+          ><strong>{{ exam.activeStudents }} of {{ exam.totalStudents }}</strong>
+        </div>
+        <progress
+          aria-label="Unfinished attempts"
+          [value]="exam.activeStudents"
+          [max]="exam.totalStudents || 1"
+        ></progress>
+        <a class="action" [routerLink]="['/monitor', exam.id]"
+          >Monitor sessions <svg aria-hidden="true"><use href="ui.svg#arrow" /></svg
+        ></a>
+      </article>
+    } @empty {
+      <div class="surface blank">
+        <h3>No unfinished attempts</h3>
+        <p>When a student starts an exam, you can open their session here.</p>
+      </div>
+    }
+  </div>
+}

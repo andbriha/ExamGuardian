@@ -1,9 +1,5 @@
-.hub-wrap { padding: 24px; max-width: 1000px; margin: 0 auto; color: #1a1d23; font-family: system-ui, sans-serif; }
-.header { margin-bottom: 30px; }
-.header h2 { margin: 0 0 8px 0; font-size: 1.8rem; }
-.header p { margin: 0; color: #6b7280; font-size: 0.95rem; }
-
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
+.hub-wrap {max-width:1100px;margin:auto}
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%,320px), 1fr)); gap: 24px; }
 
 .report-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; transition: transform 0.2s; display: flex; flex-direction: column; }
 .report-card:hover { transform: translateY(-3px); box-shadow: 0 8px 12px -3px rgba(0,0,0,0.05); border-color: #cbd5e1; }
