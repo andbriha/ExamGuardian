@@ -46,8 +46,42 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 .sidebar-group { margin: 1.25rem 0; }
 .sidebar-group summary { color: #0f3853; }
 .chapter-path { font-size: .86rem; color: #475569; margin-bottom: 1rem; }
-.chapter-outline { background: #f1f5f9; padding: .55rem 1rem; margin-bottom: 1.5rem; border-radius: .5rem; }
-.chapter-outline summary { cursor: pointer; color: #075985; font-weight: 600; }
+.chapter-outline {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .4rem;
+  margin-bottom: 1.5rem;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  border-radius: .5rem;
+  font-size: .875rem;
+}
+.chapter-outline span { white-space: nowrap; font-weight: 650; color: #334155; padding: 0 .65rem; }
+.chapter-outline ul {
+  display: flex;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.chapter-outline li { flex: none; margin: 0; }
+.chapter-outline a { display: block; white-space: nowrap; padding: .5rem .7rem; border-radius: .4rem; text-decoration: none; }
+.chapter-outline a:hover { background: #e0f2fe; }
+.chapter-outline a[aria-current] { background: #075985; color: white; }
+.chapter-outline button { flex: none; width: 2.5rem; height: 2.5rem; font-size: 1.5rem; line-height: 1; color: #075985; cursor: pointer; border-radius: .4rem; }
+.chapter-outline button:hover:enabled { background: white; }
+.chapter-outline button:disabled { color: #94a3b8; cursor: default; }
+.chapter-outline :focus-visible { outline: 2px solid #0284c7; outline-offset: -2px; }
+.documentation-article:has(.chapter-outline) :is(h1,h2,h3,h4) { scroll-margin-top: 5.5rem; }
+@media (max-width: 640px) {
+  .chapter-outline span { display: none; }
+  .chapter-outline { margin-inline: -.75rem; }
+}
 .chapter-links { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #cbd5e1; }
 .chapter-links a:last-child { margin-left: auto; }
 @media (min-width: 961px) {
