@@ -44,7 +44,15 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 .documentation-sidebar { background: #f8fafc; border-right: 1px solid #e2e8f0; padding: 1.5rem 1rem; }
 .documentation-sidebar summary { cursor: pointer; font-size: .9rem; font-weight: 650; padding: .5rem; }
 .sidebar-group { margin: 1.25rem 0; }
-.sidebar-group p { text-transform: uppercase; font-size: .65rem; letter-spacing: .1em; color: #64748b; font-weight: 700; padding: 0 .6rem .4rem; }
+.sidebar-group summary { color: #0f3853; }
+.chapter-path { font-size: .86rem; color: #475569; margin-bottom: 1rem; }
+.chapter-outline { background: #f1f5f9; padding: .55rem 1rem; margin-bottom: 1.5rem; border-radius: .5rem; }
+.chapter-outline summary { cursor: pointer; color: #075985; font-weight: 600; }
+.chapter-links { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #cbd5e1; }
+.chapter-links a:last-child { margin-left: auto; }
+@media (min-width: 961px) {
+  .documentation-sidebar nav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+}
 .sidebar-group a { display: block; padding: .4rem .6rem; font-size: .85rem; border-radius: .3rem; color: #475569; }
 .sidebar-group a:hover { background: #e2e8f0; }
 .sidebar-group a[aria-current] { background: #e0f2fe; color: #075985; font-weight: 650; }
@@ -81,11 +89,11 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 @media (max-width: 800px) {
 .documentation-shell { grid-template-columns: 1fr; }
 .documentation-sidebar { border-right: 0; border-bottom: 1px solid #e2e8f0; }
-.documentation-sidebar nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+.documentation-sidebar .sidebar-group { margin: .15rem 0; }
 .documentation-article { padding: 2rem 1.25rem 4rem; }
 .overview { padding-top: 2.5rem; }
 .overview-hero, .lifecycle { grid-template-columns: 1fr; gap: 2rem; }
 .route-grid { grid-template-columns: 1fr; }
 .route-number { margin-bottom: .5rem; }
 }
-@media (max-width: 420px) { .documentation-sidebar nav { grid-template-columns: 1fr; } .site-header { padding: 1rem; } }
+@media (max-width: 420px) { .site-header { padding: 1rem; } }

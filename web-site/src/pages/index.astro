@@ -1,18 +1,18 @@
 ---
 import Layout from '../layouts/Layout.astro'
 const paths = [
-{ number: '01', title: 'Launch the system', description: 'Choose development or production, configure the server, and connect the native client.', href: '/start', action: 'Open launch instructions' },
-{ number: '02', title: 'Run an exam', description: 'Prepare participants, configure an exam, monitor attempts, and review the evidence.', href: '/guide', action: 'Open organizer guide' },
-{ number: '03', title: 'Understand the architecture', description: 'Follow answers, recordings, and observations through the client, Core API, and AI service.', href: '/dev', action: 'Explore the architecture' },
+{ number: '01', title: 'Setup and operations', description: 'Start the server, connect the client and verify your first practice exam.', href: '/docs/first-run', action: 'Run a practice exam' },
+{ number: '02', title: 'Architecture', description: 'Follow answers, media and teacher decisions through the system diagrams.', href: '/dev', action: 'Explore the architecture' },
+{ number: '03', title: 'Code reference', description: 'Find classes, follow a request and choose the tests for a change.', href: '/docs/code', action: 'Find the implementation' },
 ]
 ---
 <Layout title="ExamGuardian | System documentation">
 <main id="main" class="overview">
 <section class="overview-hero"><div>
-<p class="eyebrow">System documentation · Pilot implementation</p>
+<p class="eyebrow">Open-source proctoring · Documentation</p>
 <h1>From exam setup<br />to a reviewed result.</h1>
 <p class="hero-description">ExamGuardian is a self-hosted examination system. Students take exams in a native desktop client; examiners review answers, camera and screen recordings, and automated observations in a web panel.</p>
-<div class="hero-actions"><a class="primary-link" href="/start">Launch dev or production →</a><a href="/docs">Browse documentation →</a></div>
+<div class="hero-actions"><a class="primary-link" href="/docs/first-run">Run a practice exam →</a><a href="/guide">Teacher guide →</a></div>
 </div><aside class="result-card"><p class="eyebrow">Three separate outcomes</p><h2>A score is only part of the result.</h2><dl>
 <dt>Academic score</dt><dd>Calculated by Core from the student's answers.</dd>
 <dt>Evidence delivery</dt><dd>Shows whether camera and screen recordings arrived with complete coverage.</dd>

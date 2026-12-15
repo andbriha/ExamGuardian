@@ -1,0 +1,70 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "First practice exam"
+---
+
+# Run your first practice exam
+
+Start with one student, one question and one short recording. By the end you should be able to find the saved answer, play both recordings and explain which decision still belongs to the teacher.
+
+If your institution already runs the server, ask for the application address and your account. Teachers can start at [prepare participants](/guide#1-prepare-participants). Students need the [desktop app](/docs/07-student-portal). Only the person running the server needs Docker.
+
+## 1. Start a local server
+
+Install the [prerequisites](/start#prerequisites). Open a terminal in the checkout containing `run.ps1` and `run.sh`. Use development, a disposable group and a consenting tester. Allow time for the first build and model downloads.
+
+**Windows · PowerShell**
+
+```powershell
+./run.ps1 --check
+./run.ps1
+./run.ps1 --status
+```
+
+**Linux · Bash**
+
+```bash
+bash run.sh --check
+bash run.sh
+bash run.sh --status
+```
+
+The first command creates `.env.dev` if needed. The second builds and starts the services. The third shows their status. If a service stays unhealthy, use [startup diagnostics](/docs/diagnostics) before creating accounts.
+
+## 2. Open the right address
+
+| You need | Default development address | Expected result |
+| --- | --- | --- |
+| Teacher panel | `http://127.0.0.1:8081/login` | Sign-in form |
+| Client downloads | `http://127.0.0.1:8081/landing/` | Student portal |
+| Documentation | `http://127.0.0.1:4321/docs` | Guide index |
+
+Check the actual `APP_PORT` and `DOCS_PORT` in `.env.dev`. The documentation port can change at first setup. On another computer, `127.0.0.1` points to that computer. Use the [HTTPS deployment instructions](/start#production) before inviting remote students.
+
+## 3. Prepare a single attempt
+
+1. Sign in with `BOOTSTRAP_EXAMINER_LOGIN` and `BOOTSTRAP_EXAMINER_PASSWORD` from `.env.dev`. Keep the file private.
+2. Create a practice group with one student. Supply a reference photo for normal identity verification. Give the tester only their own login and password.
+3. [Create an exam](/guide#2-configure-the-exam) for that group with one single-choice question. Note the correct answer. Choose a window that is open now and leave enough time for setup. Keep the paper option off for this first run.
+4. On Windows with the [Qt toolchain](/start#native-client), run `./scripts/Start-Client.ps1` in another PowerShell terminal. The script selects the DEV server. If using a packaged client, verify its environment and server address.
+5. Sign in as the student. Complete the environment and identity checks. Using [DEV identity bypass](/start#skip-ai-identity-verification-in-development) marks the attempt as unverified and excludes its score from grade export.
+
+## 4. Check both sides
+
+Answer the question and wait for the save confirmation. Keep the attempt open long enough to capture at least one complete clip. Check the student row and preview in the teacher panel. Submit and keep the client running until uploads finish.
+
+| What to inspect | Where to look | What proves the step worked |
+| --- | --- | --- |
+| Answer | Attempt details | The selected option and expected score are present. |
+| Evidence | Recording player | Face and screen clips play for the correct student. Delivery reaches **Delivered**. |
+| Review | Observation and decision history | The teacher can open the relevant moment and record a decision once prerequisites are met. |
+
+A score can appear before the last upload. [Delivery, grading and the teacher’s verdict](/docs/01-system-context) have separate states.
+
+## 5. Repeat with one change
+
+- **Paper exam:** enable the second camera, [check both views](/guide#paper-and-a-second-camera) and compare the same moment in all three recordings.
+- **Another student:** use a separate client and account. Choose a different answer and check that previews, scores and recordings stay separate.
+- **Network interruption:** keep the desktop app open during a brief disconnect, then reconnect and [check recovery](/docs/08-runtime-view#if-the-connection-fails).
+
+Stop development with `./run.ps1 --stop` or `bash run.sh --stop`. Stopping preserves accounts and recordings. Before a graded session, review [production configuration](/start#production) and [rehearsal limits](/docs/performance).

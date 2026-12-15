@@ -4,7 +4,15 @@ ExamGuardian helps a teacher run a remote exam, see who needs help and review wh
 
 **How many students can take an exam together?** The largest group that passed the full camera workload in our short CPU tests was **15 simulated students at once**. We recommend starting with a small practice exam on your own equipment before scheduling a graded session.
 
-[Run an exam](web-site/src/pages/guide/index.mdx) · [Set up the system](web-site/src/pages/start/index.mdx) · [Test results](docs/performance.md) · [Find the code](#repository-map)
+[First practice exam](web-site/src/pages/docs/first-run.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Test results](docs/performance.md) · [Repository map](#repository-map)
+
+## Where should I start?
+
+| I want to… | Start here | Then check |
+| --- | --- | --- |
+| Run the server | [Installation and configuration](web-site/src/pages/start/index.mdx) | [Startup diagnostics](web-site/src/pages/docs/diagnostics.mdx) |
+| Understand the system | [Architecture overview](web-site/src/pages/dev/index.mdx) | [Attempt lifecycle and recovery](web-site/src/pages/docs/08-runtime-view.mdx) |
+| Make a change | [Code entry points and tests](web-site/src/pages/docs/code.mdx) | [Open classes and tests](docs/code-map.md#open-the-implementation) |
 
 ## What happens during an exam?
 

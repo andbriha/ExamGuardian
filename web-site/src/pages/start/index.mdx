@@ -5,9 +5,7 @@ title: "Launch: development & production"
 
 # Launch the system
 
-This guide starts the server stack and connects the native student client. Run commands in **PowerShell from the repository root**. For the exam workflow after startup, see [Run an exam](/guide).
-
-**On this page:** [Prerequisites](#prerequisites) · [Development](#development) · [Production](#production) · [Client](#native-client) · [Operations](#operations) · [Troubleshooting](#troubleshooting)
+For a short walkthrough, [run a first practice exam](/docs/first-run). This guide starts the server stack and connects the native student client. Run commands in **PowerShell from the repository root**. For the exam workflow after startup, see [Run an exam](/guide).
 
 ## Choose an environment
 
@@ -60,7 +58,7 @@ Open `.env.dev` locally. `APP_PORT` defaults to `8081`. `DOCS_PORT` starts at `4
 
 Development starts the database and documentation first, then builds and starts the full stack. The launcher waits for readiness and reports a failure if the stack does not become ready within its wait window. A documentation page being available does not mean the AI models are ready.
 
-Expected services: `db`, `api`, `ai_service`, `monitor`, `nginx`, and `docs`. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
+Six services stay running in DEV. Look for `db`, `api`, `ai_service`, `monitor`, `nginx` and `docs`. The one-time `prepare_images` container exits with code 0 after preparing shared directories. See [startup diagnostics](/docs/diagnostics) if a service is missing. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
 
 | Destination | Default location |
 |---|---|

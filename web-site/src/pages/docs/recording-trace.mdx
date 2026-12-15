@@ -1,0 +1,47 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Trace a recording"
+---
+
+import Mermaid from '../../components/Mermaid.astro';
+
+# Trace one recording from capture to review
+
+A teacher can play a video while its automatic review is still pending. To find the delay, follow the same **session ID, stream and chunk index** across the desktop client, Core, Inference and the teacher panel. Use a disposable attempt. A face clip and a desk clip can both have index 1.
+
+## 1. Locate the last successful handoff
+
+| Symptom | Inspect first | Expected evidence |
+| --- | --- | --- |
+| No local desk video | `CameraCheckDialog.qml`, then `ExamCapture.qml` | Two distinct inputs, recent desk frames and the selected device still available |
+| The client keeps retrying | `UploadStore` and `CoreApiClient` | The receipt matches the uploaded bytes and the intended attempt |
+| Files exist but delivery is Partial | `RecordingService.FinalizeAsync` and `RecordingCoverage.IsComplete` | All required streams match the manifest and coverage rules |
+| Delivery is complete but analysis is pending | `RecordingReview.Queue` and `process_job` | A job becomes a result for the matching stream |
+| The wrong moment plays | `EvidencePlayer.seekToEvent` and `findEvidenceChunk` | The requested time lies inside the selected clip |
+
+## 2. Follow the files
+
+For session 42 and desk clip 1, look under the video volume for `42/desk/chunk_000001.mp4`. The corresponding review job is `recording-review/42-desk-1.pending` under the shared image volume. The face clip uses `42/chunk_000001.mp4` and `42-1.pending`. The worker writes a temporary result, publishes the JSON and removes the pending job. The [mount table](/docs/09-deployment-view#verify-recorded-review-after-deployment) translates these paths between containers.
+
+<Mermaid source={"sequenceDiagram\n    participant Q as Qt client\n    participant C as Core API\n    participant V as Video storage\n    participant J as Shared review directory\n    participant I as Inference worker\n    participant T as Teacher panel\n    Q->>C: Upload session 42, desk, index 1\n    C->>V: Validate and commit MP4\n    C->>J: Publish pending job\n    C-->>Q: Return upload receipt\n    par Delivery\n        Q->>C: Finalize stream counts\n        C-->>Q: Return coverage status\n    and Recorded analysis\n        I->>J: Read pending job\n        I->>V: Read MP4\n        I->>J: Publish review JSON\n    end\n    T->>C: Request desk chunk list\n    C->>J: Read available result\n    C-->>T: Return clip metadata and review state"} />
+
+## 3. Inspect the result
+
+In `Core/Core/Controllers/Proctoring/VideoUploadController.cs`, `GetChunks` exposes the examiner's review in the `cameraReview` field for both face and desk streams. The screen stream has no review job. A missing face on a desk clip would indicate that the wrong analysis path ran.
+
+- **pending** means the job has not produced a final result yet.
+- **clear** means no review interval was found in the sampled frames. It cannot establish that no phone was used.
+- **review** includes intervals the examiner should inspect against the other views.
+- **unavailable** means analysis could not provide a usable result. Check the clip, decoder and detector before interpreting the footage.
+
+## 4. Reproduce a delivery failure
+
+Start with `test_parallel_paper_attempts_keep_all_streams_separate` in `tests/test_core_contract.py`. It withholds one desk clip and verifies that only its owner has incomplete delivery. A retry must leave a single copy of each index. This contract checks transport and scores without a running model.
+
+For live processing plus recorded review, use the local Inference image and cached weights. From the repository root with Docker and PowerShell available, run the following on a disposable test host. The runner uses localhost ports 55111 and 55112.
+
+```powershell
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -TwoStudents -DeskCamera
+```
+
+Expect twelve verified clips and separate results for face and desk. Review [what these synthetic clips can demonstrate](/docs/performance#paper-exams) before interpreting the timing.

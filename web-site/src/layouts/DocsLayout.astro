@@ -1,19 +1,43 @@
 ---
 import '../styles/global.css'
 import Navigation from '../components/Navigation.astro'
-import { sections } from '../data/navigation'
+import { sections, sectionFor } from '../data/navigation'
 const title = Astro.props.title ?? Astro.props.frontmatter?.title ?? 'Documentation'
 const pathname = Astro.url.pathname.replace(/\/$/, '')
+const active = sectionFor(pathname)
+const index = active?.items.findIndex(item => item.href === pathname) ?? -1
+const previous = active?.items[index - 1]
+const next = active?.items[index + 1]
+const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }) => heading.depth === 2)
 ---
 <!doctype html>
 <html lang="en">
 <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>{title} | ExamGuardian Docs</title></head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a><Navigation />
+<a class="skip-link" href="#main">Skip to content</a>
+<Navigation />
 <div class="documentation-shell">
-<aside class="documentation-sidebar"><details open><summary>Browse documentation</summary><nav aria-label="Documentation">
-{sections.map(section => <div class="sidebar-group"><p>{section.title}</p>{section.items.map(item => <a href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.title}</a>)}</div>)}
-</nav></details></aside>
-<main id="main" class="docs-content documentation-article"><slot /></main>
+  <aside class="documentation-sidebar">
+    <nav aria-label="Documentation">
+      {sections.map(section => <details class="sidebar-group" open={section === active || !active}>
+        <summary>{section.title}</summary>
+        {section.items.map(item => <a href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.title}</a>)}
+      </details>)}
+    </nav>
+  </aside>
+  <main id="main" class="docs-content documentation-article">
+    {active && <nav class="chapter-path" aria-label="Breadcrumb">
+      <a href="/docs">All guides</a> / {active.title} / {index + 1} of {active.items.length}
+    </nav>}
+    {headings.length > 1 && <details class="chapter-outline">
+      <summary>On this page</summary>
+      <ul>{headings.map((h: {slug: string, text: string}) => <li><a href={'#' + h.slug}>{h.text}</a></li>)}</ul>
+    </details>}
+    <slot />
+    {active && <nav class="chapter-links" aria-label="Chapter navigation">
+      {previous && <a href={previous.href}>← {previous.title}</a>}
+      <a href={next?.href ?? '/docs'}>{next?.title ?? 'All guides'} →</a>
+    </nav>}
+  </main>
 </div>
 </body></html>

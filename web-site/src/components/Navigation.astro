@@ -1,8 +1,13 @@
 ---
+import { sections, sectionFor } from '../data/navigation'
 const pathname = Astro.url.pathname.replace(/\/$/, '') || '/'
-const links = [ ['/', 'Overview'], ['/start', 'Launch'], ['/guide', 'Run an exam'], ['/dev', 'Architecture'], ['/docs', 'Documentation'] ]
+const active = sectionFor(pathname)
 ---
 <header class="site-header">
-<a class="site-brand" href="/">ExamGuardian <span> / docs</span></a>
-<nav aria-label="Main navigation">{links.map(([href, label]) => <a href={href} aria-current={(href === '/docs' ? pathname.startsWith('/docs') : pathname === href) ? 'page' : undefined}>{label}</a>)}</nav>
+  <a class="site-brand" href="/">ExamGuardian <span> / docs</span></a>
+  <nav aria-label="Main navigation">
+    <a href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>All guides</a>
+    {sections.map(section => <a href={section.items[0].href} aria-current={active === section ? 'location' : undefined}>{section.title}</a>)}
+    <a href="/guide" aria-current={pathname === '/guide' ? 'page' : undefined}>Run an exam</a>
+  </nav>
 </header>

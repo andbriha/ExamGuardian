@@ -6,12 +6,34 @@ const origin = 'https://docs.invalid';
 const files = new Set((await readdir(root, { recursive: true })).map(path => path.replaceAll('\\', '/')));
 const anchors = new Map();
 const links = [];
+const chapters = new Set();
+const listed = new Set();
+const navigationErrors = [];
 
 for (const file of files) {
   if (!file.endsWith('index.html')) continue;
   const path = '/' + file.slice(0, -'index.html'.length);
   const { window } = new JSDOM(await readFile(new URL(file, root), 'utf8'));
   const document = window.document;
+  const article = document.querySelector('.documentation-article');
+  if (article && path === '/docs/') {
+    for (const link of article.querySelectorAll('section ol a')) {
+      const target = new URL(link.href, origin).pathname.replace(/\/?$/, '/');
+      if (listed.has(target)) navigationErrors.push('Duplicate chapter in guide index: ' + target);
+      listed.add(target);
+    }
+  } else if (article) {
+    chapters.add(path);
+    const current = document.querySelectorAll('.documentation-sidebar details[open] a[aria-current="page"]');
+    if (current.length !== 1 || current[0].getAttribute('href') !== path.slice(0, -1)) {
+      navigationErrors.push('Missing or incorrect current chapter: ' + path);
+    }
+    const headings = [...article.querySelectorAll('h2[id]')].map(h => '#' + h.id);
+    const outline = [...article.querySelectorAll('.chapter-outline a')].map(a => a.getAttribute('href'));
+    if (headings.length > 1 && headings.join('\n') !== outline.join('\n')) {
+      navigationErrors.push('Page outline does not match headings: ' + path);
+    }
+  }
   anchors.set(path, new Set([...document.querySelectorAll('[id]')].map(node => node.id)));
   for (const node of document.querySelectorAll('a[href]')) {
     const url = new URL(node.getAttribute('href'), origin + path);
@@ -21,6 +43,11 @@ for (const file of files) {
 }
 
 const failures = new Set();
+for (const path of chapters) {
+  if (!listed.has(path)) navigationErrors.push('Chapter missing from guide index: ' + path);
+}
+for (const error of navigationErrors) console.error(error);
+console.log(`Checked navigation for ${chapters.size} chapters. Found ${navigationErrors.length} errors.`);
 for (const { path, url } of links) {
   const target = anchors.get(url.pathname.replace(/\/?$/, '/'));
   if (!target && files.has(url.pathname.slice(1))) continue;
@@ -30,4 +57,4 @@ for (const { path, url } of links) {
 }
 for (const failure of failures) console.error(failure);
 console.log(`Checked ${links.length} local links in ${anchors.size} pages. Found ${failures.size} broken links.`);
-if (failures.size || !links.length) process.exitCode = 1;
+if (failures.size || !links.length || !chapters.size || navigationErrors.length) process.exitCode = 1;
