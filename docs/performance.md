@@ -8,6 +8,8 @@ These are recorded experiments from different stages of development. Each sectio
 
 The main classroom benchmark uses face and screen recordings. For a paper exam, start with the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
 
+For a separate deployment and benchmark on accelerated hardware, see [optional GPU hosting](gpu-hosting.md).
+
 ## Concurrent exams
 
 What happens if one student's screen recording arrives late while the rest of the class submits their answers? In our ten-participant test, **nine attempts showed complete recordings immediately**. The remaining attempt stayed marked as incomplete until the missing clip arrived. All 40 camera and screen clips matched the originals byte for byte after download.
