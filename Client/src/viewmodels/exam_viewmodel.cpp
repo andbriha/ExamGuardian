@@ -99,7 +99,7 @@ void ExamViewModel::loadExam() {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"questionFormatVersion", 1}};
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {

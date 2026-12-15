@@ -15,7 +15,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         var s = await db.Sessions.AsNoTracking().SingleAsync(x => x.Id == sessionId);
         if (!SessionGrading.Pending(s)) return [];
         var answers = SessionGrading.ReadAnswers(s);
-        return SessionSnapshot.Questions(s.ExamSnapshotJson).Where(q => q.OptionCount == 0)
+        return SessionSnapshot.Questions(s.ExamSnapshotJson).Where(q => q.Written)
             .Select(q => new WrittenResponse(q.Id, q.Text ?? "",
                 answers.TryGetValue(q.Id, out var value) ? value.GetString()! : "", q.Points)).ToArray();
     }

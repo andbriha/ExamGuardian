@@ -73,6 +73,7 @@ export interface CreateExamDto {
     text: string;
     points: number;
     correctIndex: number;
+    interaction?: {kind: string; rows: {prompt: string; accepted: string[]}[]};
     written?: boolean;
     correctIndices?: number[];
     audioWav?: string;

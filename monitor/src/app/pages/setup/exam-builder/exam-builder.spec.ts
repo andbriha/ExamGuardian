@@ -38,6 +38,26 @@ describe('ExamBuilderComponent', () => {
     }));
   });
 
+  it('checks blank counts, accepted spellings and distinct matching pairs', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    component.exam.title = 'English';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.questions = [];
+    component.addQuestion('gaps');
+    component.addQuestion('matching');
+    const [gaps, pairs] = component.questions;
+    gaps.text = 'Favourite';
+    gaps.interaction!.rows[0].solution = 'colour | color';
+    pairs.text = 'Match the pairs';
+    pairs.interaction!.rows = [{prompt:'A', solution:'X'}, {prompt:'B', solution:'X'}];
+    expect(component.isValid()).toBeFalse();
+    pairs.interaction!.rows[1].solution = 'Y';
+    expect(component.isValid()).toBeFalse();
+    gaps.text = 'Favourite ___';
+    component.createExam();
+    expect(create.calls.mostRecent().args[0].questions[0].interaction?.rows[0].accepted).toEqual(['colour', 'color']);
+  });
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });

@@ -7,7 +7,7 @@ import { GroupService } from '../../../services/group.service';
 import { RouterLink } from '@angular/router';
 import { ExamService, QtiPreview } from '../../../services/exam.service';
 
-import { DraftQuestion as Question, QuestionKind, createQuestion, importedQuestion } from './question-types';
+import { DraftQuestion as Question, QuestionKind, interactionError, interactionKey, createQuestion, importedQuestion } from './question-types';
 
 interface CreateExamDto {
   title: string;
@@ -145,6 +145,8 @@ export class ExamBuilderComponent implements OnInit {
     }
   }
 
+  readonly interactionError = interactionError;
+
   isValid(): boolean {
     if (!this.exam.title.trim() || !this.exam.startTime || this.exam.durationMinutes < 1 || this.exam.durationMinutes > 480 || this.exam.maxAttempts < 1 || this.exam.maxAttempts > 10 || this.exam.passingScore < 0 || this.exam.passingScore > 100) return false;
     if (this.questions.reduce((sum, q) => sum + (q.audio?.bytes ?? 0), 0) > examAudioLimit) return false;
@@ -152,9 +154,9 @@ export class ExamBuilderComponent implements OnInit {
       !q.audioLoading && !q.audioError &&
       (q.kind !== 'multipleChoice' || (q.correctIndices?.length ?? 0) >= 2) &&
       q.text.trim() &&
-      (q.kind === 'written' ? q.options.length === 0 : q.options.length >= 2 &&
+      (!interactionError(q) && (q.interaction || q.kind === 'written' ? q.options.length === 0 : q.options.length >= 2 &&
       q.options.every(o => o.text.trim()) &&
-      q.correctIndex < q.options.length)
+      q.correctIndex < q.options.length))
     );
   }
 
@@ -185,6 +187,7 @@ export class ExamBuilderComponent implements OnInit {
         points:       q.points,
         reportCategory: q.reportCategory?.trim() || 'Тестові завдання',
         correctIndex: q.correctIndex,
+        interaction: q.interaction ? interactionKey(q.interaction) : undefined,
         written: q.kind === 'written' || undefined,
         correctIndices: q.correctIndices,
         audioWav: q.audio?.base64,

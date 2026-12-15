@@ -12,11 +12,19 @@ Page {
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
     readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
+    readonly property var interaction: currentQuestion?.interaction
     readonly property bool written: !!currentQuestion && currentQuestion.written === true
     readonly property bool multiple: !!currentQuestion && currentQuestion.multipleAnswers === true
     readonly property bool listeningQuestion: !!currentQuestion && currentQuestion.hasAudio === true
     readonly property int answeredCount: questions ? questions.filter(q =>
+        q.interaction ? q.interaction.prompts.every((_, i) => !!answers[q.id]?.[i]?.trim()) :
         q.written ? !!(answers[q.id] || "").trim() : q.multipleAnswers ? !!answers[q.id] : answers[q.id] !== undefined).length : 0
+
+    function prompt(question) {
+        if (question?.interaction?.kind !== "gaps") return question?.text || ""
+        let number = 0
+        return question.text.replace(/___/g, () => "[" + (++number) + "]")
+    }
 
     function stopAudio() {
         if (ExamVM.listening) ExamVM.listening.stop()
@@ -55,7 +63,7 @@ Page {
 
     property int  currentIndex:   0
     property int  totalSeconds:   ExamVM.durationSeconds
-    property var  answers:        ({})  // Question ID to option index, selection mask or text
+    property var  answers:        ({})  // Question ID to index, selection mask, text or ordered answer fields
 
     // Таймер
     Timer {
@@ -314,7 +322,7 @@ Page {
                 textFormat: Text.PlainText
                 anchors { fill: parent; margins: 20 }
                 text: root.questions.length > 0
-                      ? root.questions[root.currentIndex].text
+                      ? root.prompt(root.currentQuestion)
                       : "Завантаження..."
                 font.pixelSize: 16
                 wrapMode: Text.WordWrap
@@ -351,6 +359,22 @@ Page {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: qsTr("Select all correct answers. Only an exact match earns points.")
+            }
+        }
+
+        InteractionFields {
+            visible: root.showQuestions && !!root.interaction
+            enabled: root.canAnswer
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            task: root.interaction
+            response: root.interaction ? root.answers[root.currentQuestion.id] : undefined
+            draft: root.interaction ? root.conflicts[root.currentQuestion.id] : undefined
+            onEdited: values => {
+                if (!root.canAnswer || !root.interaction) return
+                root.recordAnswer(values)
+                if (root.interaction.kind === "matching") ExamVM.saveAnswers(root.answers)
+                else saveWritten.restart()
             }
         }
 
@@ -423,7 +447,7 @@ Page {
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.showQuestions && !root.written
+            visible: root.showQuestions && !root.written && !root.interaction
             clip: true
             contentWidth: availableWidth
             Column {

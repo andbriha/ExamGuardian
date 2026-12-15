@@ -100,6 +100,24 @@ private slots:
                 QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 4);
                 object->setProperty("currentIndex", 1);
                 QCOMPARE(written->property("text").toString(), "First line\nSecond line");
+                const QVariantMap gaps{{"kind", "gaps"}, {"prompts", QStringList{"Blank 1", "Blank 2"}}};
+                const QVariantMap pairs{{"kind", "matching"}, {"prompts", QStringList{"A", "B"}},
+                                        {"choices", QStringList{"X", "Y"}}};
+                object->setProperty("questions", QVariantList{
+                    QVariantMap{{"id", 11}, {"text", "Match"}, {"interaction", pairs}, {"options", QVariantList{}}},
+                    QVariantMap{{"id", 12}, {"text", "___ and ___"}, {"interaction", gaps}, {"options", QVariantList{}}}});
+                auto *field = findOption(item, "answerField1");
+                QVERIFY(field && field->isVisible());
+                field->setProperty("text", "two");
+                QVERIFY(QMetaObject::invokeMethod(field, "textEdited"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("12").property(1).toString(), "two");
+                object->setProperty("currentIndex", 0);
+                auto *match = findOption(item, "matchField0");
+                QVERIFY(match && match->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(match, "activated", Q_ARG(int, 2)));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("11").property(0).toString(), "Y");
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(findOption(item, "answerField1")->property("text").toString(), "two");
                 editor->setProperty("text", "second attempt");
                 QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
             }

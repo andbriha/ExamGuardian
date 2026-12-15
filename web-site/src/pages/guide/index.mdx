@@ -49,6 +49,18 @@ Choose **Multiple correct answers** for any subject and mark at least two option
 
 Use the updated desktop client for these questions and apply the database migration before creating exams. The QTI importer still accepts only its single-choice subset.
 
+### Short answers, blanks and matching
+
+In the exam builder, choose the format that fits the task. Each format supports an optional listening clip. The student earns the question's full points only when every entry is correct.
+
+- **Short answer** accepts one response. Enter alternatives separated by a vertical bar, for example `colour | color`.
+- **Fill in the blanks** uses three underscores per blank. For `I ___ to school ___ Monday`, enter `went` for the first blank and `on` for the second. Students see numbered blanks in reading order. Use up to ten blanks.
+- **Matching** takes two to ten pairs. Each side must contain distinct items. Students select a match for each item on the left. The server shuffles the right column once per attempt and keeps that order on reconnect.
+
+For short answers and blanks, enter up to eight acceptable spellings per field. Each entry can contain up to 160 characters. Grading ignores case and extra whitespace. Accents and punctuation count. Use a written response instead if a teacher needs to judge meaning or award partial credit.
+
+Apply the **InteractiveQuestions** database migration and update the desktop client before scheduling these exams. Older clients can still start standard single-choice exams. If a client lacks support for the required question formats, the server asks the student to update before consuming an attempt.
+
 ### Written responses and instructor grading
 
 Choose **Written response**, enter the prompt and set the maximum points. You can attach audio, for example to ask students to summarize a conversation. The student can type up to 4,000 characters. The scratchpad stays private and is never submitted as an answer.
@@ -171,6 +183,6 @@ In **Archive & Reports**, select a group and an exam, then choose **Student resu
 
 Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the Moodle import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 
-Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Attach a recording to create a listening question. Matching remains unsupported. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
+Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Attach a recording to create a listening question. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
 
 The workflow follows the preview-before-import pattern documented in [Moodle bulk user upload](https://docs.moodle.org/501/en/upload_users). Self-enrollment through links or codes, as in [Google Classroom](https://support.google.com/edu/classroom/answer/6020282?hl=en), is useful for existing accounts; importing a roster better fits this system’s pre-issued exam accounts.

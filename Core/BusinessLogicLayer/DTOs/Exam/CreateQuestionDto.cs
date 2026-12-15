@@ -3,6 +3,7 @@
 public class CreateQuestionDto
 {
     public string Text { get; set; } = null!;
+    public InteractionKey? Interaction { get; set; }
     public bool Written { get; set; }
     public int Points { get; set; } = 1;
     public string ReportCategory { get; set; } = "Тестові завдання";

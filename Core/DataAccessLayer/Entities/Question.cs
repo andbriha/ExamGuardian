@@ -8,6 +8,7 @@ public class Question
     public int Points { get; set; }
     public string ReportCategory { get; set; } = "Тестові завдання";
     public bool MultipleAnswers { get; set; }
+    public string? InteractionJson { get; set; }
     public string? AudioHash { get; set; }
     public QuestionAudio? Audio { get; set; }
     public int CorrectIndex { get; set; }

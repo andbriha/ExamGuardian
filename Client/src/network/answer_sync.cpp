@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QNetworkReply>
 #include <QSaveFile>
 
@@ -30,6 +31,13 @@ QVariantMap AnswerSync::begin(int sessionId, const QString &path, const QJsonObj
 }
 
 static bool isDraftAnswer(const QJsonValue &value) {
+    if (value.isArray()) {
+        const auto fields = value.toArray();
+        if (fields.isEmpty() || fields.size() > 10) return false;
+        for (const auto &field : fields)
+            if (!field.isString() || field.toString().size() > 160) return false;
+        return true;
+    }
     return value.isString() ? value.toString().size() <= 4000 : value.toInt(-1) >= 0;
 }
 

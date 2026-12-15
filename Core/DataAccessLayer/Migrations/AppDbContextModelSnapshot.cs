@@ -245,6 +245,9 @@ namespace DataAccessLayer.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("InteractionJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("AudioHash")
                         .HasColumnType("text");
 

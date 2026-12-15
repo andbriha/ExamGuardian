@@ -11,13 +11,13 @@ internal static class SessionMapping
     public static IQueryable<ExamSession> WithDetails(this IQueryable<ExamSession> sessions) =>
         sessions.Include(s => s.Student).Include(s => s.Exam).Include(s => s.Violations);
 
-    // Written drafts belong only in the student's save, resume and submission receipts.
+    // Text and interactive drafts belong only in the student's save, resume and submission receipts.
     // Examiners fetch submitted text separately for grading.
     private static Dictionary<int, JsonElement> ReceiptAnswers(ExamSession s, bool includeWritten)
     {
         var answers = SessionGrading.ReadAnswers(s);
         if (!includeWritten)
-            foreach (var id in answers.Where(a => a.Value.ValueKind == JsonValueKind.String).Select(a => a.Key).ToArray())
+            foreach (var id in answers.Where(a => a.Value.ValueKind is JsonValueKind.String or JsonValueKind.Array).Select(a => a.Key).ToArray())
                 answers.Remove(id);
         return answers;
     }

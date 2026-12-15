@@ -52,12 +52,28 @@ public class ExamService : IExamService
         return indices.Aggregate(0, (mask, index) => mask | (1 << index));
     }
 
+    private static void ValidateQuestion(CreateQuestionDto q)
+    {
+        if (string.IsNullOrWhiteSpace(q.Text) || q.Text.Length > 1500 || q.Points is < 1 or > 1000)
+            throw new ArgumentException("Each question needs a prompt and a valid point value.");
+
+        if (q.Written || q.Interaction != null)
+        {
+            if ((q.Written && q.Interaction != null) || q.Options.Count != 0 || q.CorrectIndices != null || q.CorrectIndex != 0)
+                throw new ArgumentException("Choose one question type.");
+            q.Interaction?.Validate(q.Text);
+            return;
+        }
+        if (q.Options.Count is < 2 or > 10 || q.Options.Any(string.IsNullOrWhiteSpace) ||
+            q.CorrectIndex < 0 || q.CorrectIndex >= q.Options.Count)
+            throw new ArgumentException("Invalid question options or answer index.");
+    }
+
     public async Task<ExamDto> CreateAsync(CreateExamDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.Title) || dto.DurationMinutes is < 1 or > 480 || dto.Questions.Count == 0 || dto.Questions.Count > 500 || dto.MaxAttempts is < 1 or > 10 || dto.PassingScore is < 0 or > 100)
             throw new ArgumentException("Title, duration and at least one question are required.");
-        if (dto.Questions.Any(q => string.IsNullOrWhiteSpace(q.Text) || q.Points < 1 || q.Points > 1000 || (q.Written ? q.Options.Count != 0 || q.CorrectIndices != null || q.CorrectIndex != 0 : q.Options.Count < 2 || q.Options.Count > 10 || q.Options.Any(string.IsNullOrWhiteSpace) || q.CorrectIndex < 0 || q.CorrectIndex >= q.Options.Count)))
-            throw new ArgumentException("Invalid question, points or correct option.");
+        foreach (var question in dto.Questions) ValidateQuestion(question);
         QuestionMedia.Validate(dto.Questions);
         if (dto.Questions.Any(q => string.IsNullOrWhiteSpace(q.ReportCategory) || q.ReportCategory.Length > 80 || q.ReportCategory.Any(char.IsControl))) throw new ArgumentException("Report category must contain 1 to 80 printable characters.");
         if (dto.AllowedObjects.Any(o => o is not ("book" or "laptop" or "cell_phone"))) throw new ArgumentException("Invalid allowed object type.");
@@ -92,6 +108,7 @@ public class ExamService : IExamService
                 Text = q.Text,
                 Points = q.Points, ReportCategory = q.ReportCategory.Trim(),
                 MultipleAnswers = q.CorrectIndices != null,
+                InteractionJson = q.Interaction == null ? null : JsonSerializer.Serialize(q.Interaction),
                 CorrectIndex = AnswerKey(q),
                 AudioHash = q.AudioWav == null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(q.AudioWav)),
                 Audio = q.AudioWav == null ? null : new QuestionAudio { Content = q.AudioWav },
@@ -133,29 +150,6 @@ public class ExamService : IExamService
         return exam is null ? null : MapToDto(exam);
     }
 
-    public async Task<int> CalculateScoreAsync(int examId, Dictionary<int, int> answers)
-    {
-        var repo = (IExamRepository)_unitOfWork.Repository<Exam>();
-        var exam = await repo.GetWithQuestionsAsync(examId)
-            ?? throw new KeyNotFoundException($"Exam {examId} not found");
-
-        int score = 0;
-        int maxPoints = 0;
-        foreach (var q in exam.Questions)
-        {
-            if (q.Options.Count == 0) throw new InvalidOperationException("Written responses require manual grading.");
-            maxPoints += q.Points;
-            if (answers.TryGetValue(q.Id, out int selectedIdx) && selectedIdx == q.CorrectIndex)
-                score += q.Points;
-        }
-
-        if (maxPoints > 0)
-        {
-            return (int)Math.Round((double)score / maxPoints * 100.0);
-        }
-
-        return score;
-    }
     private ExamDto MapToDto(Exam e) => new()
     {
         Id = e.Id,
@@ -176,7 +170,8 @@ public class ExamService : IExamService
         Questions = e.Questions?.Select(q => new QuestionDto
         {
             Id = q.Id,
-            Written = q.Options.Count == 0,
+            Written = q.Options.Count == 0 && q.InteractionJson == null,
+            Interaction = InteractionKey.Read(q.InteractionJson)?.PublicView(),
             MultipleAnswers = q.MultipleAnswers,
             HasAudio = q.AudioHash != null,
             Text = q.Text,

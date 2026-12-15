@@ -32,6 +32,9 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (await db.Sessions.AnyAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && s.IntegrityVerdict == ExamSession.Retake))
             throw new InvalidOperationException("Access to this exam has been closed.");
         var now = DateTime.UtcNow;
+        if (dto.QuestionFormatVersion < 1 && exam.Questions.Any(q =>
+            q.Options.Count == 0 || q.MultipleAnswers || q.AudioHash != null))
+            throw new InvalidOperationException("Update the desktop client to use this exam's question formats.");
         var scheduledStart=exam.ScheduledStartTime ?? exam.CreatedAt;
         var scheduledEnd=scheduledStart.AddMinutes(exam.DurationMinutes);
         if (now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");

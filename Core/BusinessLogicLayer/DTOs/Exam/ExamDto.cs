@@ -32,6 +32,7 @@ public class QuestionDto
     public string ReportCategory { get; set; } = "Тестові завдання";
     public int Id { get; set; }
     public string Text { get; set; } = null!;
+    public InteractionView? Interaction { get; set; }
     public bool Written { get; set; }
     public int Points { get; set; }
     public int OrderIndex { get; set; }

@@ -56,6 +56,44 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_interactive_questions_and_client_version(self):
+        def item(text, kind, rows):
+            return {"text": text, "points": 1, "interaction": {"kind": kind, "rows": [
+                {"prompt": prompt, "accepted": answers} for prompt, answers in rows]}}
+        short = item("Name a colour", "short", [("", ["colour", "color"])])
+        gaps = item("___ go to ___", "gaps", [("", ["I"]), ("", ["New York"])])
+        pairs = item("Match", "matching", [("cat", ["animal"]), ("apple", ["fruit"])])
+        body = {"title": "English", "durationMinutes": 60, "questions": [short, gaps, pairs]}
+        for invalid in ({**gaps, "text": "No markers"}, {**short, "written": True},
+                        item("Duplicate", "matching", [("a", ["x"]), ("b", ["x"])])):
+            self.assertEqual(request("/api/Exams", "POST", {**body, "questions": [invalid]}, self.teacher)[0], 400)
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        self.assertEqual(self.start(questionFormatVersion=0)[0], 409)
+        exam = self.exam["id"]
+        for i in range(2):
+            status, session = self.start(i)
+            self.assertEqual(status, 200, session)
+            token = self.students[i][1]
+            path = f"/api/Exams/{exam}"
+            questions = request(path, token=token)[1]["questions"]
+            self.assertEqual(questions, request(path, token=token)[1]["questions"])
+            self.assertNotIn("accepted", str(questions).lower())
+            self.assertNotIn("New York", str(questions))
+            self.assertCountEqual(questions[2]["interaction"]["choices"], ["animal", "fruit"])
+            a, b, c = [str(q["id"]) for q in questions]
+            save = f"/api/ExamSessions/{session['id']}/answers"
+            for bad in ({a: 1}, {b: ["I"]}, {c: ["cat", "fruit"]}, {a: ["x" * 161]}):
+                self.assertEqual(request(save, "PUT", bad, token)[0], 400)
+            answers = {a: [" COLOR "], b: ["i", "new   york"], c: ["animal", "fruit"]}
+            if i:
+                answers.update({b: ["I", ""], c: ["fruit", "animal"]})
+            self.assertEqual(request(save, "PUT", answers, token)[1]["savedAnswers"], answers)
+            status, result = request(path + "/submit", "POST", {"sessionId": session["id"], "answers": answers}, token)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], 33 if i else 100)
+            self.assertTrue(result["session"]["scoreCalculated"])
+
     def test_written_response_requires_examiner_marks(self):
         body = {"title": "Mixed exam", "durationMinutes": 60, "questions": [
             {"text": "Explain", "points": 3, "written": True, "options": []},

@@ -11,7 +11,12 @@ internal static class SessionGrading
         foreach (var (id, value) in answers)
         {
             if (!byId.TryGetValue(id, out var q)) throw new ArgumentException("Unknown question.");
-            if (q.OptionCount == 0)
+            if (q.Interaction != null)
+            {
+                q.Interaction.ValidateResponse(value);
+                continue;
+            }
+            if (q.Written)
             {
                 if (value.ValueKind != JsonValueKind.String || value.GetString()!.Length > 4000)
                     throw new ArgumentException("A written answer must be text of up to 4000 characters.");
@@ -29,8 +34,9 @@ internal static class SessionGrading
         var questions = SessionSnapshot.Questions(s.ExamSnapshotJson);
         if (questions.Count == 0) throw new InvalidOperationException("This legacy attempt has no grading snapshot. Reopen it before submission.");
         ValidateAnswers(questions, answers);
-        var marks = questions.Where(q => q.OptionCount > 0).ToDictionary(q => q.Id,
-            q => answers.TryGetValue(q.Id, out var selected) && selected.GetInt32() == q.CorrectIndex ? q.Points : 0);
+        var marks = questions.Where(q => !q.Written).ToDictionary(q => q.Id,
+            q => answers.TryGetValue(q.Id, out var selected) &&
+                (q.Interaction?.IsCorrect(selected) ?? (selected.GetInt32() == q.CorrectIndex)) ? q.Points : 0);
         s.SavedAnswersJson = JsonSerializer.Serialize(answers);
         s.QuestionScoresJson = JsonSerializer.Serialize(marks);
         if (marks.Count < questions.Count)
@@ -49,7 +55,7 @@ internal static class SessionGrading
     public static void ApplyMarks(ExamSession s, Dictionary<int, int> awards)
     {
         var questions = SessionSnapshot.Questions(s.ExamSnapshotJson);
-        var written = questions.Where(q => q.OptionCount == 0).ToList();
+        var written = questions.Where(q => q.Written).ToList();
         if (awards.Count != written.Count || written.Any(q =>
             !awards.TryGetValue(q.Id, out var points) || points < 0 || points > q.Points))
             throw new ArgumentException("Provide a valid mark for each written response.");

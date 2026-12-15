@@ -102,6 +102,7 @@ qt_add_qml_module(appClient
         ${client_process_qml}
         qml/screens/MediaCheckScreen.qml
         qml/screens/Scratchpad.qml
+        qml/screens/InteractionFields.qml
         qml/screens/ExamScreen.qml
     SOURCES
         src/media/exam_audio_session.h
