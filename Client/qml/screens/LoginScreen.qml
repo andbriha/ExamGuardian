@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Basic
 
 Page {
     id: loginPage
@@ -8,6 +9,7 @@ Page {
 
     background: Rectangle { color: "white" }
 
+    property bool signingIn: false
     property string errorText: ""
 
     Connections {
@@ -19,8 +21,7 @@ Page {
 
         function onLoginFailed(error) {
             errorText = error
-            loginBtn.enabled = true
-            loginBtn.text = "LOGIN"
+            loginPage.signingIn = false
         }
     }
 
@@ -30,7 +31,7 @@ Page {
         spacing: 15
 
         Label {
-            text: "🔐 System Login"
+            text: qsTr("Sign in to ExamGuardian")
             font.pixelSize: 24
             font.bold: true
             Layout.alignment: Qt.AlignHCenter
@@ -39,12 +40,14 @@ Page {
 
         TextField {
             id: serverAddress
+            objectName: "serverAddress"
             text: ExamVM.serverUrl
             placeholderText: "Адреса сервера ExamGuardian"
             Layout.fillWidth: true
         }
         TextField {
             id: username
+            objectName: "username"
             placeholderText: "Login"
             Layout.fillWidth: true
             font.pixelSize: 16
@@ -52,6 +55,7 @@ Page {
 
         TextField {
             id: password
+            objectName: "password"
             placeholderText: "Password"
             echoMode: TextInput.Password
             Layout.fillWidth: true
@@ -71,7 +75,7 @@ Page {
         RowLayout {
             Layout.fillWidth: true
             spacing: 5
-            CheckBox { id: agreeCheck }
+            CheckBox { id: agreeCheck; objectName: "agreeCheck"; Accessible.name: qsTr("I agree to the rules") }
             Text {
                 text: "I agree to the <font color='#007bff'><u>rules</u></font>"
                 color: "#555"
@@ -87,33 +91,39 @@ Page {
             }
         }
 
-        Button {
+        Basic.Button {
             id: loginBtn
-            text: "LOGIN"
+            objectName: "loginBtn"
+            text: loginPage.signingIn ? qsTr("Signing in…") : qsTr("Sign in")
             Layout.fillWidth: true
             Layout.preferredHeight: 50
             highlighted: true
-            enabled: username.text.length > 0 &&
+            enabled: !loginPage.signingIn && username.text.length > 0 &&
                      password.text.length > 0 &&
                      agreeCheck.checked
 
             background: Rectangle {
                 color: parent.enabled ? (parent.down ? "#1565C0" : "#1976D2") : "#E0E0E0"
-                radius: 5
+                radius: 9
+                border.width: loginBtn.visualFocus ? 3 : 0
+                border.color: "#0f365d"
             }
             contentItem: Text {
                 text: parent.text
                 font.bold: true
-                color: parent.enabled ? "white" : "#9E9E9E"
+                font.pixelSize: 16
+                color: parent.enabled ? "white" : "#526275"
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
 
             onClicked: {
                 loginPage.errorText = ""
-                loginBtn.text    = "Входимо..."
-                loginBtn.enabled = false
-                if (!ExamVM.configureServer(serverAddress.text)) { errorText = "Укажіть HTTPS-адресу сервера. HTTP доступний лише для локального DEV."; loginBtn.enabled = true; return }
+                if (!ExamVM.configureServer(serverAddress.text)) {
+                    loginPage.errorText = qsTr("Enter an HTTPS server address. HTTP is available only for local development.")
+                    return
+                }
+                loginPage.signingIn = true
                 ExamVM.login(username.text, password.text)
             }
         }

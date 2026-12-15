@@ -14,6 +14,7 @@ ApplicationWindow {
 
     property int pendingVideoUploads: 0
     property string uploadStatus: ""
+    readonly property bool deskCameraLive: capture.deskReady
     readonly property bool isExamActive: session.active
     property string technicalStatus: ""
     property bool cameraNeedsAttention: false

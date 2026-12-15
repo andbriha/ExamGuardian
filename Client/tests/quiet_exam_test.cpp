@@ -17,6 +17,50 @@ class QuietExamTest : public QObject {
         return nullptr;
     }
 private slots:
+    void signInRechecksConsentAndCredentialsAfterFailure() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine);
+        mock.setData("import QtQuick\n"
+                     "QtObject {\n"
+                     "  property string serverUrl: 'https://school.example'\n"
+                     "  signal loginSucceeded(string token)\n"
+                     "  signal loginFailed(string error)\n"
+                     "  function configureServer(url) { return url === serverUrl }\n"
+                     "  function login(user, password) {}\n"
+                     "}", QUrl());
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        engine.rootContext()->setContextProperty("ExamVM", model.data());
+        QQmlComponent page(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/LoginScreen.qml"));
+        QScopedPointer<QObject> login(page.create());
+        QVERIFY2(login, qPrintable(page.errorString()));
+        auto *button = login->findChild<QQuickItem*>("loginBtn");
+        auto *consent = login->findChild<QQuickItem*>("agreeCheck");
+        auto *password = login->findChild<QQuickItem*>("password");
+        auto *username = login->findChild<QQuickItem*>("username");
+        auto *server = login->findChild<QQuickItem*>("serverAddress");
+        QVERIFY(button && consent && password && username && server);
+        username->setProperty("text", "student");
+        password->setProperty("text", "test");
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", true);
+        QVERIFY(button->isEnabled());
+        server->setProperty("text", "invalid");
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(!login->property("signingIn").toBool());
+        QVERIFY(!login->property("errorText").toString().isEmpty());
+        server->setProperty("text", model->property("serverUrl"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "loginFailed", Q_ARG(QString, "Denied")));
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", true);
+        QVERIFY(button->isEnabled());
+        password->setProperty("text", "");
+        QVERIFY(!button->isEnabled());
+    }
+
     void screensRemainUsableWithoutProctoringAlerts() {
 #ifdef Q_OS_WIN
         QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot")+"/Fonts/segoeui.ttf");

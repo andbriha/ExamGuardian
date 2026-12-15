@@ -69,6 +69,10 @@ TestCase {
         tryCompare(check, "visible", true)
         verify(!check.testing)
         verify(!check.ready)
+        check.confirmPair()
+        compare(check.checkedDeskId, "")
+        compare(check.checkedFaceId, "")
+        verify(check.visible)
         check.close()
         tryCompare(check, "visible", false)
     }
