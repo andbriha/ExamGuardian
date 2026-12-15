@@ -12,7 +12,7 @@ ExamGuardian helps a teacher run a remote exam, see who needs help and review wh
 2. **Students check in.** The desktop app checks their equipment and guides them through an identity check.
 3. **Students answer questions.** The app saves changes and records the camera and screen. The teacher can see connection status, recent camera images and moments flagged for review.
 4. **The teacher checks the context.** Open a flagged moment, compare the camera and screen recordings and record a decision with a reason.
-5. **The teacher shares results.** Prepare a group PDF or export approved grades for Moodle. The answer score and the teacher’s integrity decision stay separate.
+5. **The teacher shares results.** Prepare a group PDF or export approved grades as a CSV file for a compatible learning management system (LMS). The answer score and the teacher’s integrity decision stay separate.
 
 For example, a student might look down to think. A camera observation alone cannot tell the teacher why. It gives the teacher a point in the recording to check before drawing a conclusion.
 
@@ -56,7 +56,7 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 
 Choose a group and an exam to see **50 students per page**, including students who never started. The latest attempt appears first, even if it is unfinished. Search by name or login, show only attempts awaiting a decision, or open an earlier recording.
 
-The totals describe the whole group. Download the group CSV for internal review, including unconfirmed results. Use the separate approved-grade export for Moodle. The [teacher guide](web-site/src/pages/guide/index.mdx) explains what each report contains.
+The totals describe the whole group. Download the group CSV for internal review, including unconfirmed results. For an LMS, use the separate [approved-grade CSV](web-site/src/pages/guide/index.mdx#6-export-approved-grades-to-an-lms). The gradebook must be able to match usernames and import scores on a 0–100 scale.
 
 ## What runs where?
 

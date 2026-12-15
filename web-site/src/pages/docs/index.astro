@@ -15,7 +15,7 @@ import { sections } from '../../data/navigation'
 <ul>
 <li><a href="/docs/08-runtime-view">Handle a lost connection or power failure</a> and check which answers reached the server.</li>
 <li><a href="/docs/05-ai-engine">Interpret a possible phone or missing face</a> and <a href="/docs/performance#phone-detection">check detector limitations</a>.</li>
-<li><a href="/guide#written-responses-and-instructor-grading">Grade written work</a>, <a href="/guide#5-review-and-record-the-outcome">review the attempt</a> and <a href="/guide#6-export-approved-grades-to-moodle">export approved grades</a>.</li>
+<li><a href="/guide#written-responses-and-instructor-grading">Grade written work</a>, <a href="/guide#5-review-and-record-the-outcome">review the attempt</a> and <a href="/guide#6-export-approved-grades-to-an-lms">export approved grades</a>.</li>
 </ul>
 {sections.map(section => <section><h2>{section.title}</h2><ul>{section.items.filter(item => item.href !== '/docs').map(item => <li><a href={item.href}>{item.title}</a></li>)}</ul></section>)}
 </DocsLayout>
