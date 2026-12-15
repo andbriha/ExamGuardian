@@ -8,23 +8,17 @@ Item {
     readonly property bool paperExam: ExamVM.selectedExam.requireDeskCamera === true
     readonly property bool deskLive: Window.window?.deskCameraLive === true
     Component.onCompleted: Qt.callLater(function() { tools.open() })
-    Column {
+    // Stay inside the page margin so the timer and finish button remain usable.
+    Button {
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: 4
-        Label {
-            padding: 8
-            text: "DEV  ·  " + DevVM.active.length + " overrides"
-            wrapMode: Text.WordWrap
-            color: "#7c2d12"
-            background: Rectangle {color: "#ffedd5"}
-        }
-        Button {
-            text: "DEV controls"
-            onClicked: tools.open()
-            ToolTip.visible: hovered
-            ToolTip.text: "Ctrl+Shift+D"
-        }
+        height: 23
+        verticalPadding: 0
+        font.pixelSize: 12
+        text: "DEV controls · " + DevVM.active.length
+        onClicked: tools.open()
+        ToolTip.visible: hovered
+        ToolTip.text: "Ctrl+Shift+D"
     }
     Shortcut {sequence: "Ctrl+Shift+D"; onActivated: tools.open()}
     Popup {

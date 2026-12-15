@@ -31,7 +31,7 @@ if(EXAMGUARDIAN_FLAVOR STREQUAL "production")
     string(REPLACE " && !bypass(\"focusEnforcement\")" "" production_main "${production_main}")
     string(REPLACE "        if (!bypass(\"focusEnforcement\")) {\n            mainWindow.flags = Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint\n            mainWindow.showFullScreen()\n        }" "        mainWindow.flags = Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint\n        mainWindow.showFullScreen()" production_main "${production_main}")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/qml/screens/ProcessCheckScreen.qml" production_process)
-    string(REPLACE [=[text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "Усі перевірки пройдено успішно! Ви можете перейти до перевірки камери."]=] [=[text: "Environment checks passed. Continue to camera verification."]=] production_process "${production_process}")
+    string(REPLACE [=[text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "All checks passed! You can proceed to the camera check."]=] [=[text: "Environment checks passed. Continue to camera verification."]=] production_process "${production_process}")
     if(production_main MATCHES "DevVM|bypass\\(" OR production_process MATCHES "DevVM")
         message(FATAL_ERROR "A development override remains in the production QML resource.")
     endif()
@@ -94,6 +94,10 @@ qt_add_qml_module(appClient
         qml/session/ExamSession.qml
         qml/session/RecordingStream.qml
         qml/session/EnvironmentMonitor.qml
+        qml/screens/AppIcon.qml
+        qml/screens/AppButton.qml
+        qml/screens/StageHeading.qml
+        qml/screens/AnswerCard.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
         qml/screens/CameraCheckDialog.qml

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Basic
 
 Page {
     id: page
@@ -22,9 +23,9 @@ Page {
     function statusText(exam) {
         if (nowMs < startMs(exam)) {
             let minutes = Math.ceil((startMs(exam) - nowMs) / 60000)
-            return minutes > 60 ? "Заплановано" : "Початок через " + minutes + " хв."
+            return minutes > 60 ? "Scheduled" : "Starts in " + minutes + " min."
         }
-        return nowMs < endMs(exam) ? "Можна розпочати" : "Час іспиту завершився"
+        return nowMs < endMs(exam) ? "Ready to start" : "The exam time has ended"
     }
     Component.onCompleted: ExamVM.loadAvailableExams()
     Timer { interval: 5000; repeat: true; running: page.visible; onTriggered: ExamVM.loadAvailableExams() }
@@ -46,19 +47,22 @@ Page {
     }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {
-        anchors.fill: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         anchors.margins: 28
+        width: Math.min(page.width - 48, 1024)
         spacing: 14
-        Label { text: "Ваші іспити"; font.pixelSize: 28; font.bold: true; color: "#152b40" }
-        Label { text: "Заплановані та доступні іспити вашої групи. Час показано у часовому поясі цього пристрою."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+        StageHeading { step: 1; title: qsTr("Your exams"); symbol: "book" }
+        Label { text: "Scheduled and available exams for your group. Times are shown in this device’s time zone."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
         RowLayout {
             Layout.fillWidth: true
-            Label { text: ExamVM.catalogLoading ? "Оновлення…" : "Автооновлення кожні 5 с" + (page.updatedAt ? " · Оновлено " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Button { text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
-            Button { text: "Оновити"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
+            Label { text: ExamVM.catalogLoading ? "Refreshing…" : "Auto-refresh every 5 seconds" + (page.updatedAt ? " · Updated " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            AppButton { symbol: "camera"; text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
+            AppButton { symbol: "refresh"; text: "Refresh"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
         }
         Label { text: page.errorText; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { visible: page.loaded && !exams.count; text: "Вам ще не призначено майбутніх або доступних іспитів. Нові іспити з’являться автоматично. Якщо очікуєте іспит, уточніть вашу групу у викладача."; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Label { visible: page.loaded && !exams.count; text: "You have no upcoming or available exams assigned yet. New exams will appear automatically. If you expect an exam, confirm your group with your teacher."; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         ListView {
             id: exams
             Layout.fillWidth: true
@@ -67,21 +71,63 @@ Page {
             spacing: 12
             model: ExamVM.availableExams
             ScrollBar.vertical: ScrollBar {}
-            delegate: ItemDelegate {
+            delegate: Basic.ItemDelegate {
                 id: card
                 required property var modelData
-                width: ListView.view.width
+                readonly property bool selected: page.chosenId === modelData.id
+                Accessible.name: modelData.title + ", " + page.statusText(modelData)
+                width: ListView.view.width - 14
                 implicitHeight: details.implicitHeight + 32
                 padding: 16
                 onClicked: page.chosenId = modelData.id
-                background: Rectangle { radius: 8; color: "white"; border.width: page.chosenId === card.modelData.id ? 2 : 1; border.color: page.chosenId === card.modelData.id ? "#0284c7" : "#dce4ed" }
+                background: Rectangle {
+                    radius: 14
+                    color: card.selected ? "#f0fbf8" : "white"
+                    border.width: card.selected || card.visualFocus ? 2 : 1
+                    border.color: card.visualFocus ? "#2587d4" : card.selected ? "#08766d"
+                                : card.hovered ? "#8ca8bf" : "#dce4ed"
+                }
                 contentItem: ColumnLayout {
                     id: details
                     spacing: 8
-                    Label { text: card.modelData.title; font.pixelSize: 20; font.bold: true; color: "#0f172a"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: page.statusText(card.modelData); color: page.canStart(card.modelData) ? "#047857" : "#475569"; font.bold: true }
-                    Label { text: "Початок: " + page.dateText(card.modelData.scheduledStartTime) + "\nЗавершення: " + page.dateText(card.modelData.scheduledEndTime); wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#334155" }
-                    Label { text: "Тривалість: " + card.modelData.durationMinutes + " хв · Прохідний бал: " + card.modelData.passingScore + "/100"; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        AppIcon { symbol: card.selected ? "check" : "notes"; size: 22 }
+                        Label {
+                            text: card.modelData.title
+                            textFormat: Text.PlainText
+                            font.pixelSize: 19
+                            font.bold: true
+                            color: "#122f4d"
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Label {
+                            readonly property bool available: page.canStart(card.modelData)
+                            text: page.statusText(card.modelData)
+                            color: available ? "#056555" : "#405a78"
+                            background: Rectangle { radius: 12; color: parent.available ? "#cef3e6" : "#e6edf6" }
+                            padding: 7
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+                    }
+                    Label {
+                        text: page.dateText(card.modelData.scheduledStartTime) + "  –  " + page.dateText(card.modelData.scheduledEndTime)
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        color: "#304b66"
+                        font.pixelSize: 14
+                    }
+                    RowLayout {
+                        AppIcon { symbol: "clock"; size: 16; tint: "#526b83" }
+                        Label {
+                            text: qsTr("%1 min    ·    Passing score %2/100").arg(card.modelData.durationMinutes).arg(card.modelData.passingScore)
+                            color: "#526b83"
+                            font.pixelSize: 14
+                        }
+                    }
                     Label {
                         visible: card.modelData.requireDeskCamera === true
                         text: qsTr("Paper allowed. Two cameras required. Check your face and desk views before starting.")
@@ -96,7 +142,7 @@ Page {
                         Layout.fillWidth: true
                         color: "#036362"
                     }
-                    Label { visible: !!card.modelData.description; text: card.modelData.description || ""; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+                    Label { visible: !!card.modelData.description; text: card.modelData.description || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true; color: "#475569" }
                 }
             }
         }
@@ -106,9 +152,11 @@ Page {
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Далі — перевірка особи. Пізній вхід не подовжує час іспиту." : "Обраний іспит ще не розпочався або вже завершився. Перевірте розклад і з’єднання.") : "Оберіть іспит зі списку."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
-        Button {
-            text: "Перейти до перевірки особи"
+        Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Next: system checks. Joining late does not extend the exam time." : "The selected exam has not started yet or has already ended. Check the schedule and connection.") : "Select an exam from the list."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+        AppButton {
+            Layout.alignment: Qt.AlignRight
+            symbol: "next"
+            text: qsTr("Continue to system checks")
             enabled: page.canStart(page.chosenExam) && (!page.needsDesk || !!cameraCheck.checkedDeskId)
             highlighted: true
             onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected(page.needsDesk ? cameraCheck.checkedFaceId : "", page.needsDesk ? cameraCheck.checkedDeskId : "") }

@@ -88,6 +88,9 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(draft, "click"));
                 QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
                 QVERIFY(!draft->property("text").toString().contains("local draft"));
+                QVERIFY(draft->property("checked").toBool());
+                QVERIFY(QMetaObject::invokeMethod(draft, "click"));
+                QVERIFY(draft->property("checked").toBool());
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"prohibitedProcessAlert",Q_ARG(QString,QString("Discord"))));
                 QVERIFY(!object->property("prohibitedAppAlert").isValid());
                 QVERIFY(item->isEnabled());
@@ -112,7 +115,7 @@ private slots:
                 const QVariantList options{
                     QVariantMap{{"orderIndex", 0}, {"text", "Red"}},
                     QVariantMap{{"orderIndex", 1}, {"text", "Blue"}},
-                    QVariantMap{{"orderIndex", 2}, {"text", "Green"}}};
+                    QVariantMap{{"orderIndex", 2}, {"text", QString("Long option ").repeated(40)}}};
                 object->setProperty("questions", QVariantList{QVariantMap{
                     {"id", 9}, {"text", "Select all"}, {"options", options},
                     {"multipleAnswers", true}, {"hasAudio", true}},
@@ -122,6 +125,8 @@ private slots:
                 auto *first = findOption(item, "answerOption0");
                 auto *third = findOption(item, "answerOption2");
                 QVERIFY(first && third);
+                QTRY_VERIFY(third->height() > first->height());
+                QVERIFY(third->width() <= item->width());
                 QVERIFY(QMetaObject::invokeMethod(first, "click"));
                 QVERIFY(QMetaObject::invokeMethod(third, "click"));
                 QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 5);

@@ -6,7 +6,7 @@ Page {
     id: checkPage
     signal proceedToExam(var detectedApps)
 
-    background: Rectangle { color: "#F8FAFC" }
+    background: Rectangle { color: "#f3f6fa" }
 
     Component.onCompleted: {
         ProcessVM.runFullScan()
@@ -34,22 +34,10 @@ Page {
 
             Item { height: 10 }
 
-            // Заголовок
-            RowLayout {
-                spacing: 12
-                Layout.alignment: Qt.AlignHCenter
-
-                Text { text: "🛡️"; font.pixelSize: 28 }
-                Label {
-                    text: "Валідація безпеки робочого середовища"
-                    font.pixelSize: 22
-                    font.bold: true
-                    color: "#0F172A"
-                }
-            }
+            StageHeading { step: 2; title: qsTr("System checks"); symbol: "shield" }
 
             Label {
-                text: "Перед початком іспиту система автоматично перевіряє цілісність процесів, заборонені програми та відсутність віртуалізації."
+                text: "Before the exam, the system automatically checks process integrity, prohibited programs and absence of virtualization."
                 font.pixelSize: 13
                 color: "#64748B"
                 wrapMode: Text.Wrap
@@ -57,7 +45,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
             }
 
-            // Інформаційний чекліст
+            // Information checklist
             Rectangle {
                 Layout.fillWidth: true
                 color: "white"
@@ -71,106 +59,111 @@ Page {
                     anchors.margins: 14
                     spacing: 10
 
-                    // 1. Процеси
+                    // 1. Processes
                     RowLayout {
                         spacing: 10
-                        Text {
-                            text: ProcessVM.suspiciousApps.length === 0 ? "✅" : "❌"
-                            font.pixelSize: 16
+                        AppIcon {
+                            readonly property bool clear: ProcessVM.suspiciousApps.length === 0
+                            symbol: clear ? "check" : "alert"
+                            tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Заборонене ПЗ (Discord, Telegram, AnyDesk тощо):"
+                            text: "Prohibited software (Discord, Telegram, AnyDesk etc):"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: ProcessVM.suspiciousApps.length === 0 ? "Чисто" : (ProcessVM.suspiciousApps.length + " знайдено")
+                            text: ProcessVM.suspiciousApps.length === 0 ? "Clear" : (ProcessVM.suspiciousApps.length + " found")
                             font.bold: true
                             color: ProcessVM.suspiciousApps.length === 0 ? "#16A34A" : "#DC2626"
                         }
                     }
 
-                    // 2. Підробка процесів
+                    // 2. Process spoofing
                     RowLayout {
                         spacing: 10
-                        Text {
-                            text: ProcessVM.spoofedProcesses.length === 0 ? "✅" : "❌"
-                            font.pixelSize: 16
+                        AppIcon {
+                            readonly property bool clear: ProcessVM.spoofedProcesses.length === 0
+                            symbol: clear ? "check" : "alert"
+                            tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Контроль маскування процесів (Anti-Spoofing / SHA-256):"
+                            text: "Process disguise detection (Anti-Spoofing / SHA-256):"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: ProcessVM.spoofedProcesses.length === 0 ? "Підтверджено" : "Підозріла активність"
+                            text: ProcessVM.spoofedProcesses.length === 0 ? "Approved" : "Suspicious activity"
                             font.bold: true
                             color: ProcessVM.spoofedProcesses.length === 0 ? "#16A34A" : "#DC2626"
                         }
                     }
 
-                    // 3. Віртуальні машини
+                    // 3. Virtual machines
                     RowLayout {
                         spacing: 10
-                        Text {
-                            text: !ProcessVM.isVmDetected ? "✅" : "❌"
-                            font.pixelSize: 16
+                        AppIcon {
+                            readonly property bool clear: !ProcessVM.isVmDetected
+                            symbol: clear ? "check" : "alert"
+                            tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Віртуалізація / контейнери (VM, Hyper-V, Docker, WSL):"
+                            text: "Virtualization / containers (VM, Hyper-V, Docker, WSL):"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: !ProcessVM.isVmDetected ? "Не виявлено" : "Допуск заблоковано"
+                            text: !ProcessVM.isVmDetected ? "Not detected" : "Admission blocked"
                             font.bold: true
                             color: !ProcessVM.isVmDetected ? "#16A34A" : "#DC2626"
                         }
                     }
 
-                    // 4. Віртуальні камери
+                    // 4. Virtual cameras
                     RowLayout {
                         spacing: 10
-                        Text {
-                            text: ProcessVM.virtualCameras.length === 0 ? "✅" : "❌"
-                            font.pixelSize: 16
+                        AppIcon {
+                            readonly property bool clear: ProcessVM.virtualCameras.length === 0
+                            symbol: clear ? "check" : "alert"
+                            tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Віртуальні відеокамери (OBS Virtual Camera / ManyCam):"
+                            text: "Virtual video cameras (OBS Virtual Camera / ManyCam):"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: ProcessVM.virtualCameras.length === 0 ? "Чисто" : "Виявлено"
+                            text: ProcessVM.virtualCameras.length === 0 ? "Clear" : "Detected"
                             font.bold: true
                             color: ProcessVM.virtualCameras.length === 0 ? "#16A34A" : "#DC2626"
                         }
                     }
 
-                    // 5. Монітори
+                    // 5. Monitors
                     RowLayout {
                         spacing: 10
-                        Text {
-                            text: !ProcessVM.multipleMonitors ? "✅" : "❌"
-                            font.pixelSize: 16
+                        AppIcon {
+                            readonly property bool clear: !ProcessVM.multipleMonitors
+                            symbol: clear ? "check" : "alert"
+                            tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Конфігурація дисплеїв:"
+                            text: "Display configuration:"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: !ProcessVM.multipleMonitors ? "1 монітор" : "Кілька екранів заборонено"
+                            text: !ProcessVM.multipleMonitors ? "1 monitor" : "Multiple screens are prohibited"
                             font.bold: true
                             color: !ProcessVM.multipleMonitors ? "#16A34A" : "#DC2626"
                         }
@@ -178,7 +171,7 @@ Page {
                 }
             }
 
-            // Блок червоного попередження якщо є проблеми
+            // Red warning block when issues exist
             Rectangle {
                 Layout.fillWidth: true
                 visible: !ProcessVM.isEnvironmentSafe
@@ -194,62 +187,62 @@ Page {
                     spacing: 8
 
                     Label {
-                        text: "⛔ ДОПУСК ЗАБЛОКОВАНО: Виявлено порушення вимог безпеки"
+                        text: "Resolve these issues before continuing"
                         font.bold: true
                         font.pixelSize: 14
                         color: "#B91C1C"
                     }
 
-                    // Список заборонених програм
+                    // List of prohibited programs
                     Repeater {
                         model: ProcessVM.suspiciousApps
                         delegate: Label {
-                            text: "• Запущена заборонена програма: " + modelData
+                            text: "• Prohibited program running: " + modelData
                             color: "#991B1B"
                             font.pixelSize: 13
                         }
                     }
 
-                    // Список підроблених процесів
+                    // List of spoofed processes
                     Repeater {
                         model: ProcessVM.spoofedProcesses
                         delegate: Label {
-                            text: "• Виявлено підозрілий маскований процес: " + modelData
+                            text: "• Suspicious disguised process detected: " + modelData
                             color: "#991B1B"
                             font.pixelSize: 13
                         }
                     }
 
-                    // Попередження про VM
+                    // Warning about VM
                     Label {
                         visible: ProcessVM.isVmDetected
-                        text: "• Віртуалізація активна або перевірку не завершено: " + ProcessVM.vmDetails
+                        text: "• Virtualization is active or the check has not completed: " + ProcessVM.vmDetails
                         color: "#991B1B"
                         font.pixelSize: 13
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
-                    // Попередження про віртуальні камери
+                    // Virtual camera warning
                     Repeater {
                         model: ProcessVM.virtualCameras
                         delegate: Label {
-                            text: "• Виявлено віртуальний пристрій відеозахвату: " + modelData
+                            text: "• Virtual video capture device detected: " + modelData
                             color: "#991B1B"
                             font.pixelSize: 13
                         }
                     }
 
-                    // Попередження про 2 монітори
+                    // Dual-monitor warning
                     Label {
                         visible: ProcessVM.multipleMonitors
-                        text: "• Підключено більше одного монітора. Будь ласка, вимкніть додаткові екрани."
+                        text: "• More than one monitor is connected. Please disconnect additional screens."
                         color: "#991B1B"
                         font.pixelSize: 13
                     }
 
                     Label {
-                        text: "Закрийте вказані програми та служби віртуалізації. Активний Hyper-V/VBS також блокує допуск. Після усунення причин повторіть перевірку."
+                        text: "Close the listed programs and virtualization services. Active Hyper-V/VBS also blocks admission. Run the check again after resolving the issues."
                         font.pixelSize: 12
                         font.bold: true
                         color: "#B91C1C"
@@ -257,7 +250,7 @@ Page {
                 }
             }
 
-            // Блок успішної перевірки
+            // Successful check block
             Rectangle {
                 Layout.fillWidth: true
                 visible: ProcessVM.isEnvironmentSafe
@@ -269,9 +262,9 @@ Page {
                 RowLayout {
                     anchors.centerIn: parent
                     spacing: 8
-                    Text { text: "🎉"; font.pixelSize: 18 }
+                    AppIcon { symbol: "check" }
                     Label {
-                        text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "Усі перевірки пройдено успішно! Ви можете перейти до перевірки камери."
+                        text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "All checks passed! You can proceed to the camera check."
                         color: "#047857"
                         font.bold: true
                         font.pixelSize: 14
@@ -279,9 +272,10 @@ Page {
                 }
             }
 
-            // Кнопка оновлення списку
-            Button {
-                text: "🔄 Оновити та перевірити знову"
+            // Refresh list button
+            AppButton {
+                symbol: "refresh"
+                text: qsTr("Check again")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 onClicked: ProcessVM.runFullScan()
@@ -294,29 +288,16 @@ Page {
                 Layout.alignment: Qt.AlignHCenter
             }
 
-            // Кнопка початку — СУВОРО ЗАБЛОКОВАНА, якщо середовище не безпечне!
-            Button {
+            // Start button: STRICTLY DISABLED if the environment is unsafe!
+            AppButton {
                 id: startBtn
                 Layout.fillWidth: true
-                Layout.preferredHeight: 50
+                Layout.preferredHeight: 48
                 visible: !loadingIndicator.running
                 enabled: ProcessVM.isEnvironmentSafe
-
-                text: ProcessVM.isEnvironmentSafe ? "Перейти до біометричної перевірки →" : "⛔ Усуньте порушення для продовження"
-
-                background: Rectangle {
-                    color: !ProcessVM.isEnvironmentSafe ? "#94A3B8" : (startBtn.down ? "#1D4ED8" : "#2563EB")
-                    radius: 8
-                }
-
-                contentItem: Text {
-                    text: parent.text
-                    font.bold: true
-                    font.pixelSize: 15
-                    color: "white"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
+                highlighted: true
+                symbol: enabled ? "next" : "lock"
+                text: enabled ? qsTr("Review exam rules") : qsTr("Resolve the issues to continue")
 
                 onClicked: {
                     loadingIndicator.running = true

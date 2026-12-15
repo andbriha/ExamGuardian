@@ -5,10 +5,11 @@ import QtQuick.Dialogs as Dialogs
 
 Page {
     id: root
-    background: Rectangle { color: "#F5F7FA" }
+    background: Rectangle { color: "#f3f6fa" }
     signal examFinished()
+    palette.windowText: "#233f59"
 
-    // Дані завантажуються через ExamVM
+    // Data is loaded through ExamVM
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
     readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
@@ -29,7 +30,10 @@ Page {
     function stopAudio() {
         if (ExamVM.listening) ExamVM.listening.stop()
     }
-    onCurrentIndexChanged: stopAudio()
+    onCurrentIndexChanged: {
+        stopAudio()
+        optionScroll.contentItem.contentY = 0
+    }
     onCanAnswerChanged: if (!canAnswer) stopAudio()
     Component.onDestruction: stopAudio()
 
@@ -65,7 +69,7 @@ Page {
     property int  totalSeconds:   ExamVM.durationSeconds
     property var  answers:        ({})  // Question ID to index, selection mask, text or ordered answer fields
 
-    // Таймер
+    // Timer
     Timer {
         id: examTimer
         interval: 1000
@@ -163,13 +167,13 @@ Page {
             if (!saveDelay.running) saveDelay.start()
         }
         function onAnswersSaved(success) {
-            if (success) { saveDelay.stop(); root.saveStatus = "Відповіді збережено" }
-            else { root.saveStatus = "Очікуємо підтвердження збереження…"; if (!saveDelay.running) saveDelay.start() }
+            if (success) { saveDelay.stop(); root.saveStatus = "Answers saved" }
+            else { root.saveStatus = "Waiting for save confirmation…"; if (!saveDelay.running) saveDelay.start() }
         }
-        function onSessionTerminated() { mainWindow.exitExamMode(); resultSuccess = true; resultMessage = "Спробу завершено сервером або викладачем."; resultDialog.open() }
+        function onSessionTerminated() { mainWindow.exitExamMode(); resultSuccess = true; resultMessage = "The attempt was ended by the server or teacher."; resultDialog.open() }
     }
 
-    Timer { id: saveDelay; interval: 10000; onTriggered: root.saveStatus = "Не вдалося підтвердити збереження відповідей. Перевірте з’єднання; клієнт повторює спробу." }
+    Timer { id: saveDelay; interval: 10000; onTriggered: root.saveStatus = "Could not confirm that answers were saved. Check your connection; the client is retrying." }
     Timer { interval: 5000; repeat: true; running: root.isLoaded && mainWindow.isExamActive; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
     Component.onCompleted: {
         ExamVM.loadExam()
@@ -195,9 +199,9 @@ Page {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 40
-        anchors.rightMargin: pad.visible ? pad.width + 32 : 40
-        spacing: 16
+        anchors.margins: 24
+        anchors.rightMargin: pad.visible ? pad.width + 32 : 24
+        spacing: 12
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
         ColumnLayout {
@@ -232,7 +236,7 @@ Page {
             }
         }
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Button { text: "Повторити підключення"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
+        Button { text: "Reconnect"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
         RowLayout {
             Layout.fillWidth: true
             visible: root.showQuestions && Object.keys(root.conflicts).length > 0
@@ -244,13 +248,13 @@ Page {
             }
             Button { text: qsTr("Review"); onClicked: root.reviewNextConflict() }
         }
-        Label { text: root.saveStatus; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        // Топ-панель
+
+        // Top panel
         Rectangle {
             Layout.fillWidth: true
-            height: 60
-            color: "white"
-            radius: 8
+            Layout.preferredHeight: 72
+            color: "#122f4d"
+            radius: 14
             border.color: "#E2E8F0"
 
             RowLayout {
@@ -258,23 +262,27 @@ Page {
                 anchors.margins: 15
                 spacing: 15
 
+                AppIcon { symbol: "shield"; size: 26; tint: "#80e3cc"; visible: parent.width > 650 }
                 Label {
                     text: ExamVM.examTitle
+                    textFormat: Text.PlainText
                     font.pixelSize: 16
                     font.bold: true
-                    color: "#2D3748"
+                    color: "#ffffff"
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
 
+                AppIcon { symbol: "clock"; tint: "#c9d9e8"; visible: parent.width > 520 }
                 Label {
                     text: root.formatTime(root.totalSeconds)
                     font.pixelSize: 18
                     font.bold: true
-                    color: root.totalSeconds < 300 ? "#E53E3E" : "#2D3748"
+                    color: root.totalSeconds < 300 ? "#ffb6ac" : "#ffffff"
                 }
 
-                Button {
+                AppButton {
+                    symbol: "notes"
                     id: padButton
                     objectName: "scratchpadToggle"
                     visible: pad.active
@@ -284,10 +292,9 @@ Page {
                     onClicked: if (checked && pad.item) pad.item.focusEditor()
                 }
 
-                Button {
-                    text: "Завершити іспит"
-                    palette.button: "#E53E3E"
-                    palette.buttonText: "white"
+                AppButton {
+                    text: "Finish exam"
+                    destructive: true
                     enabled: root.canAnswer
                     onClicked: confirmDialog.open()
                 }
@@ -295,42 +302,71 @@ Page {
         }
 
         Label { text: mainWindow.technicalStatus; visible: text.length > 0; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Камера не надсилає кадри. Перевірте підключення; ваші відповіді зберігаються окремо."; visible: mainWindow.cameraNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Мікрофон недоступний. Перевірте підключення та дозвіл на запис; за потреби зверніться до викладача."; visible: mainWindow.microphoneNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Label { text: "The camera is not sending frames. Check the connection; your answers are saved separately."; visible: mainWindow.cameraNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Label { text: "Microphone unavailable. Check the connection and recording permission; contact your teacher if needed."; visible: mainWindow.microphoneNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: mainWindow.uploadStatus; visible: !mainWindow.isExamActive; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Button { text: "Закрити клієнт"; visible: root.resultSuccess && !mainWindow.isExamActive; enabled: mainWindow.pendingVideoUploads === 0; onClicked: Qt.quit() }
-        Button { text: "Вийти зі збереженою чергою на цьому ПК"; visible: root.resultSuccess && !mainWindow.isExamActive && mainWindow.pendingVideoUploads > 0; onClicked: Qt.quit() }
-        // Лічильник питань
-        Label {
-            text: "Питання " + (root.currentIndex + 1) +
-                  " з " + root.questions.length
-            font.pixelSize: 13
-            color: "#718096"
-        }
-
-        // Блок питання
-        Rectangle {
-            Layout.fillWidth: true
+        Button { text: "Close client"; visible: root.resultSuccess && !mainWindow.isExamActive; enabled: mainWindow.pendingVideoUploads === 0; onClicked: Qt.quit() }
+        Button { text: "Exit with the queue saved on this PC"; visible: root.resultSuccess && !mainWindow.isExamActive && mainWindow.pendingVideoUploads > 0; onClicked: Qt.quit() }
+        // Question counter
+        RowLayout {
             visible: root.showQuestions
-            height: questionLabel.implicitHeight + 40
-            color: "white"
-            radius: 8
-            border.color: "#E2E8F0"
-
+            Layout.fillWidth: true
+            spacing: 16
             Label {
-                id: questionLabel
-                textFormat: Text.PlainText
-                anchors { fill: parent; margins: 20 }
-                text: root.questions.length > 0
-                      ? root.prompt(root.currentQuestion)
-                      : "Завантаження..."
-                font.pixelSize: 16
-                wrapMode: Text.WordWrap
-                color: "#2D3748"
+                text: qsTr("Question %1 of %2").arg(root.currentIndex + 1).arg(root.questions.length)
+                color: "#153550"
+                font.pixelSize: 15
+                font.bold: true
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 6
+                radius: 3
+                color: "#dbe6ef"
+                Rectangle {
+                    width: root.questions.length ? parent.width * root.answeredCount / root.questions.length : 0
+                    height: parent.height
+                    radius: 3
+                    color: "#08766d"
+                }
+            }
+            Label {
+                text: qsTr("%1 answered").arg(root.answeredCount)
+                color: "#08766d"
+                font.bold: true
+                font.pixelSize: 14
             }
         }
 
-        // Варіанти відповідей
+        Rectangle {
+            Layout.fillWidth: true
+            visible: root.showQuestions
+            Layout.preferredHeight: Math.min(questionLabel.implicitHeight + 36, root.height * 0.28)
+            color: "white"
+            radius: 12
+            border.color: "#d5e0eb"
+
+            ScrollView {
+                id: promptScroll
+                anchors.fill: parent
+                anchors.margins: 16
+                contentWidth: availableWidth
+                clip: true
+                Label {
+                    id: questionLabel
+                    width: promptScroll.availableWidth - 12
+                    textFormat: Text.PlainText
+                    text: root.prompt(root.currentQuestion)
+                    font.pixelSize: 18
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                    color: "#122f4d"
+                    onTextChanged: promptScroll.contentItem.contentY = 0
+                }
+            }
+        }
+
+        // Answer options
         Label {
             visible: root.showQuestions && root.listeningQuestion
             Layout.fillWidth: true
@@ -341,7 +377,8 @@ Page {
         RowLayout {
             visible: root.showQuestions && (root.multiple || root.listeningQuestion)
             Layout.fillWidth: true
-            Button {
+            AppButton {
+                symbol: playback === "playing" ? "stop" : "play"
                 objectName: "playListening"
                 visible: root.listeningQuestion
                 readonly property string playback: ExamVM.listening ? ExamVM.listening.state : "idle"
@@ -445,45 +482,28 @@ Page {
         }
 
         ScrollView {
+            id: optionScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.showQuestions && !root.written && !root.interaction
             clip: true
             contentWidth: availableWidth
             Column {
-                width: parent.width
+                width: optionScroll.availableWidth - 12
                 spacing: 8
                 Repeater {
                     model: root.currentQuestion ? root.currentQuestion.options : []
-                    delegate: Loader {
-                        id: option
+                    delegate: AnswerCard {
                         required property var modelData
-                        width: parent.width
                         readonly property int number: modelData.orderIndex
-                        readonly property string label: root.currentQuestion && root.selected(root.conflicts[root.currentQuestion.id], number)
+                        objectName: "answerOption" + number
+                        width: parent.width
+                        multiple: root.multiple
+                        enabled: root.canAnswer
+                        text: root.currentQuestion && root.selected(root.conflicts[root.currentQuestion.id], number)
                             ? qsTr("%1 (local draft)").arg(modelData.text) : modelData.text
-                        readonly property bool chosen: !!root.currentQuestion && root.selected(root.answers[root.currentQuestion.id], number)
-                        sourceComponent: root.multiple ? check : radio
-                        Component {
-                            id: check
-                            CheckDelegate {
-                                objectName: "answerOption" + option.number
-                                enabled: root.canAnswer
-                                text: option.label
-                                checked: option.chosen
-                                onClicked: root.choose(option.number)
-                            }
-                        }
-                        Component {
-                            id: radio
-                            RadioDelegate {
-                                objectName: "answerOption" + option.number
-                                enabled: root.canAnswer
-                                text: option.label
-                                checked: option.chosen
-                                onClicked: root.choose(option.number)
-                            }
-                        }
+                        checked: !!root.currentQuestion && root.selected(root.answers[root.currentQuestion.id], number)
+                        onClicked: root.choose(number)
                     }
                 }
             }
@@ -491,37 +511,35 @@ Page {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: root.showQuestions || !!root.saveStatus
 
-            Button {
-                text: "← Назад"
+            AppButton {
+                visible: root.showQuestions
+                symbol: "back"
+                text: qsTr("Back")
                 enabled: root.canAnswer && root.currentIndex > 0
                 onClicked: root.currentIndex--
             }
-
-            Item { Layout.fillWidth: true }
-
             Label {
-                text: root.answeredCount +
-                      " / " + root.questions.length + " відповідей"
-                color: "#718096"
-                font.pixelSize: 14
-                font.bold: true
+                text: root.saveStatus
+                visible: text.length > 0
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: "#405a78"
             }
-
-            Item { Layout.fillWidth: true }
-
-            Button {
-                text: "Далі →"
+            Item { Layout.fillWidth: true; visible: !root.saveStatus }
+            AppButton {
+                symbol: "next"
+                text: qsTr("Next")
                 visible: root.canAnswer && root.currentIndex < root.questions.length - 1
                 highlighted: true
                 onClicked: root.currentIndex++
             }
-
-            Button {
-                text: "Здати іспит ✓"
-                visible: root.currentIndex >= root.questions.length - 1
-                palette.button: "#2E7D32"
-                palette.buttonText: "white"
+            AppButton {
+                symbol: "check"
+                text: qsTr("Submit exam")
+                visible: root.showQuestions && root.currentIndex >= root.questions.length - 1
                 highlighted: true
                 enabled: root.canAnswer
                 onClicked: confirmDialog.open()
@@ -532,12 +550,12 @@ Page {
     Dialog {
         id: confirmDialog
         anchors.centerIn: parent
-        title: "Завершити іспит?"
+        title: "Finish exam?"
         modal: true
         standardButtons: Dialog.Yes | Dialog.No
         Label {
-            text: "Відповіли на " + root.answeredCount +
-                  " з " + root.questions.length + " питань.\nПродовжити?"
+            text: "Answered " + root.answeredCount +
+                  " of " + root.questions.length + " questions.\nContinue?"
             wrapMode: Text.WordWrap
         }
         onAccepted: root.submitExam()
@@ -547,7 +565,7 @@ Page {
         id: resultDialog
         anchors.centerIn: parent
         width: 420
-        title: "Результати тестування"
+        title: "Test results"
         modal: true
         closePolicy: Popup.NoAutoClose
         standardButtons: Dialog.Ok
@@ -557,7 +575,7 @@ Page {
             anchors.fill: parent
 
             Label {
-                text: "📋 Підсумок"
+                text: qsTr("Summary")
                 font.pixelSize: 18
                 font.bold: true
                 color: "#2E7D32"
@@ -571,7 +589,7 @@ Page {
             }
 
             Label {
-                text: "Стан передачі відеоматеріалів буде показано окремо після завершення."
+                text: "Video evidence upload status will be shown separately after completion."
                 font.pixelSize: 12
                 color: "#718096"
                 wrapMode: Text.WordWrap
