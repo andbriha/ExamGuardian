@@ -1,5 +1,5 @@
 <div class="page-wrap">
-  <div class="header">
+  <div class="page-heading">
     <div>
       <h2>Students</h2>
       <p class="sub">Manage groups, access and reference photos.</p>
@@ -56,9 +56,9 @@
   <!-- Mode 1: Grouped View (By Academic Groups) -->
   <div class="groups-container" *ngIf="!isLoading && viewMode === 'grouped'">
     @for (grp of activeGroups; track grp) {
-      <div class="group-section" *ngIf="getStudentsInGroup(grp).length > 0">
+      <div class="surface group-section" *ngIf="getStudentsInGroup(grp).length > 0">
         <div class="group-header">
-          <div class="gh-left">
+          <div class="gh-left inline-items">
             <svg aria-hidden="true"><use href="ui.svg#groups"/></svg>
             <h3>Group: {{ grp }}</h3>
           </div>
@@ -105,7 +105,7 @@
     }
 
     @if (filteredStudents.length === 0 && !errorMessage) {
-      <div class="empty-state-box">
+      <div class="blank surface">
         <svg aria-hidden="true"><use href="ui.svg#search"/></svg>
         <p>No students found in the selected group.</p>
       </div>
@@ -113,8 +113,8 @@
   </div>
 
   <!-- Mode 2: Standard Data Table View -->
-  <div class="table-card" *ngIf="!isLoading && viewMode === 'list'">
-    <table class="data-table">
+  <div class="surface table-card" *ngIf="!isLoading && viewMode === 'list'">
+    <table class="data-table roster-table">
       <thead>
         <tr>
           <th>Full name</th>

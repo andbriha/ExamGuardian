@@ -10,15 +10,22 @@ For examiners and organizers. This guide follows one exam from participant prepa
 ## 1. Prepare participants
 
 1. Open `/login` on the **application origin**, and sign in as an examiner.
-2. Open **Students → Add from list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
+2. Open **Students → Import list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
 3. Enroll a JPEG reference photograph for each student. Identity checks compare the student against this enrolled reference.
 4. Provide students with their credentials, the correct server origin, and the matching client installer from `/landing/` on that origin.
 
 **Ready to continue:** the student exists in the intended environment, has a reference photograph, and belongs to the group that will receive the exam. Development and production have separate accounts.
 
+<figure class="guide-example">
+  <a href="/guides/group-members.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Groups page with a group selected and a searchable class list in a new tab">
+    <img src="/guides/group-members.png" width="1366" height="900" loading="lazy" alt="the Groups page with a group selected and a searchable class list" />
+  </a>
+  <figcaption>Example with test data. Searching for a name narrows the list on screen. Student credentials still applies to the entire selected group. <a href="/guides/group-members.png">View full size</a></figcaption>
+</figure>
+
 ## 2. Configure the exam
 
-Create an exam with its subject, group, questions, and answer options. Set:
+Open **Exams → Create exam**. Enter the subject and choose the participant group. Check these settings before you add questions.
 
 | Setting | Why it matters |
 |---|---|
@@ -61,14 +68,21 @@ Apply the **InteractiveQuestions** database migration and update the desktop cli
 
 ### Written responses and instructor grading
 
-Choose **Written response**, enter the prompt and set the maximum points. You can attach audio, for example to ask students to summarize a conversation. The student can type up to 4,000 characters. The scratchpad stays private and is never submitted as an answer.
+Choose **Written response**, enter the prompt and set the maximum points. You can attach audio, for example to ask students to summarize a conversation. The student can type up to 4,000 characters. Scratchpad notes can appear in the screen recording. They are never submitted as an answer.
 
 The desktop client saves text as the student writes. If the local draft and server copy both changed, the student can compare them and choose which to keep. At the deadline only answers already saved on the server count. A disconnected student can lose edits that have not reached the server in time.
 
-1. In **Reports**, find the attempt marked **Awaiting marks** and open its review.
+1. In **Reports**, find the attempt marked **Awaiting marks** and select **Grade responses**.
 2. Enter whole points for every written response, including zero for a blank answer. Check the marks carefully. **Save final marks** can be used only once per attempt.
 3. The server combines these marks with automatically scored questions. For example, two points out of three on a written answer and one correct one-point question yield 75%.
 4. Review the proctoring evidence separately. Saving marks does not approve an attempt. The examiner must complete grading before accepting the result.
+
+<figure class="guide-example">
+  <a href="/guides/written-marks.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the written response form with points for each question in a new tab">
+    <img src="/guides/written-marks.png" width="1366" height="900" loading="lazy" alt="the written response form with points for each question" />
+  </a>
+  <figcaption>Example with test data. A blank points field still needs a mark. Enter zero to award no points. Check the graded count before saving. <a href="/guides/written-marks.png">View full size</a></figcaption>
+</figure>
 
 ## 3. Prepare the student and start
 
@@ -98,17 +112,24 @@ With recording review enabled, the worker checks roughly one frame per second of
 
 ## 4. Monitor the attempt
 
-Use the examiner panel to inspect attempt state, connection status, previews, and observations. The panel uses REST polling; it is not a live WebSocket video feed. Camera analysis, audio analysis, and recording delivery are separate statuses.
+Open **Live monitoring → Monitor sessions**. Search for a student or session ID. Check the timestamp on the latest camera image. The panel refreshes periodically, so a preview can be older than the current moment.
+
+<figure class="guide-example">
+  <a href="/guides/live-monitor.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the session list, recording player and observation queue in a new tab">
+    <img src="/guides/live-monitor.png" width="1366" height="850" loading="lazy" alt="the session list, recording player and observation queue" />
+  </a>
+  <figcaption>Example with test data. Waiting for a recording can be normal during the first minute. Check camera analysis, audio analysis and recording delivery separately. <a href="/guides/live-monitor.png">View full size</a></figcaption>
+</figure>
 
 AI analyzes submitted frames and audio samples. An observation is a prompt to inspect context, not an automatic integrity verdict. Speech activity does not identify a speaker, and objects outside the camera image cannot be detected.
 
-Check the time on the camera preview. A frozen picture can mean the network stopped delivering updates. If a student requests a restart, read the explanation, check any attachment and compare the available face, screen and desk recordings. Record a reason for your decision. Closing access also blocks unused attempts at that exam.
+A frozen picture can mean the network stopped delivering updates. If a student requests a restart, read the explanation, check any attachment and compare the available face, screen and desk recordings. Record a reason for your decision. Closing access also blocks unused attempts at that exam.
 
 After submission or expiry, inspect the evidence manifest and available camera/screen recordings. A submitted exam can still have pending evidence deliveries.
 
 ## 5. Review and record the outcome
 
-Open **Archive & Reports**, choose the group and exam, then search by name or login. Each page shows up to 50 students. A student who never started still has a row. If a student has several attempts, the latest one determines the displayed result, even when an older attempt earned a higher score.
+Open **Reports**, choose the group and exam, then search by name or login. Each page shows up to 50 students. A student who never started still has a row. If a student has several attempts, the latest one determines the displayed result, even when an older attempt earned a higher score.
 
 Use **Only pending decisions** to find finished attempts awaiting review. The summary counts always refer to the full group. For example, a group of 80 may show 12 pending rows while the summary still shows 80 students.
 
@@ -141,7 +162,7 @@ ExamGuardian downloads a CSV file that you import into your learning management 
 
 ### Download the right file
 
-1. Open **Archive & Reports → Export grades** and select the students’ current group. Group membership may have changed since the exam.
+1. Open **Reports → Grade export** and select the students’ current group. Group membership may have changed since the exam.
 2. Find the exam by ID and date. Check the eligible and excluded counts. Only exams with at least one eligible grade appear. If the list is empty, check the reasons shown for the group.
 3. Download the CSV from the exam card. Use a fresh export immediately before import because new evidence or a revised decision can change eligibility.
 
@@ -201,7 +222,7 @@ Implementation is separated into a package reader, an `IQtiItemParser` interface
 
 ## 8. Import a class and download its access sheet
 
-Use **Students → Add from list**, or the same action inside a selected group. The downloadable template has columns `full_name,username`; only the full name is required. A plain list of names, one per line, also works. Paste spreadsheet cells directly or export Excel as **CSV UTF-8**; XLSX files are not read directly. The limit is 200 students / 200 KB per import.
+Use **Students → Import list**, or the same action inside a selected group. The downloadable template has columns `full_name,username`; only the full name is required. A plain list of names, one per line, also works. Paste spreadsheet cells directly or export Excel as **CSV UTF-8**; XLSX files are not read directly. The limit is 200 students / 200 KB per import.
 
 If you plan to [import grades into an LMS](#6-export-approved-grades-to-an-lms), supply each student’s existing LMS username. Generated logins may not match the gradebook.
 
@@ -213,7 +234,7 @@ Older accounts and passwords changed independently appear as **Not saved**. If n
 
 ## 9. Share a group results PDF
 
-In **Archive & Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. Each row shows the total earned/maximum points, grade out of 100, status and earned/maximum points for each task category.
+In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. Each row shows the total earned/maximum points, grade out of 100, status and earned/maximum points for each task category.
 
 Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the LMS grade import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 

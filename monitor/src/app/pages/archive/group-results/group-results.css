@@ -60,11 +60,6 @@ button:hover:not(:disabled) {
 .summary button {
   margin-left: auto;
 }
-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
 caption {
   text-align: left;
   font-weight: 600;
@@ -120,18 +115,8 @@ summary {
   .sheet {
     padding: 16px;
   }
-  table,
-  tbody,
-  tr,
-  caption,
-  td {
+  caption {
     display: block;
-  }
-  thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    overflow: hidden;
   }
   tr {
     border-top: 1px solid var(--line);

@@ -2,12 +2,12 @@
   <h2>Create exam</h2>
   <p>Select a group, set the time and add questions. Students will see the schedule before the exam starts.</p>
 
-  <div class="card settings-card">
+  <div class="surface card settings-card">
     <div class="card-header">
       <h3>Schedule and access</h3>
     </div>
     
-    <div class="settings-grid">
+    <div class="settings-grid form-columns">
       <div class="input-group full">
         <label for="exam-title">Subject title <span class="required">*</span></label>
         <input type="text" id="exam-title" [(ngModel)]="exam.title" placeholder="Example: Object-oriented programming">
@@ -52,7 +52,7 @@
     </div>
   </div>
 
- <details class="card">
+ <details class="surface card">
    <summary>Import questions from QTI</summary>
    <p>XML or ZIP QTI 2.1/2.2, up to 10 MB. Text questions with one correct answer, match_correct. Import adds questions to the draft.</p>
    <label for="qti-file">Select a question package</label>
@@ -73,11 +73,11 @@
  </details>
  <div class="questions-list">
     @for (q of questions; track $index; let qIndex = $index) {
-      <div class="card question-card">
+      <div class="surface card question-card">
         
         <div class="q-header">
           <span class="q-num">Question {{ qIndex + 1 }} · {{ q.kind === 'short' ? 'Short answer' : q.kind === 'gaps' ? 'Fill in the blanks' : q.kind === 'matching' ? 'Matching' : q.kind === 'written' ? 'Written response' : q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'True / False' : 'Single answer' }}</span>
-          <div class="q-header-right">
+          <div class="inline-items">
             <label>Points:</label>
             <input type="number" [(ngModel)]="q.points" min="1" max="10" class="points-input">
             <label>Report category <input [(ngModel)]="q.reportCategory" maxlength="80" placeholder="Test questions"></label>
@@ -178,7 +178,7 @@
     }
   </div>
 
-  <section class="card question-types">
+  <section class="surface card question-types">
     <h3>Add a question</h3>
   <button class="btn-add-question" (click)="addQuestion('short')">+ Short answer</button>
   <button class="btn-add-question" (click)="addQuestion('gaps')">+ Fill in the blanks</button>
@@ -199,17 +199,17 @@
     <div class="msg success">✅ {{ successMsg }}</div>
   }
 
-  <div class="actions-footer">
+  <div class="actions-footer surface">
     <div class="stats">
       <span class="stat-badge">{{ questions.length }} questions</span>
       <span class="stat-badge total-points">{{ getTotalPoints() }} points</span>
     </div>
     
-    <button class="btn-primary" 
+    <button class="action"
             (click)="createExam()" 
             [disabled]="saving || !isValid()">
       @if (saving) {
-        <span class="spinner"></span> Saving...
+        Saving…
       } @else {
         Save scheduled exam
       }

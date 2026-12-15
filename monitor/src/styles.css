@@ -1,3 +1,5 @@
+@import './styles/evidence-player.css';
+
 :root {
   --ink: #102b43;
   --muted: #566c80;
@@ -172,4 +174,45 @@ main h2 + p {
 .review-queue > p:not([role]) {
   color: var(--muted);
   font-size: 13px;
+}
+
+/* Reusable layout for forms, review panels and roster tables. */
+.form-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.inline-items {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.decision-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.roster-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+@media (max-width: 650px) {
+  .form-columns {
+    grid-template-columns: 100%;
+  }
+}
+@media (max-width: 1080px) {
+  .responsive-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  .responsive-table,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table td {
+    display: block;
+  }
 }

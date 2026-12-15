@@ -58,6 +58,8 @@ Open `.env.dev` locally. `APP_PORT` defaults to `8081`. `DOCS_PORT` starts at `4
 
 Development starts the database and documentation first, then builds and starts the full stack. The launcher waits for readiness and reports a failure if the stack does not become ready within its wait window. A documentation page being available does not mean the AI models are ready.
 
+The first build downloads speech and phoneme models into the Inference image. Leave the build running while it downloads the large model files. You do not need to populate the local `Inference/models` folder with downloaded weights. In development, Compose mounts individual analyzer files for live edits. If you add a new analyzer, add its mount in `compose.dev.yml` or rebuild the image.
+
 Six services stay running in DEV. Look for `db`, `api`, `ai_service`, `monitor`, `nginx` and `docs`. The one-time `prepare_images` container exits with code 0 after preparing shared directories. See [startup diagnostics](/docs/diagnostics) if a service is missing. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
 
 | Destination | Default location |

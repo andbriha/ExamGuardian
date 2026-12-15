@@ -51,7 +51,14 @@ services:
       # Keep /app available for Docker to mount shared evidence and state volumes.
       - ./Inference/api:/app/api:ro
       - ./Inference/core:/app/core:ro
-      - ./Inference/models:/app/models:ro
+      # Keep downloaded speech weights inside the image, even on a fresh checkout.
+      - ./Inference/models/audio_analyzer.py:/app/models/audio_analyzer.py:ro
+      - ./Inference/models/frame_quality.py:/app/models/frame_quality.py:ro
+      - ./Inference/models/identity_analyzer.py:/app/models/identity_analyzer.py:ro
+      - ./Inference/models/liveness_analyzer.py:/app/models/liveness_analyzer.py:ro
+      - ./Inference/models/object_detector.py:/app/models/object_detector.py:ro
+      - ./Inference/models/phoneme_analyzer.py:/app/models/phoneme_analyzer.py:ro
+      - ./Inference/models/speech_analyzer.py:/app/models/speech_analyzer.py:ro
       - ./Inference/main.py:/app/main.py:ro
       - ./Inference/model-manifest.json:/app/model-manifest.json:ro
       - ./Inference/yolov8n.pt:/app/yolov8n.pt:ro
@@ -91,6 +98,7 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - ./web-site/src:/workspace/src:ro
+      - ./web-site/public:/workspace/public:ro
     ports:
       - "127.0.0.1:${DOCS_PORT:-4321}:4321"
     networks: [app_network]

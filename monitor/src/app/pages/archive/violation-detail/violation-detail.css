@@ -29,9 +29,6 @@
 .card-header,
 .identity,
 .action-btns,
-.controls-bar,
-.stream-selector,
-.cs-list,
 .conf-label {
   display: flex;
   align-items: center;
@@ -39,7 +36,6 @@
   flex-wrap: wrap;
 }
 .card-header,
-.controls-bar,
 .conf-label {
   justify-content: space-between;
 }
@@ -67,17 +63,6 @@
   font-size: 12px;
   color: #c2dbe9;
 }
-.stream-selector,
-.chunk-selector,
-.controls-panel {
-  margin-bottom: 14px;
-}
-.cs-list {
-  max-height: 118px;
-  overflow: auto;
-  padding: 3px;
-}
-.cs-label,
 small,
 .decision p,
 .conf-label,
@@ -85,165 +70,13 @@ small,
   font-size: 13px;
   color: var(--muted);
 }
-.stream-selector button,
-.cs-btn,
-.speed-btn,
-.ctrl-btn,
-.btn-jump {
-  background: white;
-  border: 1px solid #c3d3df;
-  padding: 7px 11px;
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: 7px;
-}
-.stream-selector [aria-pressed='true'],
-.active.cs-btn,
-.active.speed-btn,
-.ctrl-btn,
-.btn-jump:hover {
-  color: white;
-  background: var(--accent);
-}
-.video-player-wrap {
-  border-radius: 10px;
-  aspect-ratio: 16/9;
-  min-height: 180px;
-  background: #112438;
-  color: white;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-.video-placeholder {
-  text-align: center;
-  padding: 14px;
-}
-.video-container {
-  height: 100%;
-  width: 100%;
-  position: relative;
-  min-height: 0;
-}
-.main-video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.video-overlay,
-.video-timestamp {
-  background: #102031dd;
-  color: white;
-  padding: 5px 10px;
-  border-radius: 5px;
-  font-size: 12px;
-  position: absolute;
-}
-.video-overlay {
-  top: 10px;
-  left: 10px;
-}
-.video-timestamp {
-  bottom: 10px;
-  right: 10px;
-}
-.timeline-container {
-  padding: 8px 0;
-}
-.timeline-track {
-  position: relative;
-  height: 10px;
-  background: #e2e8f0;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.timeline-progress {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 5px;
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
-.timeline-thumb {
-  position: absolute;
-  top: -4px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transform: translateX(-50%);
-  pointer-events: none;
-  z-index: 4;
-}
-
-.timeline-pin {
-  position: absolute;
-  top: -5px;
-  width: 10px;
-  height: 20px;
-  background: #ef4444;
-  border-radius: 3px;
-  transform: translateX(-50%);
-  cursor: pointer;
-  z-index: 3;
-  transition: transform 0.15s;
-}
-.timeline-pin:hover {
-  transform: translateX(-50%) scale(1.3);
-  background: #dc2626;
-  z-index: 6;
-}
-.timeline-pin.active {
-  background: #b91c1c;
-  border: 1px solid #fff;
-  transform: translateX(-50%) scale(1.4);
-}
-
-.pin-popup {
-  display: none;
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #1e293b;
-  color: #fff;
-  font-size: 11px;
-  white-space: nowrap;
-  padding: 4px 8px;
-  border-radius: 4px;
-  pointer-events: none;
-  z-index: 10;
-}
-.timeline-pin:hover .pin-popup {
-  display: block;
-}
-
-.cb-left,
-.cb-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.controls-bar {
-  font-size: 13px;
-  margin-top: 10px;
-}
 .violations-table-wrap {
   overflow: auto;
   max-height: 440px;
 }
 table {
-  border-collapse: collapse;
   font-size: 13px;
-  text-align: left;
-  width: 100%;
+
 }
 th,
 td {
@@ -261,11 +94,6 @@ th {
 }
 .highlight {
   background: var(--tint);
-}
-.decision {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: minmax(0, 1fr);
 }
 .decision p:empty {
   display: none;
@@ -328,22 +156,11 @@ summary {
     max-height: 250px;
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 1080px) {
   .card-body {
     padding: 12px;
   }
-  table,
-  tbody,
-  tr,
-  td {
-    display: block;
-  }
-  thead {
-    position: absolute;
-    width: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-  }
+
   tr {
     border-top: 1px solid var(--line);
     padding: 6px;

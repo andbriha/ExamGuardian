@@ -5,8 +5,6 @@
 
 .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; }
 .p-24 { padding: 24px; }
-.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-
 .input-group { margin-bottom: 16px; }
 .input-group.mb-0 { margin-bottom: 0; }
 .input-group label { display: block; font-size: 13px; font-weight: 600; color: #475569; margin-bottom: 6px; }

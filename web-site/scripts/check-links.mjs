@@ -39,6 +39,12 @@ for (const file of files) {
     const url = new URL(node.getAttribute('href'), origin + path);
     if (url.origin === origin) links.push({ path, url });
   }
+  for (const image of document.querySelectorAll('.guide-example img')) {
+    const src = image.getAttribute('src');
+    if (!src || !image.alt.trim() || image.closest('a')?.getAttribute('href') !== src) {
+      navigationErrors.push('Guide image needs alt text and a matching full-size link: ' + path);
+    }
+  }
   window.close();
 }
 

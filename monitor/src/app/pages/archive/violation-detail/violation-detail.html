@@ -29,7 +29,7 @@
             getViolationLabel(currentViolation.violationType)
           }}</span>
         </div>
-        <div class="card-body">
+        <div class="card-body evidence-player">
           <div class="stream-selector">
             @if (requireDeskCamera) {
               <button
@@ -210,7 +210,7 @@
             </p>
 
             <div class="violations-table-wrap">
-              <table class="violations-table">
+              <table class="violations-table roster-table responsive-table">
                 <thead>
                   <tr>
                     <th>Timecode</th>
@@ -285,7 +285,7 @@
             >{{ priorityLabel(currentViolation) }}</span
           >
         </div>
-        <div class="card-body decision">
+        <div class="card-body decision decision-form">
           <div
             class="confidence-bar"
             *ngIf="

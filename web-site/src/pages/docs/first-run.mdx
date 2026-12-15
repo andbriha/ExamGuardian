@@ -44,14 +44,21 @@ Check the actual `APP_PORT` and `DOCS_PORT` in `.env.dev`. The documentation por
 ## 3. Prepare a single attempt
 
 1. Sign in with `BOOTSTRAP_EXAMINER_LOGIN` and `BOOTSTRAP_EXAMINER_PASSWORD` from `.env.dev`. Keep the file private.
-2. Create a practice group with one student. Supply a reference photo for normal identity verification. Give the tester only their own login and password.
-3. [Create an exam](/guide#2-configure-the-exam) for that group with one single-choice question. Note the correct answer. Choose a window that is open now and leave enough time for setup. Keep the paper option off for this first run.
+2. Open **Groups**, enter a name and choose **Create group**. Select **Create student account** and assign the student to that group. Supply a reference photo for normal identity verification. Give the tester only their own login and password.
+3. Open **Exams → Create exam** and [schedule an exam](/guide#2-configure-the-exam) for that group with one single-choice question. Note the correct answer. Choose a window that is open now and leave enough time for setup. Keep the paper option off for this first run.
 4. On Windows with the [Qt toolchain](/start#native-client), run `./scripts/Start-Client.ps1` in another PowerShell terminal. The script selects the DEV server. If using a packaged client, verify its environment and server address.
 5. Sign in as the student. Complete the environment and identity checks. Using [DEV identity bypass](/start#skip-ai-identity-verification-in-development) marks the attempt as unverified and excludes its score from grade export.
 
+<figure class="guide-example">
+  <a href="/guides/exam-list.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Exams page with status filters and the Sessions action in a new tab">
+    <img src="/guides/exam-list.png" width="1366" height="850" loading="lazy" alt="the Exams page with status filters and the Sessions action" />
+  </a>
+  <figcaption>Example with test data. Find your exam by title or ID. Scheduled means the start time is still ahead. Select Sessions to inspect attempts. <a href="/guides/exam-list.png">View full size</a></figcaption>
+</figure>
+
 ## 4. Check both sides
 
-Answer the question and wait for the save confirmation. Keep the attempt open long enough to capture at least one complete clip. Check the student row and preview in the teacher panel. Submit and keep the client running until uploads finish.
+Answer the question and wait for the save confirmation. Keep the attempt open long enough to capture at least one complete clip. In **Live monitoring**, select **Monitor sessions**, choose the student and check the preview time. Submit and keep the client running until uploads finish.
 
 | What to inspect | Where to look | What proves the step worked |
 | --- | --- | --- |

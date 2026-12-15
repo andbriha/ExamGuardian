@@ -468,7 +468,8 @@ body {
 /* ==========================================================================
    Step-by-Step Instructions
    ========================================================================== */
-.instructions-section {
+.instructions-section,
+.prohibited-section {
     background: #ffffff;
     border-top: 1px solid var(--border-card);
     border-bottom: 1px solid var(--border-card);
@@ -522,7 +523,8 @@ body {
     margin-bottom: 8px;
 }
 
-.step-text {
+.step-text,
+.rule-content p {
     font-size: 13px;
     color: var(--text-muted);
     line-height: 1.5;
@@ -576,21 +578,9 @@ body {
     margin-bottom: 6px;
 }
 
-.rule-content p {
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-}
-
 /* ==========================================================================
    Prohibited Software Banner & Grid
    ========================================================================== */
-.prohibited-section {
-    background: #ffffff;
-    border-top: 1px solid var(--border-card);
-    border-bottom: 1px solid var(--border-card);
-}
-
 .prohibited-wrapper {
     background: #fff5f5;
     border: 2px solid #fecaca;

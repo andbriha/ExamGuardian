@@ -131,3 +131,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 .route-number { margin-bottom: .5rem; }
 }
 @media (max-width: 420px) { .site-header { padding: 1rem; } }
+
+.docs-content .guide-example { margin: 1.5rem 0; }
+.guide-example img { display: block; width: 100%; height: auto; border: 1px solid #cbd5e1; border-radius: .6rem; }
+.guide-example figcaption { margin-top: .55rem; color: #475569; font-size: .92rem; }

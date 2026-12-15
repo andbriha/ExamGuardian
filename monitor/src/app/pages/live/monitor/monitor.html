@@ -1,10 +1,10 @@
 <div class="monitor-wrap">
-  <div class="header">
+  <div class="page-heading">
     <div class="h-left">
       <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
       <div class="h-sub">Live monitoring · Updates every 8 seconds</div>
     </div>
-    <div class="stats">
+    <div class="stats surface">
       <span>Participants: <strong>{{ students.length }}</strong></span>
       <span>Signals for review: <strong style="color: #ef4444;">{{ queue.alerts().length }}</strong></span>
     </div>
@@ -14,7 +14,7 @@
   <p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
   <div class="grid-layout">
     <!-- 1. Left Panel: Students & Sessions -->
-    <div class="panel students-panel">
+    <div class="surface panel students-panel">
       <h3>Participant sessions</h3>
       <input #sessionFilter type="search" class="session-search" aria-label="Search by student or session ID"
              placeholder="Student or session ID" (input)="sessionSearch = sessionFilter.value">
@@ -45,7 +45,7 @@
     </div>
 
     <!-- 2. Center Panel: Video Player & Timeline -->
-    <div class="panel player-panel">
+    <div class="surface panel player-panel evidence-player">
       <div class="pp-header">
         <div>
           <h3>Recording · {{ selectedSession ? selectedSession.name : 'Select a session' }}</h3>
@@ -54,7 +54,7 @@
           </span>
         </div>
         <div *ngIf="selectedSession && sessionViolations.length > 0">
-          <a [routerLink]="['/violation', activeViolationMarker?.id || sessionViolations[0].id]" class="btn-inspect-link">
+          <a [routerLink]="['/violation', activeViolationMarker?.id || sessionViolations[0].id]" class="secondary">
             Full review →
           </a>
         </div>
@@ -62,8 +62,8 @@
 
       <div *ngIf="previewUrl"><h3>Latest camera frame</h3><img [src]="previewUrl" alt="Latest received frame for the selected session" style="max-width:100%;max-height:240px"><p>Received at: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'unknown' }}. The frame may be outdated if the connection is lost.</p></div>
       <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" class="stop-attempt" (click)="terminateSelected()">Stop attempt</button>
-      <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Camera recording</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Screen recording</button>@if (exam?.requireDeskCamera) {
-        <button class="cs-btn" [class.active]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
+      <div class="stream-selector"><button class="cs-btn" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Camera recording</button><button class="cs-btn" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Screen recording</button>@if (exam?.requireDeskCamera) {
+        <button class="cs-btn" [attr.aria-pressed]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
       }</div>
       <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
       @if (selectedSession?.resumeRequested) {
@@ -102,7 +102,7 @@
       </div>
 
       <!-- Video element -->
-      <div class="video-box">
+      <div class="video-player-wrap">
         <div class="video-container" *ngIf="player.hasVideo">
           <video #dispatcherVideo
                  [src]="player.url"
@@ -126,7 +126,7 @@
           </div>
         </div>
 
-        <div class="video-empty" *ngIf="!player.hasVideo">
+        <div class="video-placeholder" *ngIf="!player.hasVideo">
           <div class="ve-content">
             <svg aria-hidden="true"><use href="ui.svg#live"/></svg>
             <p>{{ player.loading ? 'Loading video stream...' : 'Waiting for a recording' }}</p>
@@ -145,7 +145,7 @@
             <!-- Violation pins -->
             @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
               @let v = marker.event;
-              <div class="timeline-pin"
+              <div class="timeline-pin" role="button" tabindex="0" [attr.aria-label]="getViolationLabel(v.violationType) + ' at ' + formatTime(marker.offset)" (keydown.enter)="seekToViolation(v)" (keydown.space)="$event.preventDefault(); seekToViolation(v)"
                    [class.active]="activeViolationMarker?.id === v.id"
                    [style.left.%]="marker.percent"
                    (click)="$event.stopPropagation(); seekToViolation(v)">
@@ -194,7 +194,7 @@
     </div>
 
     <!-- 3. Right Panel: AI Feed -->
-    <div class="panel alert-panel review-queue">
+    <div class="surface panel alert-panel review-queue">
       <h3>Observations for review</h3>
       <p>Priority helps you decide what to review first. Only teachers see these signals.</p>
       <label>Search<input [(ngModel)]="queue.search" placeholder="Student or observation"></label>
@@ -217,8 +217,8 @@
             }
             <div class="a-student">{{ a.studentName }}</div>
             <div class="a-actions">
-              <button class="btn-seek" (click)="$event.stopPropagation(); onAlertClicked(a)">▶ View in player</button>
-              <a [routerLink]="['/violation', a.id]" class="btn-detail-link" (click)="$event.stopPropagation()">
+              <button class="action" (click)="$event.stopPropagation(); onAlertClicked(a)">▶ View in player</button>
+              <a [routerLink]="['/violation', a.id]" class="secondary" (click)="$event.stopPropagation()">
                 Details ➔
               </a>
             </div>
