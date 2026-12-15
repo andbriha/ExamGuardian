@@ -12,10 +12,11 @@ Page {
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
     readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
+    readonly property bool written: !!currentQuestion && currentQuestion.written === true
     readonly property bool multiple: !!currentQuestion && currentQuestion.multipleAnswers === true
     readonly property bool listeningQuestion: !!currentQuestion && currentQuestion.hasAudio === true
     readonly property int answeredCount: questions ? questions.filter(q =>
-        q.multipleAnswers ? !!answers[q.id] : answers[q.id] !== undefined).length : 0
+        q.written ? !!(answers[q.id] || "").trim() : q.multipleAnswers ? !!answers[q.id] : answers[q.id] !== undefined).length : 0
 
     function stopAudio() {
         if (ExamVM.listening) ExamVM.listening.stop()
@@ -31,19 +32,30 @@ Page {
     function choose(index) {
         if (!canAnswer || !currentQuestion) return
         const id = currentQuestion.id
+        recordAnswer(multiple ? (answers[id] || 0) ^ (1 << index) : index)
+        ExamVM.saveAnswers(answers)
+    }
+
+    function recordAnswer(value) {
+        const id = currentQuestion.id
         const updated = Object.assign({}, answers)
-        updated[id] = multiple ? (updated[id] || 0) ^ (1 << index) : index
+        updated[id] = value
         answers = updated
         if (conflicts[id] !== undefined) {
             ExamVM.resolveAnswer(String(id))
             conflicts = ExamVM.answerConflicts()
         }
-        ExamVM.saveAnswers(answers)
+    }
+
+    Timer {
+        id: saveWritten
+        interval: 350
+        onTriggered: if (root.canAnswer) ExamVM.saveAnswers(root.answers)
     }
 
     property int  currentIndex:   0
     property int  totalSeconds:   ExamVM.durationSeconds
-    property var  answers:        ({})  // { questionId: selectedIndex }
+    property var  answers:        ({})  // Question ID to option index, selection mask or text
 
     // Таймер
     Timer {
@@ -116,6 +128,7 @@ Page {
             root.questions    = ExamVM.questions
             root.totalSeconds = ExamVM.durationSeconds
             root.answers = ExamVM.savedAnswers
+            response.reload()
             root.conflicts = ExamVM.answerConflicts()
             root.reviewNextConflict()
             root.isLoaded     = true
@@ -219,7 +232,7 @@ Page {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: "#92400e"
-                text: qsTr("Answers to review: %1. Server answers are selected. Choose an option to confirm.").arg(Object.keys(root.conflicts).length)
+                text: qsTr("Answers to review: %1. Review each local draft and confirm the answer to keep.").arg(Object.keys(root.conflicts).length)
             }
             Button { text: qsTr("Review"); onClicked: root.reviewNextConflict() }
         }
@@ -341,10 +354,76 @@ Page {
             }
         }
 
+        ColumnLayout {
+            visible: root.showQuestions && root.written
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            readonly property var draft: root.written ? root.conflicts[root.currentQuestion.id] : undefined
+            id: writing
+            RowLayout {
+                visible: writing.draft !== undefined
+                Button {
+                    text: qsTr("Use local draft")
+                    enabled: root.canAnswer
+                    onClicked: { response.restoring = true; response.text = writing.draft; response.restoring = false; response.saveText() }
+                }
+                Button {
+                    text: qsTr("Keep server text")
+                    enabled: root.canAnswer
+                    onClicked: response.saveText()
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 80
+                visible: writing.draft !== undefined
+                TextArea {
+                    readOnly: true
+                    text: writing.draft ?? ""
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea {
+                    id: response
+                    objectName: "writtenResponse"
+                    placeholderText: qsTr("Write your answer here")
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    readOnly: !root.canAnswer
+                    property bool restoring: false
+                    function reload() {
+                        restoring = true
+                        clear()
+                        text = root.currentQuestion?.written ? root.answers[root.currentQuestion.id] || "" : ""
+                        restoring = false
+                    }
+                    function saveText() {
+                        if (restoring || !root.canAnswer || !root.written) return
+                        if (text.length > 4000) {
+                            remove(4000, text.length)
+                            return
+                        }
+                        root.recordAnswer(text)
+                        saveWritten.restart()
+                    }
+                    onTextChanged: saveText()
+                    Connections {
+                        target: root
+                        function onCurrentQuestionChanged() { response.reload() }
+                    }
+                }
+            }
+            Label { text: qsTr("Graded by your instructor (%1 of 4000 characters)").arg(response.text.length) }
+        }
+
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.showQuestions
+            visible: root.showQuestions && !root.written
             clip: true
             contentWidth: availableWidth
             Column {

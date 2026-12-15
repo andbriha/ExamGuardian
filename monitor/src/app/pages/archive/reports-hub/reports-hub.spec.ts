@@ -28,6 +28,30 @@ describe('Teacher review workflow', () => {
     expect(history).toContain('Last camera analysis');
   });
 
+  it('requires a valid mark before sending written grades with the review version', () => {
+    const {component} = setup();
+    component.openReview('1');
+    http.expectOne(r => r.url.endsWith('/ExamSessions/1')).flush({
+      id: 1, status: 'PendingGrading', isFinished: true, reviewVersion: 'version'
+    });
+    http.expectOne(r => r.url.endsWith('/1/written')).flush([
+      {id: 3, prompt: 'Explain', answer: 'Because', maximum: 3}
+    ]);
+    expect(component.reviewBlock('Accepted')).toContain('Grade written');
+    for (const mark of [undefined, -1, 1.5, 4]) {
+      component.responses[0].mark = mark;
+      component.gradeWritten();
+      http.expectNone(r => r.method === 'POST');
+    }
+    component.responses[0].mark = 0;
+    component.gradeWritten();
+    const req = http.expectOne(r => r.url.endsWith('/1/written') && r.method === 'POST');
+    expect(req.request.body).toEqual({awards: {3: 0}, expectedVersion: 'version'});
+    req.flush({}, {status: 409, statusText: 'Conflict'});
+    expect(component.reviewSaving).toBeFalse();
+    expect(component.reviewError).toContain('Refresh');
+  });
+
   const catalog = {groups: ['A'], exams: [{id: 42, title: 'Exam'}], history: []};
   const pageData = {
     students: [{id: 'a', fullName: 'Anna', login: 'ann', group: 'A', role: 'Student'}],

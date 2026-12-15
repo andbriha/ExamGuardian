@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Core.Services.Recordings;
 using Core.Services.Sessions;
 using BusinessLogicLayer.Interfaces;
@@ -73,7 +74,7 @@ public class ExamSessionsController(
     }
 
     [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student)]
-    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int,int> answers)
+    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int, JsonElement> answers)
     {
         if (!await access.OwnsSessionAsync(User,id)) return NotFound();
         var clientId=await access.CommandClientIdAsync(User,id,Request.Headers["X-Session-Token"]);
@@ -111,6 +112,24 @@ public class ExamSessionsController(
         Response.Headers.CacheControl="no-store";
         Response.Headers["X-Captured-At"]=System.IO.File.GetLastWriteTimeUtc(path).ToString("O");
         return File(await System.IO.File.ReadAllBytesAsync(path),"image/jpeg");
+    }
+
+    [HttpGet("{id:int}/written"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Written(int id)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        return Ok(await reviews.WrittenResponsesAsync(id));
+    }
+
+    public record WrittenMarks(Dictionary<int, int> Awards, string ExpectedVersion);
+
+    [HttpPost("{id:int}/written"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Grade(int id, WrittenMarks request)
+    {
+        if (!await access.CanReadAsync(User, id)) return NotFound();
+        try { return Ok(await reviews.GradeAsync(id, SessionAccess.UserId(User), request.Awards, request.ExpectedVersion)); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
     [HttpPost("{id:int}/review"), Authorize(Roles = SystemRoles.Examiner)]

@@ -72,7 +72,7 @@ private slots:
                 object->setProperty("questions", QVariantList{QVariantMap{
                     {"id", 9}, {"text", "Select all"}, {"options", options},
                     {"multipleAnswers", true}, {"hasAudio", true}},
-                    QVariantMap{{"id", 10}, {"text", "Choose one"}, {"options", options}}});
+                    QVariantMap{{"id", 10}, {"text", "Write"}, {"written", true}, {"options", QVariantList{}}}});
                 auto *play = findOption(item, "playListening");
                 QVERIFY(play && play->isVisible());
                 auto *first = findOption(item, "answerOption0");
@@ -92,6 +92,14 @@ private slots:
                 object->setProperty("currentIndex", 1);
                 QCOMPARE(audio->property("state").toString(), "idle");
                 QVERIFY(!play->isVisible());
+                auto *written = findOption(item, "writtenResponse");
+                QVERIFY(written && written->isVisible());
+                written->setProperty("text", "First line\nSecond line");
+                QCOMPARE(object->property("answers").value<QJSValue>().property("10").toString(), "First line\nSecond line");
+                object->setProperty("currentIndex", 0);
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 4);
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(written->property("text").toString(), "First line\nSecond line");
                 editor->setProperty("text", "second attempt");
                 QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
             }

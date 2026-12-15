@@ -68,7 +68,7 @@
       <div class="card question-card">
         
         <div class="q-header">
-          <span class="q-num">Питання {{ qIndex + 1 }} · {{ q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'Правда / Неправда' : 'Одна відповідь' }}</span>
+          <span class="q-num">Питання {{ qIndex + 1 }} · {{ q.kind === 'written' ? 'Written response' : q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'Правда / Неправда' : 'Одна відповідь' }}</span>
           <div class="q-header-right">
             <label>Балів:</label>
             <input type="number" [(ngModel)]="q.points" min="1" max="10" class="points-input">
@@ -102,7 +102,10 @@
           }
         </div>
 
-        <div class="options-section">
+        @if (q.kind === 'written') {
+          <p>Students can enter up to 4,000 characters. Grade their responses in Reports before accepting the attempt.</p>
+        }
+        <div *ngIf="q.kind !== 'written'" class="options-section">
           <label class="options-label">{{ q.kind === 'multipleChoice' ? 'Mark at least two correct options. Students must select the exact set.' : 'Mark one correct option.' }}</label>
           @for (opt of q.options; track $index; let optIndex = $index) {
             <div class="option-row" [class.is-correct]="q.correctIndices ? q.correctIndices.includes(optIndex) : q.correctIndex === optIndex">
@@ -136,6 +139,7 @@
     }
   </div>
 
+  <button class="btn-add-question" (click)="addQuestion('written')">+ Written response</button>
   <button class="btn-add-question" (click)="addQuestion('multipleChoice')">+ Multiple correct answers</button>
   <button class="btn-add-question" (click)="addQuestion()">
     + Питання з однією відповіддю

@@ -56,7 +56,7 @@ public class ExamService : IExamService
     {
         if (string.IsNullOrWhiteSpace(dto.Title) || dto.DurationMinutes is < 1 or > 480 || dto.Questions.Count == 0 || dto.Questions.Count > 500 || dto.MaxAttempts is < 1 or > 10 || dto.PassingScore is < 0 or > 100)
             throw new ArgumentException("Title, duration and at least one question are required.");
-        if (dto.Questions.Any(q => string.IsNullOrWhiteSpace(q.Text) || q.Points < 1 || q.Points > 1000 || q.Options.Count < 2 || q.Options.Count > 10 || q.Options.Any(string.IsNullOrWhiteSpace) || q.CorrectIndex < 0 || q.CorrectIndex >= q.Options.Count))
+        if (dto.Questions.Any(q => string.IsNullOrWhiteSpace(q.Text) || q.Points < 1 || q.Points > 1000 || (q.Written ? q.Options.Count != 0 || q.CorrectIndices != null || q.CorrectIndex != 0 : q.Options.Count < 2 || q.Options.Count > 10 || q.Options.Any(string.IsNullOrWhiteSpace) || q.CorrectIndex < 0 || q.CorrectIndex >= q.Options.Count)))
             throw new ArgumentException("Invalid question, points or correct option.");
         QuestionMedia.Validate(dto.Questions);
         if (dto.Questions.Any(q => string.IsNullOrWhiteSpace(q.ReportCategory) || q.ReportCategory.Length > 80 || q.ReportCategory.Any(char.IsControl))) throw new ArgumentException("Report category must contain 1 to 80 printable characters.");
@@ -143,6 +143,7 @@ public class ExamService : IExamService
         int maxPoints = 0;
         foreach (var q in exam.Questions)
         {
+            if (q.Options.Count == 0) throw new InvalidOperationException("Written responses require manual grading.");
             maxPoints += q.Points;
             if (answers.TryGetValue(q.Id, out int selectedIdx) && selectedIdx == q.CorrectIndex)
                 score += q.Points;
@@ -175,6 +176,7 @@ public class ExamService : IExamService
         Questions = e.Questions?.Select(q => new QuestionDto
         {
             Id = q.Id,
+            Written = q.Options.Count == 0,
             MultipleAnswers = q.MultipleAnswers,
             HasAudio = q.AudioHash != null,
             Text = q.Text,

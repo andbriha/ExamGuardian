@@ -29,6 +29,10 @@ QVariantMap AnswerSync::begin(int sessionId, const QString &path, const QJsonObj
     return m_latest.toVariantMap();
 }
 
+static bool isDraftAnswer(const QJsonValue &value) {
+    return value.isString() ? value.toString().size() <= 4000 : value.toInt(-1) >= 0;
+}
+
 void AnswerSync::restoreDraft(const QJsonObject &draft) {
     // Older clients stored a plain answer map without a server snapshot.
     const bool legacy = !draft.contains("version");
@@ -40,19 +44,19 @@ void AnswerSync::restoreDraft(const QJsonObject &draft) {
     m_onDisk = local;
     const auto unresolved = draft["conflicts"].toObject();
     for (auto it = unresolved.begin(); it != unresolved.end(); ++it) {
-        if (it.key().toInt() > 0 && it.value().toInt(-1) >= 0 && it.value() != m_serverAnswers.value(it.key()))
-            m_conflicts.insert(it.key(), it.value().toInt());
+        if (it.key().toInt() > 0 && isDraftAnswer(it.value()) && it.value() != m_serverAnswers.value(it.key()))
+            m_conflicts.insert(it.key(), it.value().toVariant());
     }
     for (auto it = local.begin(); it != local.end(); ++it) {
         const auto question = it.key();
         const auto choice = it.value();
-        if (question.toInt() <= 0 || choice.toInt(-1) < 0) continue;
+        if (question.toInt() <= 0 || !isDraftAnswer(choice)) continue;
         const auto current = m_serverAnswers.value(question);
         if (choice == current || choice == base.value(question)) continue;
         if (current == base.value(question)) {
             m_latest.insert(question, choice);
         } else {
-            m_conflicts.insert(question, choice.toInt());
+            m_conflicts.insert(question, choice.toVariant());
         }
     }
 }

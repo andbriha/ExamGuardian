@@ -56,6 +56,53 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_written_response_requires_examiner_marks(self):
+        body = {"title": "Mixed exam", "durationMinutes": 60, "questions": [
+            {"text": "Explain", "points": 3, "written": True, "options": []},
+            {"text": "Pick one", "points": 1, "options": ["A", "B"]}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        exam = self.exam["id"]
+        text, choice = [str(q["id"]) for q in self.exam["questions"]]
+        for index in (0, 1):
+            token = self.students[index][1]
+            status, session = self.start(index)
+            self.assertEqual(status, 200, session)
+            sid = session["id"]
+            path = f"/api/ExamSessions/{sid}"
+            written = path + "/written"
+            answers = {text: "Line one\nLine two", choice: 0}
+            for bad in ({text: 0}, {text: "x" * 4001}, {choice: "0"}):
+                self.assertEqual(request(path + "/answers", "PUT", bad, token)[0], 400)
+            self.assertEqual(request(path + "/answers", "PUT", answers, token)[1]["savedAnswers"], answers)
+            self.assertEqual(request(written, token=self.teacher), (200, []))
+            self.assertNotIn(text, request(path, token=self.teacher)[1]["savedAnswers"])
+            if index:
+                query = f"""UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid)}"""
+                subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"], "psql",
+                                "-U", "tester", "-d", "examguardian_test", "-c", query], check=True, capture_output=True)
+            status, result = request(f"/api/Exams/{exam}/submit", "POST",
+                                     {"sessionId": sid, "answers": {} if index else answers}, token)
+            self.assertEqual(status, 200, result)
+            self.assertFalse(result["session"]["scoreCalculated"])
+            self.assertIsNone(result["score"])
+            self.assertEqual(result["session"]["savedAnswers"], answers)
+            self.assertEqual(request(written, token=token)[0], 403)
+            self.assertEqual(request(written, token=self.teacher)[1][0]["answer"], answers[text])
+            version = request(path, token=self.teacher)[1]["reviewVersion"]
+            marks = {"expectedVersion": version, "awards": {text: 2}}
+            stale = {**marks, "expectedVersion": "outdated"}
+            self.assertEqual(request(written, "POST", stale, self.teacher)[0], 409)
+            for bad in ({}, {text: 4}, {text: -1}, {choice: 1}):
+                self.assertEqual(request(written, "POST", {**marks, "awards": bad}, self.teacher)[0], 400)
+            self.assertEqual(request(written, "POST", marks, token)[0], 403)
+            status, graded = request(written, "POST", marks, self.teacher)
+            self.assertEqual(status, 200, graded)
+            self.assertEqual(graded["score"], 75)
+            self.assertTrue(graded["scoreCalculated"])
+            self.assertEqual(graded["status"], "TimedOut" if index else "Completed")
+            self.assertEqual(request(written, "POST", marks, self.teacher)[0], 409)
+
     def test_listening_and_multiple_answers(self):
         import base64
         import wave

@@ -19,7 +19,10 @@
       @for (row of data.rows; track row.student.id) {
         <tr><td><strong>{{ row.student.fullName }}</strong><small>{{ row.student.login }}</small></td><td class="score">{{ score(row.latest) }}</td><td><span [class.accepted]="row.latest?.integrityVerdict === 'Accepted'">{{ verdict(row.latest) }}</span>@if (row.latest) {<small>Спроба #{{ row.latest.id }} · {{ row.latest.startTime | date:'dd.MM HH:mm' }}</small>}</td>
         <td>@if (row.latest; as s) {<a [routerLink]="['/monitor', s.examId]" [queryParams]="{session:s.id}">Матеріали</a><button (click)="review.emit(s.id.toString())" [disabled]="busy || !s.isFinished">Перевірити</button>
-          @if (row.attempts.length > 1) { <details><summary>Усі спроби ({{ row.attempts.length }})</summary>@for (attempt of row.attempts; track attempt.id) { <p>#{{ attempt.id }} · {{ score(attempt) }} · {{ verdict(attempt) }} <a [routerLink]="['/monitor', attempt.examId]" [queryParams]="{session:attempt.id}">Матеріали</a></p> }</details> }
+          @if (row.attempts.length > 1) { <details><summary>Усі спроби ({{ row.attempts.length }})</summary>@for (attempt of row.attempts; track attempt.id) { <p>#{{ attempt.id }} · {{ score(attempt) }}
+            @if (attempt.status === 'PendingGrading' || attempt.status === 'TimedOutPendingGrading') {
+              <button (click)="review.emit(attempt.id.toString())" [disabled]="busy">Grade responses</button>
+            } · {{ verdict(attempt) }} <a [routerLink]="['/monitor', attempt.examId]" [queryParams]="{session:attempt.id}">Матеріали</a></p> }</details> }
           @if (s.isFinished) { <button (click)="report.emit(s)">Протокол</button> }
         } @else { <span class="muted">Спроби ще немає</span> }</td></tr>
       } @empty { <tr><td colspan="4">Немає студентів за вибраними умовами.</td></tr> }

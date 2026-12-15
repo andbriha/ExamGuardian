@@ -43,6 +43,35 @@ export class ReportsHubComponent implements OnInit {
     return Math.floor(seconds / 60) + ' min ' + seconds % 60 + ' s';
   }
 
+  responses: {id: number; prompt: string; answer: string; maximum: number; mark?: number}[] = [];
+
+  get validMarks() {
+    return this.responses.length > 0 && this.responses.every(r =>
+      typeof r.mark === 'number' && Number.isInteger(r.mark) && r.mark >= 0 && r.mark <= r.maximum);
+  }
+
+  gradeWritten() {
+    const session = this.review;
+    if (!session?.reviewVersion || !this.validMarks || this.reviewSaving) return;
+    const awards = Object.fromEntries(this.responses.map(r => [r.id, r.mark!]));
+    this.reviewSaving = true;
+    this.reviewError = '';
+    this.sessionService.gradeWritten(session.id, awards, session.reviewVersion)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: () => {
+          this.reviewSaving = false;
+          this.openReview(String(session.id));
+          this.loadReports();
+          this.gradeExport?.refresh();
+        },
+        error: () => {
+          this.reviewSaving = false;
+          this.reviewError = 'Could not save marks. Refresh the attempt before trying again.';
+          this.cdr.markForCheck();
+        }
+      });
+  }
+
   openReview(id: string) {
     if (this.reviewSaving || this.reviewLoading) return;
     this.reviewSuccess = '';
@@ -53,6 +82,21 @@ export class ReportsHubComponent implements OnInit {
     this.sessionService.getById(Number(id)).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: session => {
         this.review = session; this.reviewLoading = false;
+        this.responses = [];
+        if (['PendingGrading', 'TimedOutPendingGrading'].includes(session.status)) {
+          this.sessionService.written(session.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: rows => {
+              if (this.review !== session) return;
+              this.responses = rows;
+              this.cdr.markForCheck();
+            },
+            error: () => {
+              if (this.review !== session) return;
+              this.reviewError = 'Could not load written responses. Reopen the attempt.';
+              this.cdr.markForCheck();
+            }
+          });
+        }
         setTimeout(() => document.getElementById('review-heading')?.scrollIntoView({behavior: 'smooth', block: 'start'}));
         try { const history = JSON.parse(session.integrityHistoryJson || '[]'); this.reviewHistory = Array.isArray(history) ? history.slice().reverse() : []; }
         catch { this.reviewHistory = []; }
@@ -75,6 +119,8 @@ export class ReportsHubComponent implements OnInit {
   reviewBlock(verdict: string): string {
     if (!['Accepted','Rejected','Inconclusive','Retake'].includes(verdict)) return 'Оберіть висновок після перевірки матеріалів.';
     const s = this.review;
+    if (verdict === 'Accepted' && s && ['PendingGrading', 'TimedOutPendingGrading'].includes(s.status))
+      return 'Grade written responses before accepting this attempt.';
     if (verdict === 'Accepted' && s?.identityVerificationSkipped) return 'DEV: перевірку особи пропущено. Результат не можна підтвердити або експортувати.';
     if (verdict === 'Accepted' && this.needsRecordingCheck && !this.recordingChecked) return 'Confirm the recording check.';
     if (s?.integrityVerdict === 'Retake') return 'Access to this exam is already closed.';

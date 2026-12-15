@@ -187,10 +187,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
 
-    QJsonObject answersJson;
-    for (auto it = answers.begin(); it != answers.end(); ++it) {
-        answersJson.insert(it.key(), it.value().toInt());
-    }
+    const auto answersJson = QJsonObject::fromVariantMap(answers);
 
     QJsonObject body;
     body["sessionId"] = m_sessionId;
@@ -213,6 +210,11 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
             }
             m_submitted = true;
             m_answerSync.finish(session["savedAnswers"].toObject());
+            if (session["status"].toString().endsWith("PendingGrading")) {
+                emit submitFinished(true, "Responses submitted. Your instructor will grade the written answers.");
+                reply->deleteLater();
+                return;
+            }
             if (!session["scoreCalculated"].toBool()) {
                 emit submitFinished(true,"Спробу завершено без розрахованого бала. Результат потребує розбору викладача.");
                 reply->deleteLater(); return;

@@ -79,7 +79,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return session.ToDto();
+        return session.ToDto(includeWritten: true);
     }
 
     private async Task<ExamSession> OwnSession(Guid studentId, int id) {
@@ -89,7 +89,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         return session;
     }
 
-    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, int> answers, string clientId)
+    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, JsonElement> answers, string clientId)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
@@ -101,7 +101,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         s.SavedAnswersJson = JsonSerializer.Serialize(answers);
         s.LastSeenAt = DateTime.UtcNow;
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto();
+        return s.ToDto(includeWritten: true);
     }
 
     public async Task<ExamSessionDto> SubmitAsync(Guid studentId, int examId, SubmitAnswersDto dto)
@@ -110,7 +110,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{dto.SessionId})");
         var s = await OwnSession(studentId, dto.SessionId);
         if (s.ExamId != examId) throw new ArgumentException("Session does not belong to this exam.");
-        if (s.IsFinished) { await tx.CommitAsync(); return s.ToDto(); }
+        if (s.IsFinished) { await tx.CommitAsync(); return s.ToDto(includeWritten: true); }
         var deadline = s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes);
         var timedOut = DateTime.UtcNow >= deadline;
         if (dto.DeadlineSubmission && !timedOut) throw new InvalidOperationException("The deadline has not elapsed.");
@@ -125,15 +125,14 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             s.IntegrityNotes = "The attempt did not resume before the deadline.";
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return s.ToDto();
+            return s.ToDto(includeWritten: true);
         }
         SessionGrading.Grade(s, dto.Answers, timedOut);
         s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
         s.EndTime = timedOut ? deadline : DateTime.UtcNow;
         s.IsFinished = true;
-        s.Status = timedOut ? "TimedOut" : "Completed";
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto();
+        return s.ToDto(includeWritten: true);
     }
 
     public async Task<ExamSessionDto> HeartbeatAsync(Guid studentId, int sessionId, string clientId)

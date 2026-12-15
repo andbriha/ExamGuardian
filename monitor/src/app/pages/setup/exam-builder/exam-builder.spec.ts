@@ -25,6 +25,19 @@ describe('ExamBuilderComponent', () => {
     fixture.detectChanges();
   });
 
+  it('creates a written prompt without a choice key', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    component.exam.title = 'Essay';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.questions = [];
+    component.addQuestion('written');
+    component.questions[0].text = 'Describe your day';
+    component.createExam();
+    expect(create.calls.mostRecent().args[0].questions[0]).toEqual(jasmine.objectContaining({
+      written: true, options: []
+    }));
+  });
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });

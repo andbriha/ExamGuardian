@@ -152,9 +152,9 @@ export class ExamBuilderComponent implements OnInit {
       !q.audioLoading && !q.audioError &&
       (q.kind !== 'multipleChoice' || (q.correctIndices?.length ?? 0) >= 2) &&
       q.text.trim() &&
-      q.options.length >= 2 &&
+      (q.kind === 'written' ? q.options.length === 0 : q.options.length >= 2 &&
       q.options.every(o => o.text.trim()) &&
-      q.correctIndex < q.options.length
+      q.correctIndex < q.options.length)
     );
   }
 
@@ -185,6 +185,7 @@ export class ExamBuilderComponent implements OnInit {
         points:       q.points,
         reportCategory: q.reportCategory?.trim() || 'Тестові завдання',
         correctIndex: q.correctIndex,
+        written: q.kind === 'written' || undefined,
         correctIndices: q.correctIndices,
         audioWav: q.audio?.base64,
         orderIndex:   i,

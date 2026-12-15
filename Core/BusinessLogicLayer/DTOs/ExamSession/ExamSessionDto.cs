@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace BusinessLogicLayer.DTOs.ExamSession;
 
@@ -35,6 +36,6 @@ public class ExamSessionDto
     public DateTime? IntegrityReviewedAt { get; set; }
     public string? IntegrityHistoryJson { get; set; }
     public string EvidenceStatus { get; set; } = "Pending";
-    public Dictionary<int, int> SavedAnswers { get; set; } = new();
+    public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 
 }

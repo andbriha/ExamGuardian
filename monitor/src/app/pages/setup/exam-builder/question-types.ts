@@ -1,4 +1,4 @@
-export type QuestionKind = 'singleChoice' | 'trueFalse' | 'multipleChoice';
+export type QuestionKind = 'singleChoice' | 'trueFalse' | 'multipleChoice' | 'written';
 export interface DraftQuestion {
   kind?: QuestionKind;
   correctIndices?: number[];
@@ -13,7 +13,7 @@ export interface DraftQuestion {
 }
 export function createQuestion(kind: QuestionKind = 'singleChoice'): DraftQuestion {
   return {kind, ...(kind === 'multipleChoice' ? {correctIndices: []} : {}), reportCategory:'Тестові завдання', text:'', points:1, correctIndex:0,
-    options: (kind === 'trueFalse' ? ['Правда', 'Неправда'] : ['', '', '', '']).map(text => ({text}))};
+    options: (kind === 'written' ? [] : kind === 'trueFalse' ? ['Правда', 'Неправда'] : ['', '', '', '']).map(text => ({text}))};
 }
 export function importedQuestion(question: {text:string; points:number; correctIndex:number; options:string[]}): DraftQuestion {
   const labels = question.options.map(option => option.trim().toLowerCase());
