@@ -36,23 +36,13 @@ Select the exam when it becomes available. Read the agreement, complete the equi
 
 Operators build the Qt client separately from the server stack. The Windows release process creates a versioned directory and a manifest under `Client/releases/`. Development and production use separate application identities, settings, queues and installers. Follow [Native client](/start#native-client) for the exact build and publication commands.
 
-Before distributing the link, compare the published package with the intended client revision. A server update can leave an older installer on the portal. From the repository root, check the production manifest against the Windows packages and the two-camera preview source.
+A server update can leave an older installer on the portal. Before distributing the link, run this check from the Windows checkout used to build the release.
 
 ```powershell
-$manifest = Get-Content Landing/release-manifest_Prod.json -Raw | ConvertFrom-Json
-foreach ($name in 'ExamGuardian_Setup_Prod.exe', 'ExamGuardian_Client_Prod.zip') {
-    $entry = $manifest.files | Where-Object path -eq $name
-    if ((Get-FileHash "Landing/$name").Hash -ne $entry.sha256) {
-        throw "Package does not match the manifest: $name"
-    }
-}
-$preview = 'qml/screens/CameraCheckDialog.qml'
-if ((Get-FileHash "Client/$preview").Hash -ne $manifest.sources.$preview) {
-    throw "Rebuild the production client before distributing it for two-camera exams."
-}
+./scripts/Test-ClientRelease.ps1 -Flavor production
 ```
 
-This checks one feature and the file hashes. Verify the rest of the release against the intended revision as well.
+The check compares the installer and ZIP hashes with the matching manifest. It also checks client code, QML, assets and build files against the working tree. Use `-Flavor development` for the DEV downloads. If the files differ, confirm the intended revision and rebuild the matching package. Keep the same line endings as the build machine because this check compares file bytes.
 
 After publication, test a download from the same address students will use. Check the release manifest, launch on a clean device, sign into a disposable account and rehearse the actual exam formats. Validate the installer and portable package separately. A healthy API does not verify Qt multimedia plugins or camera drivers.
 

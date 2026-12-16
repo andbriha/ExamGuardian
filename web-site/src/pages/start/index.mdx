@@ -140,11 +140,12 @@ For a local production-flavor build connected to `.env.production`:
 
 ```powershell
 ./Client/build-release.ps1 -Flavor production -PublishToLanding
+./scripts/Test-ClientRelease.ps1 -Flavor production
 # Separate DEV installer, when needed:
 ./Client/build-release.ps1 -Flavor development -PublishToLanding
 ```
 
-Omit `-InnoCompiler` to create the packaged application without an installer. Defaults expect Qt at `C:/Qt/6.10.1/mingw_64` and MinGW at `C:/Qt/Tools/mingw1310_64`; pass `-QtRoot` and `-CompilerRoot` for other locations. The release script also accepts `-NinjaPath`.
+Omit both `-PublishToLanding` and `-InnoCompiler` to build only the packaged application and portable ZIP. Defaults expect Qt at `C:/Qt/6.10.1/mingw_64` and MinGW at `C:/Qt/Tools/mingw1310_64`; pass `-QtRoot` and `-CompilerRoot` for other locations. The release script also accepts `-NinjaPath`.
 
 Each release goes into a new directory under `Client/releases/` with a manifest of source state and hashes. `-PublishToLanding` discovers Inno Setup 6 (or accepts `-InnoCompiler`), builds the installer and publishes verified files to the shared `Landing/` folder. Installers are named `ExamGuardian_Setup_Dev.exe` and `ExamGuardian_Setup_Prod.exe`; portable ZIPs with Qt libraries are named `ExamGuardian_Client_Dev.zip` and `ExamGuardian_Client_Prod.zip`. The site serves the matching environment through its common download links. `Landing.dev` is no longer needed. Omit `-PublishToLanding` to build a separate release without updating the site.
 

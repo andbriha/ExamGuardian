@@ -1,4 +1,4 @@
-; Inno Setup script for Online Proctoring System Client
+; Inno Setup script for ExamGuardian Client
 ; Creates an all-in-one standalone installer for students
 
 #ifndef BuildFlavor
@@ -10,14 +10,14 @@
 #define MyAppDirectory "ExamGuardianDev"
 #define MyInstallerName "ExamGuardian_Setup_Dev"
 #else
-#define MyAppName "Online Proctoring System Client"
+#define MyAppName "ExamGuardian Client"
 #define MyAppId "{{8B7B2B64-94E5-4D56-A8F2-7A950BC71D0E}"
 #define MyAppDirectory "OnlineProctoringSystem"
 #define MyInstallerName "ExamGuardian_Setup_Prod"
 #endif
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "Online Proctoring System"
-#define MyAppURL "http://localhost/landing/"
+#define MyAppPublisher "ExamGuardian"
+#define MyAppURL "https://github.com/andbriha/ExamGuardian"
 #define MyAppExeName "Online_Proctoring_System_Client.exe"
 
 [Setup]
@@ -27,7 +27,6 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
-AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppDirectory}
 DisableProgramGroupPage=yes
 OutputDir={#ReleaseOutput}
@@ -39,7 +38,6 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 
 [Languages]
-Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]

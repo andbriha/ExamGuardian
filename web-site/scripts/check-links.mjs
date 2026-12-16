@@ -39,10 +39,27 @@ for (const file of files) {
     const url = new URL(node.getAttribute('href'), origin + path);
     if (url.origin === origin) links.push({ path, url });
   }
-  for (const image of document.querySelectorAll('.guide-example img')) {
+  for (const image of document.querySelectorAll('.guide-example img, .tour img, .lesson img')) {
     const src = image.getAttribute('src');
     if (!src || !image.alt.trim() || image.closest('a')?.getAttribute('href') !== src) {
       navigationErrors.push('Guide image needs alt text and a matching full-size link: ' + path);
+    }
+  }
+  if (path === '/') {
+    const slides = document.querySelectorAll('.tour figure');
+    const buttons = document.querySelectorAll('.switches button');
+    if (!slides.length || slides.length !== buttons.length ||
+        document.querySelectorAll('.tour figure:not([hidden])').length !== 1) {
+      navigationErrors.push('The homepage needs one visible preview and a button for each slide.');
+    }
+  }
+  if (path === '/tutorials/') {
+    const lessons = document.querySelectorAll('.lesson');
+    if (!lessons.length) navigationErrors.push('No tutorials found.');
+    for (const lesson of lessons) {
+      if (!lesson.querySelector('img') || !lesson.querySelector('a[href^="/"][href*="#"]')) {
+        navigationErrors.push('Missing screenshot or guide section for ' + lesson.querySelector('h2')?.textContent);
+      }
     }
   }
   window.close();
