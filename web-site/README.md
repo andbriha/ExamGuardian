@@ -9,6 +9,10 @@ Astro/MDX documentation for the actual system, with task-oriented entry points:
 - `/dev`: service responsibilities and data flow.
 - `/docs`: documentation map, component reference, and validation boundaries.
 
+## Supporting references
+
+The [code map](reference/code-map.md), [performance measurements](reference/performance.md), [desk camera tests](reference/desk-camera.md) and [GPU deployment notes](reference/gpu-hosting.md) use GitHub Markdown so their source links follow the checked-out revision. Published guide pages live in `src/pages/`.
+
 ## Publish a tutorial
 
 Lessons appear in list order. Set `tab` to include a screenshot in the homepage tour. Use a 1366-pixel-wide screenshot and specify its actual `height` in pixels. Omit `tab` to keep a lesson on the tutorials page only.

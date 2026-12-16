@@ -21,6 +21,7 @@ void ContinuousAnalysisClient::startContinuousAnalysis() {
 void ContinuousAnalysisClient::stopContinuousAnalysis() {
     ++m_analysisEpoch;
     m_analysisActive = false;
+    m_cameraTick = m_nextCameraTick = 0;
     m_audioQueue.clear();
     m_audioPending = false;
     if (m_frameReply) {
@@ -32,7 +33,11 @@ void ContinuousAnalysisClient::stopContinuousAnalysis() {
 }
 
 void ContinuousAnalysisClient::sendFrameForContinuousAnalysis(const QVideoFrame &frame, int relativeSec) {
-    if (!m_analysisActive || m_sessionId <= 0 || m_transport.authToken.isEmpty() || m_transport.attemptToken.isEmpty()
+    // Count one-second capture ticks even while busy. A slow reply must not
+    // add another pause if we already missed the intervening tick.
+    if (!m_analysisActive) return;
+    const auto tick = ++m_cameraTick;
+    if (tick < m_nextCameraTick || m_sessionId <= 0 || m_transport.authToken.isEmpty() || m_transport.attemptToken.isEmpty()
         || m_encodingFrame || m_frameReply || !frame.isValid()) return;
 
     // Map camera resources on the capture thread, only when ready to send.
@@ -40,7 +45,7 @@ void ContinuousAnalysisClient::sendFrameForContinuousAnalysis(const QVideoFrame 
     const auto epoch = m_analysisEpoch;
     m_encodingFrame = true;
     auto *worker = new QFutureWatcher<QByteArray>(this);
-    connect(worker, &QFutureWatcher<QByteArray>::finished, this, [this, worker, epoch, relativeSec] {
+    connect(worker, &QFutureWatcher<QByteArray>::finished, this, [this, worker, epoch, relativeSec, tick] {
         worker->deleteLater();
         m_encodingFrame = false;
         if (epoch != m_analysisEpoch) return;
@@ -49,12 +54,12 @@ void ContinuousAnalysisClient::sendFrameForContinuousAnalysis(const QVideoFrame 
             emit continuousAnalysisFinished(false, tr("Camera frame encoding failed."));
             return;
         }
-        postFrame(bytes, relativeSec);
+        postFrame(bytes, relativeSec, tick);
     });
     worker->setFuture(QtConcurrent::run(FrameEncoder::continuous, image));
 }
 
-void ContinuousAnalysisClient::postFrame(const QByteArray &imageBytes, int relativeSec) {
+void ContinuousAnalysisClient::postFrame(const QByteArray &imageBytes, int relativeSec, quint64 tick) {
     QHttpMultiPart *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     QHttpPart imagePart;
     imagePart.setHeader(QNetworkRequest::ContentTypeHeader, QVariant("image/jpeg"));
@@ -74,13 +79,17 @@ void ContinuousAnalysisClient::postFrame(const QByteArray &imageBytes, int relat
     multiPart->setParent(reply);
     m_frameReply = reply;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, tick]() {
         reply->deleteLater();
         if (m_frameReply != reply) return;
         m_frameReply.clear();
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429)
+            m_nextCameraTick = tick + 2;
         const auto result = QJsonDocument::fromJson(reply->readAll()).object();
         if (reply->error() == QNetworkReply::NoError && result["status"].toString() == "processed"
             && result["violation"].isBool()) {
+            if (result["next_frame_interval_seconds"].toInt() == 2)
+                m_nextCameraTick = tick + 2;
             if (result["violation"].toBool()) {
                 emit violationDetected("anomaly_detected");
                 emit continuousAnalysisFinished(false, "Violation detected!");

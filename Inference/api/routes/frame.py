@@ -31,7 +31,7 @@ async def analyze_frame(
         raise HTTPException(413, "Frame too large")
 
     # Check the lease after queuing. Don't run models for an already abandoned upload.
-    async with analysis_slot():
+    async with analysis_slot() as gate:
         if await request.is_disconnected():
             raise HTTPException(499, "Client disconnected")
         session = await require_active_session(user_info, session_id, session_token)
@@ -50,6 +50,10 @@ async def analyze_frame(
             )
         except InvalidFrame as exc:
             raise HTTPException(400, str(exc)) from exc
+        # Slow only the next sample. Reassess on every successful frame so
+        # clients recover independently as the shared queue drains.
+        threshold = min(3, max(1, gate.waiting_limit // 2))
+        result["next_frame_interval_seconds"] = 2 if gate.pending >= threshold else 1
     # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")
     return result

@@ -1,5 +1,7 @@
 #include "ml_api_client.h"
 #include "frame_encoder.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -15,6 +17,48 @@ private slots:
         QCOMPARE(QImage::fromData(FrameEncoder::verification(image)).size(), QSize(960, 540));
         const auto small = image.copy(0, 0, 320, 240);
         QCOMPARE(QImage::fromData(FrameEncoder::verification(small)).size(), small.size());
+    }
+
+    void adaptiveSpacing() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()));
+        MlApiClient client;
+        QSignalSpy results(&client, &MlApiClient::continuousAnalysisFinished);
+        client.setAuthToken("test");
+        client.setSessionId(1);
+        client.setAttemptToken("test");
+        client.startContinuousAnalysis();
+        QImage image(320, 240, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        const QVideoFrame frame(image);
+        auto respond = [&](int second, int interval, bool busy = false) {
+            const int before = results.count();
+            client.sendFrameForContinuousAnalysis(frame, second);
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto *socket = server.nextPendingConnection();
+            QByteArray request;
+            QTRY_VERIFY((request += socket->readAll()).contains("\xff\xd9"));
+            QVERIFY(request.contains("relative_ts=" + QByteArray::number(second) + " "));
+            QJsonObject data{{"status", "processed"}, {"violation", false}};
+            if (interval) data.insert("next_frame_interval_seconds", interval);
+            const auto body = QJsonDocument(data).toJson();
+            const QByteArray status = busy ? "429 Too Many Requests" : "200 OK";
+            socket->write("HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size())
+                          + "\r\nConnection: close\r\n\r\n" + body);
+            QTRY_COMPARE(results.count(), before + 1);
+            QCOMPARE(results.last().first().toBool(), !busy);
+        };
+        respond(1, 2);
+        client.sendFrameForContinuousAnalysis(frame, 2);
+        respond(3, 1);
+        respond(4, 0, true);
+        client.sendFrameForContinuousAnalysis(frame, 5);
+        respond(6, 999);
+        respond(7, 0);
+        respond(8, 2);
+        client.startContinuousAnalysis();
+        respond(9, 1);
     }
 
     void backpressureAndRestart() {
