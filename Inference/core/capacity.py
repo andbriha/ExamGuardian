@@ -31,7 +31,7 @@ class CapacityGate:
             self.pending -= 1
         self.active += 1
         try:
-            yield
+            yield self
         finally:
             self.active -= 1
             self.semaphore.release()
