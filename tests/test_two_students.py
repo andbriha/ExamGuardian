@@ -99,11 +99,12 @@ class ConcurrentStudents(unittest.TestCase):
             return subprocess.check_output(["docker", "inspect", "--format",
                 "{{.Id}} {{.State.StartedAt}} {{.RestartCount}}", *names], timeout=15)
         initial = instances()
+        missed_ticks = []
         for index in range(cohorts):
             print("cohort", index + 1, "of", cohorts, flush=True)
             with ExitStack() as resources:
                 resources.callback(core.CAPABILITIES.clear)
-                self.run_cohort(index, cohorts, resources)
+                missed_ticks.append(self.run_cohort(index, cohorts, resources))
             self.assertEqual(instances(), initial, "A service restarted during the test")
         if cohorts > 1:
             for sid, (preview_hash, video_hashes, evidence_url, evidence_hash) in self.previous.items():
@@ -123,6 +124,13 @@ class ConcurrentStudents(unittest.TestCase):
                         self.assertEqual(hashlib.sha256(data).digest(), digest)
             self.assertEqual(instances(), initial)
             print("reverified attempts", len(self.previous), flush=True)
+
+        # Capacity counters are cumulative across groups. Report timing failures
+        # after checking earlier recordings, without masking them or stopping early.
+        self.assertEqual(missed_ticks, [0] * cohorts, "Camera cadence exceeded available capacity")
+        capacity = call("/health/ready")[1]["capacity"]
+        for channel in ("analysis", "audio"):
+            self.assertEqual(capacity[channel]["rejected"], 0, channel)
 
     def run_cohort(self, index, cohorts, resources):
         ExamFixture.setUpClass()
@@ -481,8 +489,6 @@ class ConcurrentStudents(unittest.TestCase):
                 break
             time.sleep(.2)
         self.assertEqual(health["delivery"], {"pending":0, "failed":0})
-        for channel in ("analysis", "audio"):
-            self.assertEqual(health["capacity"][channel]["rejected"], 0)
         if cooldown:
             print("cooldown starts", round(time.monotonic()-begin, 2), flush=True)
             time.sleep(cooldown)
@@ -490,7 +496,7 @@ class ConcurrentStudents(unittest.TestCase):
         print("highest sampled AI process RSS MiB", monitor.result(), flush=True)
         print("AI process memory MiB after cohort", index + 1,
               json.dumps(process_memory(os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"])), flush=True)
-        self.assertEqual(sum(skipped), 0, "Camera cadence exceeded available capacity")
+        return sum(skipped)
 
 
 if __name__ == "__main__":

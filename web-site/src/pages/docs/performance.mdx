@@ -22,6 +22,48 @@ At 20 students, every clip arrived even though live analysis missed some moments
 
 An earlier test with 30 students processed all 300 samples when clients sent one frame every three seconds. That setting covers fewer moments than the desktop app's usual one-second interval.
 
+## Adaptive camera sampling
+
+We compared three 30-second runs with 20 simulated students, 100 questions each, four CPU threads and a queue limit of 16. Each run checked 2,000 saved answers and all 80 camera and screen clips. The test client follows the same timing rule as Qt. It uses synthetic images and does not measure recognition accuracy.
+
+| Camera schedule | Processed | Intentional pauses | Server refusals | Missed while busy | 95th percentile response |
+|---|---:|---:|---:|---:|---:|
+| Every second | 493 | 0 | 22 | 85 | 1,150 ms |
+| Every two seconds | 300 | 300 | 0 | 0 | 177 ms |
+| Adaptive prototype (six waiting) | 487 | 113 | 0 | 0 | 690 ms |
+
+Each row accounts for 600 possible one-second samples. Adaptive sampling reduced delays and avoided refusals in this run. It checked slightly fewer moments than the fixed one-second schedule. Each student received 22 to 27 checks. The earlier capacity table above describes a separate run.
+
+In a longer 90-second test the same prototype missed 18 ticks and received one refusal. All 80 clips arrived. We lowered the threshold to [three waiting requests](/docs/05-ai-engine#how-the-camera-rate-changes-under-load). During a concurrent Windows release build, the revised version received no refusals but missed 36 ticks. Keep unrelated workloads off the exam server when measuring capacity.
+
+To test the current threshold, use a current Inference image and a populated model cache. Run from the repository root in PowerShell.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames
+```
+
+Omit `-AdaptiveFrames` to measure the fixed one-second baseline. Use `-FrameInterval 2` by itself for the slower baseline. The test reports intentional pauses separately and still fails on a server refusal or a missed camera tick.
+
+With the current three-request threshold, a separate 60-second run with 15 students processed all 846 scheduled frames. The clients deliberately paused for 54 of the 900 possible ticks. No frame was refused or late. All 1,500 answers and 60 clips passed verification.
+
+### Three groups of 20 with the current threshold
+
+We ran three groups in sequence without restarting the services. Each group sent 90 seconds of live samples and used a ten-second cooldown. We checked 6,000 answers and 240 clips, then verified the stored media again for all 60 attempts. The strict timing test failed because clients still missed 33 of 3,531 scheduled sends. No frame received HTTP 429.
+
+| Group | Processed / scheduled | Intentional pauses | Missed while busy | AI process RSS after cooldown |
+|---|---:|---:|---:|---:|
+| 1 | 1,189 / 1,195 | 605 | 6 | 1,413.2 MiB |
+| 2 | 1,099 / 1,126 | 674 | 27 | 1,417.3 MiB |
+| 3 | 1,210 / 1,210 | 590 | 0 | 1,426.9 MiB |
+
+The run took about seven minutes including setup and verification. RSS grew by 13.7 MiB between the first and last cooldowns. This is too short to establish a memory trend over a full exam. A class of 20 can still exceed live analysis capacity on this machine. Rehearse with your expected camera sources and actual exam length.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames -ChunkSeconds 45 -Cohorts 3 -CooldownSeconds 10
+```
+
 ## Consecutive groups
 
 Six groups of 15 completed 90 attempts on the same services. The test checked all 9,000 answers, 2,700 camera samples and 360 recordings. Only 15 students were active at once. The run lasted about six and a half minutes, so it cannot establish memory use over a full exam.

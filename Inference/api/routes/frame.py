@@ -52,7 +52,7 @@ async def analyze_frame(
             raise HTTPException(400, str(exc)) from exc
         # Slow only the next sample. Reassess on every successful frame so
         # clients recover independently as the shared queue drains.
-        threshold = min(6, max(1, gate.waiting_limit // 2))
+        threshold = min(3, max(1, gate.waiting_limit // 2))
         result["next_frame_interval_seconds"] = 2 if gate.pending >= threshold else 1
     # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")

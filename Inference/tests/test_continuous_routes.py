@@ -49,7 +49,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(self.audio,'get_speech_analyzer',return_value=types.SimpleNamespace(available=False)))
 
     async def test_camera_spacing_recovers_after_queue_drains(self):
-        for tick, (waiting, spacing) in enumerate([(0, 1), (5, 1), (6, 2), (0, 1)]):
+        for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (0, 1)]):
             self.gate.pending = waiting
             result = await self.frame_at(tick)
             self.assertEqual(result["next_frame_interval_seconds"], spacing)

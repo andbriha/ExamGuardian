@@ -29,6 +29,14 @@ The live video route accepts `POST /analyze/frame`. The pipeline analyzes the sa
 
 Live signals pass through episode tracking and a durable observation outbox. A delayed delivery can change the review state after submission. Use the observation time to find the recording. The arrival time may be much later.
 
+### How the camera rate changes under load
+
+Qt checks camera freshness every second. It sends at most one live frame at a time. After processing a frame, Inference reports `next_frame_interval_seconds`. With the default queue of 16, three or more waiting requests trigger a two-second interval. The threshold is half the waiting limit rounded down, bounded between one and three.
+
+Qt skips one capture tick when the server requests two seconds or refuses a frame with HTTP 429. It counts from the original capture tick. If the reply already took a second, the client can send the next available frame without an extra pause. A missing or invalid recommendation restores the normal one-second interval. A new session starts at the normal rate.
+
+Only live camera analysis slows down. Audio, identity verification and video recording keep their own schedules. A short event may fall between samples. Review the recording when a live preview is incomplete. See [measured trade-offs](/docs/performance#adaptive-camera-sampling).
+
 ## Recorded review
 
 With `RECORDING_REVIEW=1`, Core queues validated face and desk clips. Inference reads the video volume at `RECORDING_REVIEW_PATH`. Both services need access to the same review directory under `INFERENCE_IMAGES_PATH`. A screen clip provides context for the examiner and has no corresponding automated review job.
