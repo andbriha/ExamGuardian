@@ -53,7 +53,7 @@ QString InputBlocker::getActiveWindowTitle() {
             return output;
         }
     }
-    return "Unknown Window (можливо Wayland)";
+    return "Unknown Window (possibly Wayland)";
 #endif
     return "";
 }

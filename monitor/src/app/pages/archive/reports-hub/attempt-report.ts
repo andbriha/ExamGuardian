@@ -1,6 +1,6 @@
 import { ExamSessionDto } from '../../../services/session.service';
 
-export function verdictLabel(verdict?: string): string { return ({WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Очікує висновку',Accepted:'Перевірено: прийнято',Rejected:'Добросовісність не підтверджено',Inconclusive:'Недостатньо доказів'} as Record<string,string>)[verdict || 'UnderReview'] || 'Очікує висновку'; }
+export function verdictLabel(verdict?: string): string { return ({WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Awaiting verdict',Accepted:'Reviewed: accepted',Rejected:'Integrity not confirmed',Inconclusive:'Insufficient evidence'} as Record<string,string>)[verdict || 'UnderReview'] || 'Awaiting verdict'; }
 
 export function printAttempt(s: ExamSessionDto): void {
   if (!s.isFinished) return;
@@ -16,23 +16,23 @@ export function printAttempt(s: ExamSessionDto): void {
   let statusText: string;
   if (s.status === "TerminatedByProctor") {
     status = 'aborted';
-    statusText = 'Припинено викладачем';
+    statusText = 'Stopped by teacher';
   } else if (['PendingGrading', 'TimedOutPendingGrading'].includes(s.status)) {
     status = 'unknown';
     statusText = 'Awaiting written marks';
   } else if (s.scoreCalculated === false) {
-    status = "unknown"; statusText="Історичний бал потребує перевірки";
+    status = "unknown"; statusText="Historical score requires review";
   } else if (score >= (s.passingScoreAtStart ?? 60)) {
     status = 'passed';
-    statusText = 'Порог бала досягнуто';
+    statusText = 'Score threshold reached';
   } else {
     status = 'failed';
-    statusText = 'Порог бала не досягнуто';
+    statusText = 'Score threshold not reached';
   }
 
   const report = {
-    title: s.examTitle || `Іспит #${s.examId}`,
-    date: s.startTime ? new Date(s.startTime).toLocaleDateString('uk-UA') : new Date().toLocaleDateString('uk-UA'),
+    title: s.examTitle || `Exam #${s.examId}`,
+    date: s.startTime ? new Date(s.startTime).toLocaleDateString('en-GB') : new Date().toLocaleDateString('en-GB'),
     violationsCount: s.violationCount,
     avgScore: score, scoreCalculated: s.scoreCalculated,
     studentName: s.studentName,
@@ -47,9 +47,9 @@ export function printAttempt(s: ExamSessionDto): void {
 
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const title = escapeHtml(report.title);
-  const student = report.studentName ? `Учасник: ${report.studentName}\n` : '';
-  const scoreText = `Бал: ${report.avgScore}/100\n`;
-  const violations = `Зафіксовано порушень ШІ: ${report.violationsCount}\n`;
+  const student = report.studentName ? `Participant: ${report.studentName}\n` : '';
+  const scoreText = `Score: ${report.avgScore}/100\n`;
+  const violations = `AI violations recorded: ${report.violationsCount}\n`;
 
   // Generate a printable window
   const printWindow = window.open('', '_blank');
@@ -62,7 +62,7 @@ export function printAttempt(s: ExamSessionDto): void {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Звіт про спробу ExamGuardian - ${title}</title>
+        <title>ExamGuardian attempt report - ${title}</title>
         <style>
           body { font-family: 'Segoe UI', Arial, sans-serif; padding: 40px; color: #1e293b; }
           h1 { color: #1a56db; margin-bottom: 8px; }
@@ -79,39 +79,39 @@ export function printAttempt(s: ExamSessionDto): void {
         </style>
       </head>
       <body>
-        <h1>🛡️ Online Proctoring System &mdash; Протокол сесії іспиту</h1>
-        <div class="meta">Згенеровано: ${new Date().toLocaleString('uk-UA')} &bull; Система автоматичного моніторингу</div>
+        <h1>🛡️ Online Proctoring System &mdash; Exam session record</h1>
+        <div class="meta">Generated: ${new Date().toLocaleString('en-GB')} &bull; Automated monitoring system</div>
         <div class="card">
-          <div class="row"><span class="label">Назва дисципліни / іспиту:</span><span>${title}</span></div>
-          <div class="row"><span class="label">Ідентифікатор сесії:</span><span>#OPS-${id}</span></div>
-          <div class="row"><span class="label">Студент:</span><span>${escapeHtml(report.studentName || 'Не вказано')}</span></div>
-          <div class="row"><span class="label">Дата:</span><span>${report.date || new Date().toLocaleDateString('uk-UA')}</span></div>
-          <div class="row"><span class="label">Тривалість сесії:</span><span>${report.durationSec ?? 0} сек</span></div>
-          <div class="row"><span class="label">Результат тестування:</span><span><strong>${report.scoreCalculated === false ? "Не розраховано" : (report.avgScore ?? 0) + " / 100"}</strong></span></div>
-          <div class="row"><span class="label">Підсумок проходження:</span>
+          <div class="row"><span class="label">Subject / exam title:</span><span>${title}</span></div>
+          <div class="row"><span class="label">Session identifier:</span><span>#OPS-${id}</span></div>
+          <div class="row"><span class="label">Student:</span><span>${escapeHtml(report.studentName || 'Not specified')}</span></div>
+          <div class="row"><span class="label">Date:</span><span>${report.date || new Date().toLocaleDateString('en-GB')}</span></div>
+          <div class="row"><span class="label">Session duration:</span><span>${report.durationSec ?? 0} s</span></div>
+          <div class="row"><span class="label">Test result:</span><span><strong>${report.scoreCalculated === false ? "Not calculated" : (report.avgScore ?? 0) + " / 100"}</strong></span></div>
+          <div class="row"><span class="label">Completion summary:</span>
             <span class="badge ${statusBadgeClass}">
               ${escapeHtml(report.statusText || "")}
             </span>
           </div>
-          <div class="row"><span class="label">Спостережень для перевірки:</span>
+          <div class="row"><span class="label">Observations for review:</span>
             <span class="badge ${(report.violationsCount ?? 0) > 0 ? 'badge-warn' : 'badge-ok'}">
-              ${report.violationsCount ?? 0} зафіксовано
+              ${report.violationsCount ?? 0} recorded
             </span>
           </div>
-          <div class="row"><span class="label">Перевірка особи:</span><span>${report.identityVerificationSkipped ? "DEV: пропущено, тестова спроба" : "Звичайний допуск"}</span></div>
-          <div class="row"><span class="label">Висновок прокторингу:</span><span>${escapeHtml(verdictLabel(report.integrityVerdict))}</span></div>
-          <div class="row"><span class="label">Підстава висновку:</span><span>${escapeHtml(report.integrityNotes || 'Висновок ще не надано')}</span></div>
-          <div class="row"><span class="label">Доставка доказів:</span><span>${escapeHtml(report.evidenceStatus || 'Unknown')}</span></div>
-          <div class="row"><span class="label">Статус валідації:</span>
-            <span>${isAborted ? 'Не зараховано (сесія перервана або не пройдена)' : (report.violationsCount ?? 0) === 0 ? 'Автоматичних сигналів немає. Повнота моніторингу та висновок потребують перевірки' : 'Потребує повторного перегляду екзаменатором'}</span>
+          <div class="row"><span class="label">Identity verification:</span><span>${report.identityVerificationSkipped ? "DEV: skipped, test attempt" : "Standard admission"}</span></div>
+          <div class="row"><span class="label">Proctoring verdict:</span><span>${escapeHtml(verdictLabel(report.integrityVerdict))}</span></div>
+          <div class="row"><span class="label">Verdict rationale:</span><span>${escapeHtml(report.integrityNotes || 'No verdict provided yet')}</span></div>
+          <div class="row"><span class="label">Evidence delivery:</span><span>${escapeHtml(report.evidenceStatus || 'Unknown')}</span></div>
+          <div class="row"><span class="label">Validation status:</span>
+            <span>${isAborted ? 'Not credited (session interrupted or not passed)' : (report.violationsCount ?? 0) === 0 ? 'No automated signals. Monitoring completeness and verdict require review' : 'Requires another examiner review'}</span>
           </div>
         </div>
-        <button onclick="window.print()" style="padding: 10px 20px; background: #1a56db; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px;">🖨️ Друк / Зберегти як PDF</button>
+        <button onclick="window.print()" style="padding: 10px 20px; background: #1a56db; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px;">🖨️ Print / Save as PDF</button>
       </body>
       </html>
     `);
     printWindow.document.close();
   } else {
-    alert(`Звіт для ${title}:\n${student}${scoreText}${violations}Статус: ${report.statusText}`);
+    alert(`Report for ${title}:\n${student}${scoreText}${violations}Status: ${report.statusText}`);
   }
 }

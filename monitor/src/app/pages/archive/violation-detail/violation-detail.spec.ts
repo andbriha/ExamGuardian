@@ -67,12 +67,12 @@ describe('Manual review', () => {
   });
   it('does not claim success or navigate away when the save failed', () => {
     const {component,api,location}=setup(); api.markAsReviewed.and.returnValue(throwError(() => new Error('offline')));
-    component.confirmViolation(); expect(component.review.error).toContain('не збережено'); expect(location.back).not.toHaveBeenCalled();
+    component.confirmViolation(); expect(component.review.error).toContain('not saved'); expect(location.back).not.toHaveBeenCalled();
   });
   it('requires a reason instead of confirming with one click', () => {
     const {component,api}=setup(); component.review.notes='  ';
     component.confirmViolation(); expect(api.markAsReviewed).not.toHaveBeenCalled();
-    expect(component.review.error).toContain('Поясніть');
+    expect(component.review.error).toContain('Explain');
   });
   it('reviews the selected event even when its recording is missing and restores per-event drafts', () => {
     const {component,api}=setup(); api.markAsReviewed.and.returnValue(of(undefined));

@@ -31,8 +31,8 @@ ApplicationWindow {
             if (available) { microphoneHelpDelay.stop(); mainWindow.microphoneNeedsAttention = false }
             else if (!microphoneHelpDelay.running && !mainWindow.microphoneNeedsAttention) microphoneHelpDelay.start()
         }
-        function onEvidenceFinalized(status) { uploadStatus = status === "Delivered" ? "Передачу записів підтверджено. Висновок надасть викладач." : "Докази доставлено частково. Потрібна перевірка викладача." }
-        function onPendingUploadsChanged(count) { pendingVideoUploads = count; uploadStatus = count === 0 ? "Черга передачі відео порожня" : "Матеріалів у черзі: " + count }
+        function onEvidenceFinalized(status) { uploadStatus = status === "Delivered" ? "Recording delivery confirmed. The teacher will provide the verdict." : "Evidence partially delivered. Teacher review is required." }
+        function onPendingUploadsChanged(count) { pendingVideoUploads = count; uploadStatus = count === 0 ? "The video upload queue is empty" : "Queued evidence items: " + count }
         function onVideoUploadFailed(message) { uploadStatus = message }
     }
 

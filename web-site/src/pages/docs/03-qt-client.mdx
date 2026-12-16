@@ -52,6 +52,20 @@ If the server copy and a local draft both changed, review the conflict before su
 | `src/network/answer_sync.cpp` | Merge saved answers and drafts and retry unconfirmed changes |
 | `src/viewmodels/listening_player.cpp` | Load, replay and release audio for the current question |
 
+## Classes and signals
+
+Start in `Client/src/main.cpp`. The engine exposes C++ instances as QML context properties. In `Client/qml/Main.qml`, follow the transition from exam selection to environment checks, agreement, media verification and the exam screen.
+
+| QML name or class | File under `Client/src/` | What to follow |
+| --- | --- | --- |
+| `ExamVM` → `ExamViewModel` | `viewmodels/exam_viewmodel.cpp` | `selectExam` chooses the exam. `setAdmissionToken` receives proof of admission. `attemptReady` passes attempt credentials to the media layer. |
+| `ProcessVM` → `ProcessViewModel` | `viewmodels/process_viewmodel.cpp` | `runFullScan` updates the environment findings and emits `scanCompleted`. |
+| `MediaVM` → `MediaViewModel` | `viewmodels/media_viewmodel.cpp` | Follow `admissionReceived` back to the exam model. A successful identity check still requires fresh desk frames on a paper exam. |
+| `AnswerSync` | `network/answer_sync.cpp` | Compare `save`, `sendLatest` and `finish` when debugging edits made during a request. |
+| `CoreApiClient` and `UploadStore` | `network/core_api_client.cpp`, `network/recordings/upload_store.cpp` | Compare queue persistence, `pendingUploadsChanged` and `evidenceFinalized`. An empty local queue alone cannot prove complete server coverage. |
+
+For a camera change, run `camera_preflight`, `exam_recording_lifecycle` and `disk_queue_contract` in CTest. Then [trace a recording](/docs/recording-trace) to the examiner’s player. For a sign-in change, check `quiet_exam_screens` after both a rejected login and a retry.
+
 ## Development and production builds
 
 CMake selects the application flavor with `EXAMGUARDIAN_FLAVOR`. Debug and Release control compilation settings separately. A Release build can still be a development client. Check the flavor and hashes in the release manifest before publishing.

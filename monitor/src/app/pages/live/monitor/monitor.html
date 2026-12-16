@@ -1,12 +1,12 @@
 <div class="monitor-wrap">
-  <div class="header">
+  <div class="page-heading">
     <div class="h-left">
-      <h2>Моніторинг: {{ exam?.title || ('Іспит #' + examId) }}</h2>
-      <div class="h-sub">Стан сесій, сигнали для перевірки та записані відеофрагменти. Оновлення кожні 8 секунд.</div>
+      <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
+      <div class="h-sub">Live monitoring · Updates every 8 seconds</div>
     </div>
-    <div class="stats">
-      <span>Учасників: <strong>{{ students.length }}</strong></span>
-      <span>Сигналів до перевірки: <strong style="color: #ef4444;">{{ queue.alerts().length }}</strong></span>
+    <div class="stats surface">
+      <span>Participants: <strong>{{ students.length }}</strong></span>
+      <span>Signals for review: <strong style="color: #ef4444;">{{ queue.alerts().length }}</strong></span>
     </div>
   </div>
 
@@ -14,11 +14,14 @@
   <p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
   <div class="grid-layout">
     <!-- 1. Left Panel: Students & Sessions -->
-    <div class="panel students-panel">
-      <h3>👥 Сесії учасників</h3>
+    <div class="surface panel students-panel">
+      <h3>Participant sessions</h3>
+      <input #sessionFilter type="search" class="session-search" aria-label="Search by student or session ID"
+             placeholder="Student or session ID" (input)="sessionSearch = sessionFilter.value">
       <div class="list">
-        @for (s of students; track s.sessionId) {
+        @for (s of matchingSessions; track s.sessionId) {
           <div class="student-card" role="button" tabindex="0" (keydown.enter)="selectSession(s)" (keydown.space)="$event.preventDefault(); selectSession(s)"
+               [attr.aria-pressed]="selectedSession?.sessionId === s.sessionId"
                [class.selected]="selectedSession?.sessionId === s.sessionId"
                (click)="selectSession(s)">
             <div class="s-top">
@@ -29,39 +32,38 @@
               <span class="badge-v" *ngIf="s.violationCount > 0">{{ s.violationCount }} ⚠️</span>
             </div>
             <div class="s-bottom">
-              <span class="progress">Сесія #{{ s.sessionId }} &bull; {{ s.progress }}{{ s.resumeRequested ? ' · Permission requested' : '' }}<br>{{ s.analysisStatus }}. {{ s.audioStatus }}.<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
-              <span class="score" *ngIf="s.score !== undefined && s.progress === 'Завершено'">{{ s.score }}/100</span>
+              <span class="progress">Session #{{ s.sessionId }} &bull; {{ s.progress }}{{ s.resumeRequested ? ' · Permission requested' : '' }}<br>{{ s.analysisStatus }}. {{ s.audioStatus }}.<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
+              <span class="score" *ngIf="s.score !== undefined && s.progress === 'Completed'">{{ s.score }}/100</span>
             </div>
           </div>
-        }
-        @if (students.length === 0) {
+        } @empty {
           <div class="empty-msg">
-            Немає сесій цього іспиту
+            {{ students.length ? 'No matching sessions' : 'No sessions for this exam' }}
           </div>
         }
       </div>
     </div>
 
     <!-- 2. Center Panel: Video Player & Timeline -->
-    <div class="panel player-panel">
+    <div class="surface panel player-panel evidence-player">
       <div class="pp-header">
         <div>
-          <h3>📹 Відеозапис: {{ selectedSession ? selectedSession.name : 'Оберіть сесію' }}</h3>
+          <h3>Recording · {{ selectedSession ? selectedSession.name : 'Select a session' }}</h3>
           <span class="session-meta" *ngIf="selectedSession">
-            Сесія #{{ selectedSession.sessionId }} &bull; Спостережень у сесії: {{ sessionViolations.length }}
+            Session #{{ selectedSession.sessionId }} &bull; Observations in session: {{ sessionViolations.length }}
           </span>
         </div>
         <div *ngIf="selectedSession && sessionViolations.length > 0">
-          <a [routerLink]="['/violation', activeViolationMarker?.id || sessionViolations[0].id]" class="btn-inspect-link">
-            🔍 Повний розбір ➔
+          <a [routerLink]="['/violation', activeViolationMarker?.id || sessionViolations[0].id]" class="secondary">
+            Full review →
           </a>
         </div>
       </div>
 
-      <div *ngIf="previewUrl"><h3>Останній кадр камери</h3><img [src]="previewUrl" alt="Останній отриманий кадр вибраної сесії" style="max-width:100%;max-height:240px"><p>Час отримання: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'невідомий' }}. Кадр може бути застарілим при втраті зв’язку.</p></div>
-      <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" (click)="terminateSelected()">Припинити спробу</button>
-      <div class="stream-selector"><button class="cs-btn" [class.active]="player.stream === 'camera'" (click)="changeStream('camera')">Запис камери</button><button class="cs-btn" [class.active]="player.stream === 'screen'" (click)="changeStream('screen')">Запис екрана</button>@if (exam?.requireDeskCamera) {
-        <button class="cs-btn" [class.active]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
+      <div *ngIf="previewUrl"><h3>Latest camera frame</h3><img [src]="previewUrl" alt="Latest received frame for the selected session" style="max-width:100%;max-height:240px"><p>Received at: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'unknown' }}. The frame may be outdated if the connection is lost.</p></div>
+      <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" class="stop-attempt" (click)="terminateSelected()">Stop attempt</button>
+      <div class="stream-selector"><button class="cs-btn" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Camera recording</button><button class="cs-btn" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Screen recording</button>@if (exam?.requireDeskCamera) {
+        <button class="cs-btn" [attr.aria-pressed]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
       }</div>
       <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
       @if (selectedSession?.resumeRequested) {
@@ -87,20 +89,20 @@
       }
       <!-- Chunk selector -->
       <div class="chunk-selector" *ngIf="player.chunks.length > 1">
-        <span class="cs-label">Фрагменти:</span>
+        <span class="cs-label">Segments:</span>
         <div class="cs-list">
           @for (c of player.chunks; track c.chunkIndex) {
             <button class="cs-btn" 
                     [class.active]="player.index === c.chunkIndex"
                     (click)="selectChunk(c.chunkIndex)">
-              {{ c.metadata?.startOffsetSeconds != null ? formatTime(c.metadata!.startOffsetSeconds!) : 'Час невідомий' }}
+              {{ c.metadata?.startOffsetSeconds != null ? formatTime(c.metadata!.startOffsetSeconds!) : 'Time unknown' }}
             </button>
           }
         </div>
       </div>
 
       <!-- Video element -->
-      <div class="video-box">
+      <div class="video-player-wrap">
         <div class="video-container" *ngIf="player.hasVideo">
           <video #dispatcherVideo
                  [src]="player.url"
@@ -124,11 +126,11 @@
           </div>
         </div>
 
-        <div class="video-empty" *ngIf="!player.hasVideo">
+        <div class="video-placeholder" *ngIf="!player.hasVideo">
           <div class="ve-content">
-            <span style="font-size: 32px;">🎥</span>
-            <p>{{ player.loading ? 'Завантаження відеопотоку...' : 'Відео ще не надійшло або очікує завершення передачі чанку' }}</p>
-            <span style="font-size: 12px; color: #94a3b8;">Чанки надсилаються щохвилини під час активного іспиту</span>
+            <svg aria-hidden="true"><use href="ui.svg#live"/></svg>
+            <p>{{ player.loading ? 'Loading video stream...' : 'Waiting for a recording' }}</p>
+            <span style="font-size: 12px; color: #94a3b8;">During an exam, the app uploads video every minute.</span>
           </div>
         </div>
       </div>
@@ -143,7 +145,7 @@
             <!-- Violation pins -->
             @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
               @let v = marker.event;
-              <div class="timeline-pin"
+              <div class="timeline-pin" role="button" tabindex="0" [attr.aria-label]="getViolationLabel(v.violationType) + ' at ' + formatTime(marker.offset)" (keydown.enter)="seekToViolation(v)" (keydown.space)="$event.preventDefault(); seekToViolation(v)"
                    [class.active]="activeViolationMarker?.id === v.id"
                    [style.left.%]="marker.percent"
                    (click)="$event.stopPropagation(); seekToViolation(v)">
@@ -159,7 +161,7 @@
         <div class="controls-bar">
           <div class="cb-left">
             <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
-              {{ player.isPlaying ? '⏸ Пауза' : '▶ Відтворити' }}
+              {{ player.isPlaying ? '⏸ Pause' : '▶ Play' }}
             </button>
             <span class="ctrl-time">
               {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
@@ -167,7 +169,7 @@
           </div>
 
           <div class="cb-right">
-            <span class="speed-label">Швидкість:</span>
+            <span class="speed-label">Speed:</span>
             <button class="speed-btn" [class.active]="player.playbackRate === 1.0" (click)="player.setSpeed(1.0)">1x</button>
             <button class="speed-btn" [class.active]="player.playbackRate === 1.5" (click)="player.setSpeed(1.5)">1.5x</button>
             <button class="speed-btn" [class.active]="player.playbackRate === 2.0" (click)="player.setSpeed(2.0)">2x</button>
@@ -177,7 +179,7 @@
 
       <!-- Quick Session Violations List -->
       <div class="quick-violations" *ngIf="sessionViolations.length > 0">
-        <h4>Хронологія спостережень ({{ sessionViolations.length }}):</h4>
+        <h4>Observation timeline ({{ sessionViolations.length }}):</h4>
         <div class="qv-tags">
           @for (v of sessionViolations; track v.id) {
             <button class="qv-tag" 
@@ -192,14 +194,14 @@
     </div>
 
     <!-- 3. Right Panel: AI Feed -->
-    <div class="panel alert-panel">
-      <h3>Спостереження до перевірки</h3>
-      <p>Пріоритет означає потребу в увазі, а не доведене порушення. Студент цих сигналів не бачить.</p>
-      <label>Пошук<input [(ngModel)]="queue.search" placeholder="Студент або спостереження"></label>
-      <label>Черга<select [(ngModel)]="queue.filter"><option value="new">Нові</option><option value="waiting">Очікують матеріалів</option><option value="all">Усі відкриті</option></select></label>
-      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button (click)="queue.refresh()" [disabled]="queue.loading">Повторити</button></p>
-      <p *ngIf="queue.updatedAt">Оновлено: {{ queue.updatedAt | date:'HH:mm:ss' }}</p>
-      <p *ngIf="queue.loading && !queue.updatedAt" role="status">Завантаження черги…</p>
+    <div class="surface panel alert-panel review-queue">
+      <h3>Observations for review</h3>
+      <p>Priority helps you decide what to review first. Only teachers see these signals.</p>
+      <label>Search<input [(ngModel)]="queue.search" placeholder="Student or observation"></label>
+      <label>Queue<select [(ngModel)]="queue.filter"><option value="new">New</option><option value="waiting">Awaiting evidence</option><option value="all">All open</option></select></label>
+      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button (click)="queue.refresh()" [disabled]="queue.loading">Retry</button></p>
+      <p *ngIf="queue.updatedAt">Updated: {{ queue.updatedAt | date:'HH:mm:ss' }}</p>
+      <p *ngIf="queue.loading && !queue.updatedAt" role="status">Loading queue…</p>
       <div class="list">
         @for (a of queue.visible(); track a.id) {
           <div class="alert-card" [attr.data-priority]="observationPriority(a.raw)" (click)="onAlertClicked(a)">
@@ -215,16 +217,16 @@
             }
             <div class="a-student">{{ a.studentName }}</div>
             <div class="a-actions">
-              <button class="btn-seek" (click)="$event.stopPropagation(); onAlertClicked(a)">▶ Дивитись у плеєрі</button>
-              <a [routerLink]="['/violation', a.id]" class="btn-detail-link" (click)="$event.stopPropagation()">
-                Деталі ➔
+              <button class="action" (click)="$event.stopPropagation(); onAlertClicked(a)">▶ View in player</button>
+              <a [routerLink]="['/violation', a.id]" class="secondary" (click)="$event.stopPropagation()">
+                Details ➔
               </a>
             </div>
           </div>
         }
         @if (queue.visible().length === 0 && !queue.error && !queue.loading) {
           <div style="padding: 32px; text-align: center; color: #64748b;">
-            У вибраній черзі немає спостережень за цими умовами. Повноту записів перевіряйте окремо.
+            There are no observations matching these criteria in the selected queue. Check recording completeness separately.
           </div>
         }
       </div>

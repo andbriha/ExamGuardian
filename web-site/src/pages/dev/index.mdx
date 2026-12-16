@@ -9,9 +9,19 @@ import Mermaid from '../../components/Mermaid.astro';
 
 ExamGuardian separates exam authority, media analysis, and human review. Nginx provides one application origin; the native client runs on the student's machine. Use [the launch guide](/start) for commands and [the current contract](/docs/11-current-contract) for implementation limits.
 
+## Choose a diagram
+
+| Question | Diagram | What to follow |
+| --- | --- | --- |
+| Who can act on an attempt? | [System boundary](/docs/01-system-context#system-boundary) | Student, teacher and service responsibilities |
+| Where does a request go? | [Service connections](/docs/02-container-view#service-diagram) | Public origin, internal services and shared volumes |
+| What if the app closes? | [Continuation path](/docs/08-runtime-view#continuation-path) | Original deadline, approval and renewed access |
+| Where does video analysis happen? | [Recording sequence](/docs/recording-trace#2-follow-the-files) | Upload, independent review and playback |
+| What changes in production? | [Environment topology](/docs/09-deployment-view#environment-topology) | Build flavors, TLS and storage isolation |
+
 ## Connections and ownership
 
-<Mermaid source={"flowchart LR\n  Qt[Qt student client] -->|Answers and recordings| N[Nginx application origin]\n  Qt -->|Frames and audio samples| N\n  Panel[Angular examiner panel] -->|REST polling and review| N\n  N -->|/api/| Core[Core API]\n  N -->|/verify/ and /analyze/| AI[FastAPI analysis]\n  AI -->|Validate attempt and deliver observations| Core\n  Core --> DB[(PostgreSQL)]\n  Core --> Media[(Recording and image storage)]\n  AI --> State[(SQLite outbox and challenge state)]"} />
+<Mermaid source={"flowchart LR\n  Qt[Qt student client] -->|Answers and recordings| N[Nginx application origin]\n  Qt -->|Frames and audio samples| N\n  Panel[Angular examiner panel] -->|REST polling and review| N\n  N -->|/api/| Core[Core API]\n  N -->|/verify/ and /analyze/| AI[FastAPI analysis]\n  AI -->|Validate attempt and deliver observations| Core\n  Core --> DB[(PostgreSQL)]\n  Core --> Media[(Recording and image storage)]\n  Media -->|Read recordings| AI\n  AI -->|Previews and review results| Media\n  AI --> State[(SQLite outbox and challenge state)]"} />
 
 | Component | Owns | Read more |
 |---|---|---|
@@ -47,4 +57,4 @@ Both profiles run the same examination logic with separate Compose projects, set
 
 The panel polls Core over HTTP. AI models share bounded capacity. Use a rehearsal to measure live coverage and recording review delays. OS checks are not an absolute sandbox, and automated observations do not establish cheating.
 
-See [current capabilities and limits](/docs/11-current-contract) and [performance measurements](/docs/performance). The [source code map](https://github.com/andbriha/ExamGuardian/blob/dev/docs/code-map.md) lists the files behind each workflow.
+See [current capabilities and limits](/docs/11-current-contract) and [performance measurements](/docs/performance). To change a workflow, open the [code entry points and test guide](/docs/code).

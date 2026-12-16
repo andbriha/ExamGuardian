@@ -1,0 +1,51 @@
+.wrap {width:min(1180px,90%);margin-inline:auto}
+.product {color:#102c44;line-height:1.65}
+.product :is(h1,h2,h3){font-weight:730;line-height:1.08;letter-spacing:-.04em;text-wrap:balance}
+.product h1 {font-size:clamp(2.65rem,4.45vw,4.3rem)}
+.product h1 em {font-style:normal;color:#08776c}
+.product h2 {font-size:clamp(2rem,3vw,2.8rem)}
+.product h3 {font-size:1.35rem;letter-spacing:-.025em}
+.product p {color:#486077}
+.product p.kicker {font-size:.76rem;letter-spacing:.14em;color:#096e65;font-weight:740;text-transform:uppercase;margin-bottom:1rem}
+.product .lede {font-size:1.12rem;max-width:56ch;margin-top:1.5rem}
+.product a {color:#07685f;font-weight:650}
+.product a:hover,.product-footer a:hover {text-decoration:underline;text-underline-offset:4px}
+.hero {background:radial-gradient(ellipse at 96% 75%,#caeee8,transparent 53%),#f2f7fb;border-bottom:1px solid #dbe8ee}
+.hero-grid,.split,.lesson {display:grid;align-items:center;gap:clamp(2rem,5vw,5.5rem);padding-block:clamp(3rem,6vw,6rem)}
+.hero-grid {grid-template-columns: .92fr 1.18fr}
+.links,.product-footer .wrap {display:flex;align-items:center;flex-wrap:wrap;gap:1rem 1.5rem}
+.links {margin-top:1.7rem}
+.product a.cta {background:#08766d;color:white;padding:.9rem 1.2rem;border-radius:.6rem}
+.product a.cta:hover {background:#075850;text-decoration:none}
+.product img {width:100%;border:1px solid #d4dfe8;border-radius:12px;box-shadow:0 12px 36px #0d2b4514;cursor:zoom-in}
+.tour figure {aspect-ratio:1366/900;display:grid;align-items:center}
+.tour [hidden] {display:none}
+.switches {display:flex;flex-wrap:wrap;justify-content:center;gap:.2rem;margin-top:1rem}
+.switches button {font-size:.86rem;font-weight:600;padding:.48rem .85rem;border-radius:6px;cursor:pointer}
+.switches button:hover {background:white}
+.switches button[aria-pressed=true] {background:#102c44;color:white}
+.product .caption {margin-top:.8rem;text-align:center;font-size:.8rem}
+.audience {padding-block:4rem}
+.paths {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25rem;margin-top:2rem}
+.paths a {display:flex;flex-direction:column;align-items:start;border:1px solid #dce5ed;border-radius:14px;padding:1.6rem;color:#102c44}
+.paths a:hover {background:#f0faf8;border-color:#68b9ae;text-decoration:none}
+.paths p,.lesson h2+p {margin:1rem 0 1.5rem;font-weight:400}
+.paths strong {margin-top:auto;color:#08766d}
+.context,.product-footer {background:#10283e;color:white}
+.context p.kicker,.context a {color:#86efdc}
+.split {grid-template-columns:1fr 1fr}
+.context p,.context li {color:#ccdeeb}
+.split p:not(.kicker) {margin-bottom:1.25rem}
+.context h2 {margin-bottom:1.25rem}
+.context strong {display:block;color:white;margin-bottom:.35rem}
+.context li+li {border-top:1px solid #345166;margin-top:1.25rem;padding-top:1.25rem}
+.product-footer .wrap {padding-block:2rem;font-size:.9rem}
+.product-footer strong {margin-right:auto}
+.lessons {padding-block:3rem}
+.lesson {grid-template-columns:.8fr 1.2fr;border-top:1px solid #dce5ed;margin-top:2.5rem;padding-block:2.5rem 0}
+@media(max-width:900px){
+ .hero-grid,.paths,.split,.lesson {grid-template-columns:1fr}
+ .hero-grid {padding-block:3rem}
+ .switches button {font-size:.8rem;padding:.5rem}
+ .product-footer strong {width:100%}
+}

@@ -1,29 +1,77 @@
 ---
 import Layout from '../layouts/Layout.astro'
+import { tutorials } from '../data/tutorials'
+const preview = tutorials.filter(lesson => lesson.tab)
 const paths = [
-{ number: '01', title: 'Launch the system', description: 'Choose development or production, configure the server, and connect the native client.', href: '/start', action: 'Open launch instructions' },
-{ number: '02', title: 'Run an exam', description: 'Prepare participants, configure an exam, monitor attempts, and review the evidence.', href: '/guide', action: 'Open organizer guide' },
-{ number: '03', title: 'Understand the architecture', description: 'Follow answers, recordings, and observations through the client, Core API, and AI service.', href: '/dev', action: 'Explore the architecture' },
+  { title: 'I teach a class', text: 'Prepare a roster, write questions and review student work.', href: '/guide', action: 'Run an exam' },
+  { title: 'I’m taking an exam', text: 'Find your school’s Windows app and check your devices before the exam.', href: '/docs/07-student-portal', action: 'Find your download' },
+  { title: 'I run the server', text: 'Install the services, configure storage and test a practice session.', href: '/start', action: 'Set up ExamGuardian' },
 ]
 ---
-<Layout title="ExamGuardian | System documentation">
-<main id="main" class="overview">
-<section class="overview-hero"><div>
-<p class="eyebrow">System documentation · Pilot implementation</p>
-<h1>From exam setup<br />to a reviewed result.</h1>
-<p class="hero-description">ExamGuardian is a self-hosted examination system. Students take exams in a native desktop client; examiners review answers, camera and screen recordings, and automated observations in a web panel.</p>
-<div class="hero-actions"><a class="primary-link" href="/start">Launch dev or production →</a><a href="/docs">Browse documentation →</a></div>
-</div><aside class="result-card"><p class="eyebrow">Three separate outcomes</p><h2>A score is only part of the result.</h2><dl>
-<dt>Academic score</dt><dd>Calculated by Core from the student's answers.</dd>
-<dt>Evidence delivery</dt><dd>Shows whether camera and screen recordings arrived with complete coverage.</dd>
-<dt>Integrity verdict</dt><dd>Recorded by an examiner after reviewing observations and evidence.</dd>
-</dl></aside></section>
-<section aria-labelledby="choose-path"><p class="eyebrow">Choose your task</p><h2 id="choose-path">Where do you want to start?</h2><div class="route-grid">{paths.map(path => <a class="route-card" href={path.href}><span class="route-number">{path.number}</span><h3>{path.title}</h3><p>{path.description}</p><strong>{path.action} →</strong></a>)}</div></section>
-<section class="lifecycle" aria-labelledby="lifecycle-title"><div><p class="eyebrow">How it works</p><h2 id="lifecycle-title">One attempt, from admission to review.</h2><a href="/docs/08-runtime-view">Read the detailed lifecycle →</a></div><ol>
-<li><strong>Prepare</strong><span>The examiner creates students, reference photos, questions, schedule, and exam policy.</span></li>
-<li><strong>Verify &amp; take the exam</strong><span>The client checks identity and the environment. Core controls admission, saved answers, and the deadline.</span></li>
-<li><strong>Collect &amp; inspect</strong><span>The client queues recordings; AI produces observations. The panel refreshes through REST polling.</span></li>
-<li><strong>Review</strong><span>The examiner inspects delivery gaps and observations, then records an integrity verdict separately from the score.</span></li>
-</ol></section>
-<section class="scope-note"><h2>What the current implementation establishes</h2><p>Automated observations help direct human review. They do not prove cheating. Real-device behavior, attack resistance, model accuracy, and classroom-scale capacity still require measured validation.</p><a href="/docs/11-current-contract">Read current behavior and validation limits →</a></section>
-</main></Layout>
+<Layout title="ExamGuardian — Open-source online exams and proctoring" description="Host online exams on your own servers. Schedule assessments, monitor sessions and review recordings before making a decision.">
+  <main id="main" class="product">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="kicker">Open source · Self-hosted</p>
+          <h1>Online exams.<br/><em>On your servers.</em></h1>
+          <p class="lede">Students take exams in a desktop app. Teachers use a browser to follow sessions, review recordings and grade answers. Your institution keeps the data.</p>
+          <div class="links"><a class="cta" href="/docs/first-run">Run a practice exam →</a><a href="/tutorials">Explore tutorials</a></div>
+        </div>
+        <div class="tour" aria-label="Teacher panel preview">
+          {preview.map((lesson,i) => <figure hidden={i !== 0}>
+            <a href={lesson.image} aria-label={'View full size · ' + lesson.title}>
+              <img src={lesson.image} alt={lesson.alt} width="1366" height={lesson.height} />
+            </a>
+          </figure>)}
+          <div class="switches" hidden>
+            {preview.map(({ tab },i) =>
+              <button type="button" aria-pressed={i === 0 ? 'true' : 'false'}>{tab}</button>)}
+          </div>
+          <p class="caption">Teacher panel with sample data · Select the image to enlarge</p>
+        </div>
+      </div>
+    </section>
+    <section class="wrap audience">
+      <p class="kicker">Getting started</p>
+      <h2>What do you need to do?</h2>
+      <div class="paths">{paths.map(path => <a href={path.href}>
+        <h3>{path.title}</h3><p>{path.text}</p><strong>{path.action} →</strong>
+      </a>)}</div>
+    </section>
+    <section class="context">
+      <div class="wrap split">
+        <div><p class="kicker">How review works</p><h2>What if a student looks down?</h2>
+        <p>They might be working out a problem on paper. When paper is allowed, the teacher can require a second camera pointed at the desk.</p>
+        <a href="/guide#paper-and-a-second-camera">See the two-camera setup →</a></div>
+        <ol>
+          <li><strong>Before the exam</strong>Students check that both their face and work surface are visible.</li>
+          <li><strong>During the exam</strong>The app records the cameras, microphone and screen. Automated checks can flag moments for review.</li>
+          <li><strong>After the exam</strong>The teacher compares recordings, checks the rules and explains the decision. A flag alone does not change the score.</li>
+        </ol>
+      </div>
+    </section>
+    <section class="wrap split capacity">
+      <h2>How many students can take an exam together?</h2>
+      <div><p>In a 30-second test with 15 simulated students, the server processed all 450 scheduled camera samples. At 20 students, live analysis missed 53 of 600 samples. All recording clips arrived in both tests. These tests used one camera per student. Rehearse on your own equipment before planning a graded exam.</p>
+      <a href="/docs/performance">Read the test results →</a></div>
+    </section>
+  </main>
+</Layout>
+<script>
+  const tour = document.querySelector('.tour')
+  if (tour) {
+    const buttons = tour.querySelectorAll('button')
+    const slides = tour.querySelectorAll('figure')
+    const switches = tour.querySelector<HTMLElement>('.switches')
+    if (switches && buttons.length === slides.length) {
+      switches.hidden = false
+      buttons.forEach((button, index) => button.addEventListener('click', () => {
+        slides.forEach((slide, i) => {
+          slide.hidden = i !== index
+          buttons[i].setAttribute('aria-pressed', String(i === index))
+        })
+      }))
+    }
+  }
+</script>

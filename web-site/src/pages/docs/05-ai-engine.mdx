@@ -55,6 +55,20 @@ One recording worker handles clips sequentially. It yields briefly when live ver
 
 See [phone detection measurements](/docs/performance#phone-detection) before changing the model. For source-level checks follow `Inference/api/deps.py`, `core/video/pipeline.py`, `core/recording_review.py` and `models/object_detector.py`.
 
+## Modules and workers
+
+Paths below are relative to `Inference/`. Begin with `api/main.py` for application startup, model verification, worker lifetime and readiness.
+
+| Question | Follow these symbols | What to verify |
+| --- | --- | --- |
+| Why was a live frame slow? | `api/routes/frame.py` → `analyze_frame`, `core/video/runtime.py` → `FrameRuntime.analyze`, `core/video/pipeline.py` → `process_frame` | Separate request wait time from decoding and model execution. |
+| Why is one alert shown for several frames? | `core/episodes.py` → `observe` and `advance` | Inspect capture times, the previous state and which signals were evaluated. |
+| Why does the preview differ from an event image? | `core/video/storage.py` → `FrameStorage.save_preview` and `save_evidence` | The preview can change on the next frame. Evidence is keyed by event ID. |
+| Why has Core received no observation? | `core/outbox.py` → `enqueue`, `deliver_batch`, `status` | Check pending delivery and failures separately from model readiness. |
+| Why is a recorded review missing? | `core/recording_review.py` → `review_loop`, `process_job`, `inspect_clip`, `sample_reason` | Check the review directory, stream-specific file path and whether the worker can decode enough frames. |
+
+The observation outbox and the [recording job directory](/docs/recording-trace#2-follow-the-files) are separate queues. An empty outbox cannot establish that recording analysis has finished.
+
 ## From clip to review
 
 <Mermaid source={"sequenceDiagram\nparticipant Client as Qt\nparticipant Core as Core\nparticipant Store as Shared storage\nparticipant Worker as Inference\nparticipant Teacher as Examiner\nClient->>Core: Upload a finalized camera or desk clip\nCore->>Store: Save video, metadata and pending job\nCore-->>Client: Confirm hash and index\nWorker->>Store: Read job and clip\nWorker->>Worker: Sample frames and combine intervals\nWorker->>Store: Publish review JSON\nTeacher->>Core: Request stream listing\nCore-->>Teacher: Playback links and review intervals\nTeacher->>Core: Save reasoned decision"} />

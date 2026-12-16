@@ -35,6 +35,15 @@ export class MonitorComponent implements OnInit, OnDestroy {
   exam: ExamDto | null = null;
   
   students: StudentSessionView[] = [];
+  sessionSearch = '';
+
+  get matchingSessions() {
+    const query = this.sessionSearch.trim().toLowerCase();
+    if (!query) return this.students;
+    return this.students.filter(s =>
+      s.name.toLowerCase().includes(query) || String(s.sessionId) === query.replace(/^#/, '')
+    );
+  }
   selectedSession: StudentSessionView | null = null;
   readonly queue: AlertQueue;
   readonly decisions: AttemptDecisions;
@@ -127,7 +136,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
         this.cdr.detectChanges();
       },
       error: () => {
-        this.rosterError = "Дані сесій тимчасово недоступні.";
+        this.rosterError = "Session data temporarily unavailable.";
         this.cdr.detectChanges();
       }
     });
@@ -200,7 +209,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   seekToViolation(v: ViolationAlertDto): void {
     this.evidenceError = '';
     if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
-      this.player.error = 'Відео для цього моменту відсутнє або часові дані невідомі. Перегляньте стоп-кадр та стан доставки.';
+      this.player.error = 'Video for this moment is missing or timing data is unknown. Review the still frame and delivery status.';
       return;
     }
     this.activeViolationMarker = v;
@@ -219,14 +228,14 @@ export class MonitorComponent implements OnInit, OnDestroy {
     this.player.load(this.selectedSession.sessionId, stream, this.player.hasVideo ? this.player.captureTime : undefined);
   }
 
-  evidenceLabel(status: string): string { return ({Pending: 'Очікування передачі',Delivered: 'Записи доставлено',Partial: 'Неповні записи',Unknown: 'Повнота невідома',Expired: 'Строк зберігання минув'} as Record<string,string>)[status] || 'Повнота невідома'; }
+  evidenceLabel(status: string): string { return ({Pending: 'Awaiting upload',Delivered: 'Recordings delivered',Partial: 'Incomplete recordings',Unknown: 'Completeness unknown',Expired: 'Retention period expired'} as Record<string,string>)[status] || 'Completeness unknown'; }
   decideAppeal(id: number, allow: boolean): void {
     const notes = prompt(allow ? 'Reason for allowing continuation' : 'Reason for failing this exam and closing access');
     this.decisions.decide(id, allow, notes ?? '');
   }
 
   terminateSelected(): void {
-    if (!this.selectedSession || !confirm('Припинити цю спробу? Відповіді та докази залишаться у системі.')) return;
+    if (!this.selectedSession || !confirm('Stop this attempt? Answers and evidence will remain in the system.')) return;
     this.decisions.terminate(this.selectedSession.sessionId);
   }
 
@@ -264,36 +273,36 @@ export class MonitorComponent implements OnInit, OnDestroy {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
 
-  confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Оцінка детектора об’єкта: ${Math.round(v.confidence*100)}%` : 'Потрібна перевірка контексту'; }
+  confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Object detector score: ${Math.round(v.confidence*100)}%` : 'Context review required'; }
   getViolationLabel(type: string): string {
     const map: Record<string, string> = {
-      'identity_uncertain': 'Особа потребує повторної перевірки',
-      'cell_phone': 'Предмет, схожий на телефон',
-      'book': 'Предмет, схожий на книгу',
-      'laptop': 'Предмет, схожий на ноутбук',
-      'extra_person': 'Можлива додаткова людина в кадрі',
-      'analysis_unavailable': 'Тривало недостатня якість кадру',
-      'micro_earpiece': '🎧 Мікронавушник у вусі',
-      'earphone_detected': '🎧 Навушники виявлено',
-      'looking_away_left': '👀 Поворот голови ліворуч',
-      'looking_away_right': '👀 Поворот голови праворуч',
-      'looking_down': '⬇️ Нахил голови вниз',
-      'looking_away': '👀 Відведення погляду',
-      'multiple_faces': 'Виявлено кілька облич — перевірте контекст',
-      'face_missing': '🚫 Обличчя не розпізнано у кадрі',
-      'voice_detected': '🎙️ Мовленнєва активність',
-      'voice_activity': '🎙️ Мовленнєва активність',
-      'background_noise': '🔊 Сторонній шум',
-      'app_switched': '💻 Перемикання вікна',
-      'prohibited_app': '🛑 Заборонена програма (Discord/Telegram тощо)',
-      'discord_detected': '🛑 Discord у фоні',
-      'telegram_detected': '🛑 Telegram у фоні',
-      'remote_control': '⚠️ Віддалений доступ (AnyDesk/TeamViewer)',
-      'virtual_machine': '🖥️ Запуск у віртуальній машині (VM)',
-      'vm_detected': '🖥️ Віртуальна машина (VM)',
-      'spoofed_process': '⚙️ Спроба маскування процесу (Spoofing)',
-      'virtual_camera': '📹 Віртуальна камера (OBS/ManyCam)',
-      'multiple_monitors': '🖥️ Підключено кілька моніторів'
+      'identity_uncertain': 'Identity needs to be rechecked',
+      'cell_phone': 'Object resembling a phone',
+      'book': 'Object resembling a book',
+      'laptop': 'Object resembling a laptop',
+      'extra_person': 'Possible additional person in the frame',
+      'analysis_unavailable': 'Prolonged insufficient frame quality',
+      'micro_earpiece': '🎧 Micro-earpiece in ear',
+      'earphone_detected': '🎧 Headphones detected',
+      'looking_away_left': '👀 Head turned left',
+      'looking_away_right': '👀 Head turned right',
+      'looking_down': '⬇️ Head tilted down',
+      'looking_away': '👀 Looking away',
+      'multiple_faces': 'Multiple faces detected: check the context',
+      'face_missing': '🚫 Face not recognized in the frame',
+      'voice_detected': '🎙️ Speech activity',
+      'voice_activity': '🎙️ Speech activity',
+      'background_noise': '🔊 Background noise',
+      'app_switched': '💻 Window switching',
+      'prohibited_app': '🛑 Prohibited program (Discord/Telegram etc)',
+      'discord_detected': '🛑 Discord in the background',
+      'telegram_detected': '🛑 Telegram in the background',
+      'remote_control': '⚠️ Remote access (AnyDesk/TeamViewer)',
+      'virtual_machine': '🖥️ Running in a virtual machine (VM)',
+      'vm_detected': '🖥️ Virtual machine (VM)',
+      'spoofed_process': '⚙️ Attempt to disguise a process (Spoofing)',
+      'virtual_camera': '📹 Virtual camera (OBS/ManyCam)',
+      'multiple_monitors': '🖥️ Multiple monitors connected'
     };
     return map[type] || `⚠️ ${type}`;
   }
@@ -303,11 +312,11 @@ export class MonitorComponent implements OnInit, OnDestroy {
     try {
       const meta = JSON.parse(v.metadata);
       if (meta.desc) return meta.desc;
-      if (meta.app) return `Програма: ${meta.app}`;
-      if (meta.details) return `Деталі: ${meta.details}`;
-      if (meta.direction && meta.yaw !== undefined) return `Поворот: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
-      if (meta.earpiece_type) return `Навушник: ${meta.earpiece_type} (${meta.side || 'вухо'})`;
-      if (meta.speech_seconds) return `Тривалість мови: ${meta.speech_seconds}с`;
+      if (meta.app) return `Program: ${meta.app}`;
+      if (meta.details) return `Details: ${meta.details}`;
+      if (meta.direction && meta.yaw !== undefined) return `Turn: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
+      if (meta.earpiece_type) return `Earpiece: ${meta.earpiece_type} (${meta.side || 'ear'})`;
+      if (meta.speech_seconds) return `Speech duration: ${meta.speech_seconds} s`;
     } catch {}
     return '';
   }

@@ -71,7 +71,7 @@ QString ProcessScanner::getPeInternalName(const QString &filePath) {
     UINT dwBytes = 0;
     QString combined;
 
-    // Перевіряємо поля: FileDescription, ProductName, OriginalFilename, CompanyName
+    // Check fields: FileDescription, ProductName, OriginalFilename, CompanyName
     const wchar_t* fields[] = { L"FileDescription", L"ProductName", L"OriginalFilename", L"CompanyName" };
     for (const wchar_t* field : fields) {
         swprintf_s(subBlock, L"\\StringFileInfo\\%04x%04x\\%s",
@@ -92,7 +92,7 @@ bool ProcessScanner::isPathSpoofed(const QString &processName, const QString &fu
     QString pLower = processName.toLower();
     QString pathLower = fullPath.toLower().replace("/", "\\");
 
-    // Критичні системні процеси Windows, які мають запускатися ТІЛЬКИ з System32 або Windows
+    // Critical Windows system processes, that must run ONLY from System32 or Windows
     QStringList systemProcesses = {
         "svchost.exe", "csrss.exe", "lsass.exe", "services.exe",
         "winlogon.exe", "smss.exe", "taskhostw.exe", "conhost.exe",
@@ -103,11 +103,11 @@ bool ProcessScanner::isPathSpoofed(const QString &processName, const QString &fu
         if (!pathLower.contains("\\windows\\system32\\") &&
             !pathLower.contains("\\windows\\syswow64\\") &&
             !pathLower.contains("\\windows\\systemapps\\")) {
-            return true; // Процес маскується під системний, але запущений з користувацької папки!
+            return true; // The process impersonates a system process but runs from a user folder!
         }
     }
 
-    // Процеси з підробленими іменами, запущені з Temp, Downloads тощо
+    // Processes with spoofed names running from Temp, Downloads etc
     if (pathLower.contains("\\appdata\\local\\temp\\") || pathLower.contains("\\downloads\\")) {
         if (pLower == "explorer.exe" || pLower == "calculator.exe" || pLower == "notepad.exe") {
             return true;
@@ -209,20 +209,20 @@ QStringList ProcessScanner::getSuspiciousProcesses() {
 
 #ifdef Q_OS_WIN
     QStringList blacklistNames = {
-        // Месенджери
+        // Messengers
         "telegram.exe", "discord.exe", "skype.exe", "viber.exe", "whatsapp.exe",
         "teams.exe", "slack.exe", "zoom.exe",
-        // Віддалене керування
+        // Remote control
         "teamviewer.exe", "anydesk.exe", "radmin.exe", "rustdesk.exe",
         "vncviewer.exe", "ammyy.exe", "parsec.exe", "sunloginclient.exe",
-        // Запис екрана
+        // Screen recording
         "obs64.exe", "obs32.exe", "fraps.exe", "bandicam.exe", "action.exe", "camtasia.exe",
-        // Утиліти аналізу та читів
+        // Analysis and cheating utilities
         "cheatengine.exe", "x64dbg.exe", "ida64.exe", "wireshark.exe",
         "httpdebugger.exe", "fiddler.exe", "charles.exe", "procexp.exe", "processhacker.exe"
     };
 
-    // Ключові слова в сигнатурах/описах файлів PE
+    // Keywords in PE file signatures/descriptions
     QStringList peSignatureKeywords = {
         "discord", "telegram", "anydesk", "teamviewer", "skype",
         "viber", "whatsapp", "obs studio", "wireshark", "cheat engine",
@@ -250,18 +250,18 @@ QStringList ProcessScanner::getSuspiciousProcesses() {
                 CloseHandle(hProcess);
             }
 
-            // 1. Перевірка за назвою файлу
+            // 1. Check by filename
             if (blacklistNames.contains(processName) && !foundApps.contains(processName)) {
                 foundApps.append(processName);
                 continue;
             }
 
-            // 2. Якщо файл перейменовано студентом — перевіряємо внутрішній PE-підпис та назву продукту!
+            // 2. If the student renamed the file, check its internal PE-signature and product name!
             if (!fullPath.isEmpty()) {
                 QString peInfo = getPeInternalName(fullPath);
                 for (const QString &kw : peSignatureKeywords) {
                     if (peInfo.contains(kw)) {
-                        QString detectedEntry = QString("%1 (перейменований %2)").arg(processName, kw);
+                        QString detectedEntry = QString("%1 (renamed %2)").arg(processName, kw);
                         if (!foundApps.contains(detectedEntry)) {
                             foundApps.append(detectedEntry);
                         }
@@ -298,7 +298,7 @@ QStringList ProcessScanner::getSpoofedProcesses() {
                 if (QueryFullProcessImageNameW(hProcess, 0, path, &size)) {
                     QString fullPath = QString::fromWCharArray(path);
                     if (isPathSpoofed(name, fullPath)) {
-                        spoofedList.append(QString("%1 [шлях: %2]").arg(name, fullPath));
+                        spoofedList.append(QString("%1 [path: %2]").arg(name, fullPath));
                     }
                 }
                 CloseHandle(hProcess);

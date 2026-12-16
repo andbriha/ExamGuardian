@@ -1,21 +1,42 @@
 export const sections = [
-{ title: 'Start here', items: [
-{ title: 'Documentation map', href: '/docs' },
-{ title: 'Launch: dev & production', href: '/start' },
-{ title: 'Run an exam', href: '/guide' },
-{ title: 'Current behavior & validation', href: '/docs/11-current-contract' }] },
-{ title: 'Understand the system', items: [
-{ title: 'Architecture overview', href: '/dev' },
-{ title: 'Context & threat model', href: '/docs/01-system-context' },
-{ title: 'Containers & connections', href: '/docs/02-container-view' },
-{ title: 'Attempt lifecycle', href: '/docs/08-runtime-view' }] },
-{ title: 'Component reference', items: [
-{ title: 'Qt student client', href: '/docs/03-qt-client' },
-{ title: 'Core API & data', href: '/docs/04-core-api' },
-{ title: 'AI analysis', href: '/docs/05-ai-engine' },
-{ title: 'Examiner panel', href: '/docs/06-angular-monitor' },
-{ title: 'Student portal', href: '/docs/07-student-portal' }] },
-{ title: 'Operations', items: [
-{ title: 'Deployment & storage', href: '/docs/09-deployment-view' },
-{ title: 'Performance and test results', href: '/docs/performance' }] },
-];
+  {
+    title: 'Setup and operations',
+    description: 'Start a local installation, run a practice exam and verify delivery before inviting a class.',
+    items: [
+      { title: 'First practice exam', href: '/docs/first-run' },
+      { title: 'Install and configure', href: '/start' },
+      { title: 'Student setup', href: '/docs/07-student-portal' },
+      { title: 'Teacher guide', href: '/guide' },
+      { title: 'Troubleshoot startup', href: '/docs/diagnostics' },
+      { title: 'Capacity and test results', href: '/docs/performance' },
+    ]
+  },
+  {
+    title: 'Architecture',
+    description: 'Follow an attempt across services. See where data lives and which component makes each decision.',
+    items: [
+      { title: 'System overview', href: '/dev' },
+      { title: 'People and trust boundaries', href: '/docs/01-system-context' },
+      { title: 'Services and connections', href: '/docs/02-container-view' },
+      { title: 'Attempt and recovery', href: '/docs/08-runtime-view' },
+      { title: 'Deployment and storage', href: '/docs/09-deployment-view' },
+    ]
+  },
+  {
+    title: 'Code reference',
+    description: 'Find the entry point, classes and tests for a change. Trace a recording from the camera to the reviewer.',
+    items: [
+      { title: 'Start contributing', href: '/docs/code' },
+      { title: 'Qt client', href: '/docs/03-qt-client' },
+      { title: 'Core API and database', href: '/docs/04-core-api' },
+      { title: 'Python inference', href: '/docs/05-ai-engine' },
+      { title: 'Angular monitor', href: '/docs/06-angular-monitor' },
+      { title: 'Trace a recording', href: '/docs/recording-trace' },
+      { title: 'Contracts and limits', href: '/docs/11-current-contract' },
+    ]
+  }
+]
+
+export function sectionFor(path: string) {
+  return sections.find(section => section.items.some(item => item.href === path))
+}

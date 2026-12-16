@@ -2,6 +2,19 @@
 
 [Project overview](../README.md#repository-map) · [Teacher panel](../monitor/README.md) · [Test results](performance.md)
 
+## Open the implementation
+
+Use these links in a checkout or on GitHub to open the files from the same revision as this guide. For a walkthrough, see [one answer from edit to submission](../web-site/src/pages/docs/code.mdx#walk-through-one-answer) and [one recording from capture to review](../web-site/src/pages/docs/recording-trace.mdx).
+
+| Task | Entry point | Follow next | Regression test |
+| --- | --- | --- | --- |
+| Start or save an attempt | [ExamViewModel](../Client/src/viewmodels/exam_viewmodel.cpp) | [AnswerSync](../Client/src/network/answer_sync.cpp) → [ExamSessionsController](../Core/Core/Controllers/Sessions/ExamSessionsController.cs) → [ExamSessionService](../Core/BusinessLogicLayer/Services/Sessions/ExamSessionService.cs) | [Answer sync](../Client/tests/answer_sync_test.cpp) |
+| Check two cameras | [CameraCheckDialog](../Client/qml/screens/CameraCheckDialog.qml) | [CameraPreview](../Client/qml/screens/CameraPreview.qml) → [ExamCapture](../Client/qml/session/ExamCapture.qml) | [Camera preflight](../Client/tests/cameras/tst_camera_check.qml) |
+| Investigate missing clips | [VideoUploadController](../Core/Core/Controllers/Proctoring/VideoUploadController.cs) | [RecordingService](../Core/Core/Services/Recordings/RecordingService.cs) → [RecordingCoverage](../Core/Core/Services/Recordings/RecordingCoverage.cs) | [Parallel attempts](../tests/test_core_contract.py) |
+| Investigate a pending review | [RecordingReview](../Core/Core/Services/Recordings/RecordingReview.cs) | [Python recording worker](../Inference/core/recording_review.py) → [EvidencePlayer](../monitor/src/app/services/evidence-player.ts) | [Recording review](../Inference/tests/test_recording_review.py) |
+| Review an interruption | [AttemptDecisions](../monitor/src/app/pages/live/monitor/attempt-decisions.ts) | [InterruptionController](../Core/Core/Controllers/Sessions/InterruptionController.cs) | [Teacher decisions](../monitor/src/app/pages/live/monitor/attempt-decisions.spec.ts) |
+| Explain an excluded grade | [GradeExportComponent](../monitor/src/app/pages/archive/grade-export/grade-export.ts) | [GradeExportsController](../Core/Core/Controllers/Reports/GradeExportsController.cs) → [GradeExportService](../Core/Core/Exports/GradeExportService.cs) | [Export selection](../monitor/src/app/pages/archive/grade-export/grade-export.spec.ts) |
+
 ## Following a group report
 
 The [teacher panel](../monitor/src/app/pages/archive/group-results/group-results.ts) requests a page through [ReportArchiveService](../monitor/src/app/pages/archive/group-results/report-archive.service.ts). The [archive controller](../Core/Core/Controllers/Reports/ReportArchiveController.cs) checks group access and exam ownership. It selects the latest attempt before applying the pending filter, orders students by name and ID and fetches attempt history for that page. [PostgreSQL configuration](../Core/DataAccessLayer/Configurations/ExamSessionConfiguration.cs) defines the archive index.

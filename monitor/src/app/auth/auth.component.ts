@@ -12,6 +12,7 @@ import { AuthService } from '../services/auth.service';
   styleUrl: './auth.component.css'
 })
 export class AuthComponent {
+  visible = false;
   login = '';
   password = '';
   isLoading = false;
@@ -20,7 +21,7 @@ export class AuthComponent {
   constructor(private authService: AuthService, private router: Router, private cdr: ChangeDetectorRef) {}
 
   onLoginSubmit() {
-    if (!this.login || !this.password) return;
+    if (this.isLoading || !this.login || !this.password) return;
 
     this.isLoading = true;
     this.errorMessage = '';
@@ -29,13 +30,13 @@ export class AuthComponent {
       next: (response) => {
         this.isLoading = false;
         this.cdr.markForCheck();
-        if (response.response.role !== "Examiner") { this.authService.logout(); this.errorMessage = "Панель доступна лише викладачу. Для іспиту використайте клієнт студента."; return; }
+        if (response.response.role !== "Examiner") { this.authService.logout(); this.errorMessage = "The panel is available only to teachers. Use the student client for your exam."; return; }
         this.router.navigate(['/exams']);
       },
       error: (err) => {
         this.isLoading = false;
         this.cdr.markForCheck();
-        this.errorMessage = err.error?.message ?? 'Невірний логін або пароль';
+        this.errorMessage = err.error?.message ?? 'Invalid username or password';
       }
     });
   }

@@ -7,23 +7,23 @@ import { environment } from '../../../../environments/environment';
 @Component({
   selector: 'app-group-credentials', standalone: true, imports: [CommonModule],
   template: `
-    <section aria-label="Доступи групи">
-      <h4>Доступи студентів</h4>
-      <p>PDF містить доступи всієї групи для викладача. Завантаження не змінює паролі. Якщо пароль раніше не зберігався або змінений, у документі буде позначка «Не збережено».</p>
-      <button (click)="download(false, 'pdf')" [disabled]="busy || !members.length">Скачати доступи групи PDF</button>
-      <button (click)="download(false)" [disabled]="busy || !members.length">Завантажити логіни CSV</button>
-      <button (click)="prepare()" [disabled]="busy || !members.length">Випустити паролі…</button>
+    <section aria-label="Group credentials">
+      <h4>Student credentials</h4>
+      <p>PDF contains credentials for the entire group for the teacher. Downloading does not change passwords. If a password was not saved or has been changed, the document will show Not saved.</p>
+      <button (click)="download(false, 'pdf')" [disabled]="busy || !members.length">Download group credentials PDF</button>
+      <button (click)="download(false)" [disabled]="busy || !members.length">Download usernames CSV</button>
+      <button (click)="prepare()" [disabled]="busy || !members.length">Issue passwords…</button>
       @if (confirmation && confirmedGroup === group) {
         <div class="confirmation">
-          <strong>Нові паролі для {{ confirmed.length }} студентів групи «{{ group }}»</strong>
-          <p>Попередні паролі перестануть працювати. Видані системою паролі зберігаються зашифровано та доступні повторно у PDF. Збережіть його та передайте кожному студенту тільки його власні дані.</p>
-          <button (click)="download(true, 'pdf')" [disabled]="busy">{{ busy ? 'Формування…' : 'Замінити паролі та завантажити PDF' }}</button>
-          <button (click)="confirmation = false" [disabled]="busy">Скасувати</button>
+          <strong>New passwords for {{ confirmed.length }} students in group «{{ group }}»</strong>
+          <p>Previous passwords will stop working. System-issued passwords are stored encrypted and can be retrieved again in the PDF. Save it and give each student only their own credentials.</p>
+          <button (click)="download(true, 'pdf')" [disabled]="busy">{{ busy ? 'Generating…' : 'Replace passwords and download PDF' }}</button>
+          <button (click)="confirmation = false" [disabled]="busy">Cancel</button>
         </div>
       }
       @if (error) { <p role="alert">{{ error }}</p> }
       @if (result) {
-        <p role="status">{{ message }} <a [href]="result" [download]="filename">Завантажити файл повторно</a></p>
+        <p role="status">{{ message }} <a [href]="result" [download]="filename">Download file again</a></p>
       }
     </section>`,
   styles: [`section{padding:16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;margin:16px 0}button{padding:10px;margin:4px;border:1px solid #0f766e;border-radius:6px;background:white;color:#115e59;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.confirmation{padding:14px;margin-top:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px}p{line-height:1.5}a{color:#0f766e}`]
@@ -55,11 +55,11 @@ export class GroupCredentialsComponent {
       if (this.result) URL.revokeObjectURL(this.result);
       this.result = URL.createObjectURL(blob); this.filename = `${reset || format === 'pdf' ? 'credentials' : 'logins'}-${group}.${format}`;
       const a = document.createElement('a'); a.href = this.result; a.download = this.filename; a.click();
-      this.message = reset ? `Нові паролі групи «${group}» збережено. Якщо завантаження не почалося, скористайтеся посиланням.` : `Документ групи «${group}» готовий. Паролі не змінено.`;
+      this.message = reset ? `New group passwords «${group}» saved. If the download did not start, use the link.` : `Group document «${group}» is ready. Passwords unchanged.`;
       this.busy = false; this.confirmation = false; this.cdr.markForCheck();
     }, error: async err => {
       if (epoch !== this.epoch) return;
-      let message = reset ? 'Не отримано підтвердження. Спочатку завантажте доступи без перевипуску: паролі могли вже змінитися.' : 'Не вдалося сформувати файл. Перевірте з’єднання та повторіть завантаження.';
+      let message = reset ? 'No confirmation received. First download credentials without reissuing: passwords may already have changed.' : 'Could not generate the file. Check your connection and download again.';
       try { message = JSON.parse(await err.error.text()).message || message; } catch {}
       if (epoch !== this.epoch) return;
       this.error = message;

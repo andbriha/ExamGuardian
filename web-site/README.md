@@ -1,12 +1,21 @@
-# ExamGuardian documentation site
+# ExamGuardian product and documentation site
 
 Astro/MDX documentation for the actual system, with task-oriented entry points:
 
-- `/`: purpose, attempt lifecycle, and routes into the documentation.
+- `/` introduces the product with an interactive teacher panel preview.
+- `/tutorials` links illustrated tasks to the matching guide sections.
 - `/start`: dev/production setup, native client, operations, and troubleshooting.
 - `/guide`: examiner workflow from participant setup to review.
 - `/dev`: service responsibilities and data flow.
 - `/docs`: documentation map, component reference, and validation boundaries.
+
+## Publish a tutorial
+
+Lessons appear in list order. Set `tab` to include a screenshot in the homepage tour. Use a 1366-pixel-wide screenshot and specify its actual `height` in pixels. Omit `tab` to keep a lesson on the tutorials page only.
+
+Edit the matching lesson in [src/data/tutorials.ts](src/data/tutorials.ts). Set its optional `youtubeId` to the 11-character video ID from a published YouTube link. Leave the property out until the recording is public. Run `npm run check:docs` and open the link in a signed-out browser to verify that the video is available. The site links directly to YouTube and loads no third-party player or thumbnails.
+
+Use fictional students and a disposable exam for recordings. Keep real account credentials, personal photos, grades and evidence out of public material. Update the written guide alongside the video so readers can complete the same task without watching it.
 
 ## Work locally
 

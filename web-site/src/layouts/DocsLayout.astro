@@ -1,19 +1,94 @@
 ---
 import '../styles/global.css'
 import Navigation from '../components/Navigation.astro'
-import { sections } from '../data/navigation'
+import { sections, sectionFor } from '../data/navigation'
 const title = Astro.props.title ?? Astro.props.frontmatter?.title ?? 'Documentation'
 const pathname = Astro.url.pathname.replace(/\/$/, '')
+const active = sectionFor(pathname)
+const index = active?.items.findIndex(item => item.href === pathname) ?? -1
+const previous = active?.items[index - 1]
+const next = active?.items[index + 1]
+const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }) => heading.depth === 2)
 ---
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>{title} | ExamGuardian Docs</title></head>
+<head><link rel="icon" href="/favicon.svg" /><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>{title} | ExamGuardian Docs</title></head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a><Navigation />
+<a class="skip-link" href="#main">Skip to content</a>
+<Navigation />
 <div class="documentation-shell">
-<aside class="documentation-sidebar"><details open><summary>Browse documentation</summary><nav aria-label="Documentation">
-{sections.map(section => <div class="sidebar-group"><p>{section.title}</p>{section.items.map(item => <a href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.title}</a>)}</div>)}
-</nav></details></aside>
-<main id="main" class="docs-content documentation-article"><slot /></main>
+  <aside class="documentation-sidebar">
+    <nav aria-label="Documentation">
+      {sections.map(section => <details class="sidebar-group" open={section === active || !active}>
+        <summary>{section.title}</summary>
+        {section.items.map(item => <a href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.title}</a>)}
+      </details>)}
+    </nav>
+  </aside>
+  <main id="main" class="docs-content documentation-article">
+    {active && <nav class="chapter-path" aria-label="Breadcrumb">
+      <a href="/docs">All guides</a> / {active.title} / {index + 1} of {active.items.length}
+    </nav>}
+    {headings.length > 1 && <nav class="chapter-outline" aria-label="On this page">
+      <span>On this page</span>
+      <button type="button" aria-label="Scroll sections left" hidden>‹</button>
+      <ul>{headings.map((h: {slug: string, text: string}) => <li><a href={'#' + h.slug}>{h.text}</a></li>)}</ul>
+      <button type="button" aria-label="Scroll sections right" hidden>›</button>
+    </nav>}
+    <slot />
+    {active && <nav class="chapter-links" aria-label="Chapter navigation">
+      {previous && <a href={previous.href}>← {previous.title}</a>}
+      <a href={next?.href ?? '/docs'}>{next?.title ?? 'All guides'} →</a>
+    </nav>}
+  </main>
 </div>
+<script>
+  const bar = document.querySelector<HTMLElement>('.chapter-outline')
+  if (bar) {
+    const list = bar.querySelector('ul')!
+    const [left, right] = bar.querySelectorAll('button')
+    const links = Array.from(list.querySelectorAll('a'))
+    const headings = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1)))!)
+
+    function updateButtons() {
+      left.disabled = list.scrollLeft <= 1
+      right.disabled = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1
+    }
+    let threshold = 0
+    let current = -1
+    function showCurrentSection() {
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+      let next = -1
+      headings.forEach((heading, i) => {
+        if (atEnd || heading.getBoundingClientRect().top <= threshold) next = i
+      })
+      if (next === current) return
+      links[current]?.removeAttribute('aria-current')
+      current = next
+      const link = links[current]
+      if (!link) return
+      link.setAttribute('aria-current', 'location')
+      const item = link.getBoundingClientRect()
+      const bounds = list.getBoundingClientRect()
+      if (item.left < bounds.left || item.right > bounds.right)
+        list.scrollLeft += item.left - bounds.left - 4
+    }
+    function resize() {
+      threshold = parseFloat(getComputedStyle(headings[0]).scrollMarginTop) + 1
+      links[current]?.removeAttribute('aria-current')
+      current = -1
+      left.hidden = right.hidden = true
+      const overflow = list.scrollWidth > list.clientWidth + 1
+      left.hidden = right.hidden = !overflow
+      updateButtons()
+      showCurrentSection()
+    }
+    left.onclick = () => list.scrollBy({ left: -list.clientWidth * 0.8 })
+    right.onclick = () => list.scrollBy({ left: list.clientWidth * 0.8 })
+    list.addEventListener('scroll', updateButtons)
+    window.addEventListener('scroll', showCurrentSection, { passive: true })
+    new ResizeObserver(resize).observe(bar)
+    resize()
+  }
+</script>
 </body></html>

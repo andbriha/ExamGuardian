@@ -7,6 +7,21 @@ title: "Core API and grading"
 
 Core owns the server clock, attempt limit, question snapshot, saved answers, marks and integrity history. PostgreSQL holds structured records and question audio. Recording files live on disk.
 
+## Classes and storage
+
+Start with the route in `Core/Core/Controllers/`. Follow the injected service to find the rule it enforces. Paths below are relative to `Core/`.
+
+| Entry point | Implementation | Decision to look for |
+| --- | --- | --- |
+| `ExamSessionsController.Start` | `BusinessLogicLayer/Services/Sessions/ExamSessionService.cs` → `StartSessionAsync` | Which student may start and which exam snapshot belongs to the attempt |
+| `ExamSessionsController.SaveAnswers` and `Heartbeat` | Same service → `SaveAnswersAsync` and `HeartbeatAsync` | Which client owns an active attempt and whether an edit is accepted |
+| `ExamsController.Submit` | Same service → `SubmitAsync` | Which answers are final and whether written marks remain outstanding |
+| `InterruptionController` | `Core/Controllers/Sessions/InterruptionController.cs` → `RequestResume`, `Details`, `Decide` | Who requested access again and how the teacher responded |
+| `VideoUploadController` | `Core/Services/Recordings/RecordingService.cs` → `UploadAsync`, `FinalizeAsync` | Whether the clip is valid and all required streams cover the attempt |
+| `GradeExportsController` | `Core/Exports/GradeExportService.cs` → `Latest`, `BlockReason`, `Csv` | Whether the latest result may be shared with an LMS |
+
+For persistence, open `DataAccessLayer/Data/AppDbContext.cs`. Compare the database record with the response DTO before changing what a student or examiner can see. For a new rule, cover both the allowed request and a request from another student in `tests/test_core_contract.py`.
+
 ## IDs and authorization
 
 | Identifier | Meaning |

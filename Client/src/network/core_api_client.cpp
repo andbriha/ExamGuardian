@@ -86,14 +86,14 @@ void CoreApiClient::setAttemptTokens(int sessionId, const QString &attempt, cons
     m_attemptToken = attempt;
     m_store.evidenceTokens[QString::number(sessionId)] = evidence;
     if (!m_store.saveTokens())
-        emit videoUploadFailed("Не вдалося зберегти дозвіл доставки запису.");
+        emit videoUploadFailed("Could not save the recording delivery authorization.");
     pumpUploads();
 }
 bool CoreApiClient::persistQueue() {
     if (m_store.path().isEmpty())
         return false;
     if (!m_store.saveQueue()) {
-        emit videoUploadFailed("Не вдалося зберегти чергу відео на диску.");
+        emit videoUploadFailed("Could not save the video queue to disk.");
         return false;
     }
     emit pendingUploadsChanged(m_store.entries.size());
@@ -103,11 +103,11 @@ void CoreApiClient::uploadVideoChunk(const QString &sessionId, int chunkIndex, c
                                      const QString &stream, double startOffsetSeconds, double durationSeconds) {
     if (sessionId.toInt() <= 0 || chunkIndex <= 0 || m_store.path().isEmpty() ||
         QFileInfo(filePath).absoluteDir() != QFileInfo(m_store.path()).absoluteDir()) {
-        emit videoUploadFailed("Немає підтвердженої сесії для запису.");
+        emit videoUploadFailed("No confirmed session for recording.");
         return;
     }
     if (durationSeconds <= 0) {
-        markUnrecoverable(filePath, "Запис порожній або незавершений. Потрібна перевірка матеріалів.");
+        markUnrecoverable(filePath, "The recording is empty or unfinished. Evidence review is required.");
         return;
     }
     for (int i = 0; i < m_store.entries.size(); ++i) {
@@ -286,7 +286,7 @@ void CoreApiClient::sendObservation(int queueIndex, const QJsonObject &entry, co
                 scheduleNextUpload();
         } else {
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            emit videoUploadFailed("Спостереження збережено локально; доставка не підтверджена.");
+            emit videoUploadFailed("Observation saved locally; delivery not confirmed.");
             if (status == 400 || status == 403 || status == 404 || status == 409)
                 blockUpload(queueIndex);
             else if (status != 401)
@@ -320,7 +320,7 @@ void CoreApiClient::sendManifest(int queueIndex, const QJsonObject &entry, const
             }
         } else {
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            emit videoUploadFailed("Стан доставки доказів не підтверджено (HTTP " + QString::number(status) +
+            emit videoUploadFailed("Evidence delivery status not confirmed (HTTP " + QString::number(status) +
                                    ").");
             // An earlier client may still be waiting for the attempt to finish.
             // Keep its manifest on disk without blocking subsequent media uploads.
@@ -348,7 +348,7 @@ void CoreApiClient::sendClip(int queueIndex, const QJsonObject &entry, const QBy
     auto *file = new QFile(filePath);
     if (!file->open(QIODevice::ReadOnly)) {
         delete file;
-        markUnrecoverable(filePath, "Запис із черги недоступний. Потрібна перевірка матеріалів.");
+        markUnrecoverable(filePath, "A queued recording is unavailable. Evidence review is required.");
         return;
     }
     QCryptographicHash digest(QCryptographicHash::Sha256);
@@ -395,7 +395,7 @@ void CoreApiClient::sendClip(int queueIndex, const QJsonObject &entry, const QBy
                     emit videoUploadedSuccessfully(filePath);
                     scheduleNextUpload();
                 } else {
-                    emit videoUploadFailed("Передачу відео не підтверджено. Файл збережено для повторної спроби.");
+                    emit videoUploadFailed("Video delivery not confirmed. The file has been saved for retry.");
                     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                     // Authentication and immutable-content conflicts need attention, not an endless retry loop.
                     if (status == 400 || status == 403 || status == 404 || status == 409) {

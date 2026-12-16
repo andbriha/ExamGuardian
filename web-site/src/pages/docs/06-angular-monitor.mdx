@@ -1,6 +1,6 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "06. Examiner panel"
+title: "Examiner panel"
 ---
 
 import Mermaid from '../../components/Mermaid.astro';
@@ -38,6 +38,21 @@ In Reports, open an attempt marked **Awaiting marks**. Read each prompt and answ
 The panel loads a small catalog first. Selecting a group and exam requests 50 students at a time. Changing pages or filters cancels obsolete requests. A search waits 250 milliseconds after typing before sending a request.
 
 The group totals cover the entire roster. Pending status comes from the latest attempt. A student with a newer unfinished attempt cannot appear as accepted on the strength of an older result. The internal CSV requests the full group in batches of 100. The group PDF and approved-grade export have their own eligibility rules.
+
+## Classes and view state
+
+Start in `monitor/src/app/pages/live/monitor/`. Use `MonitorComponent` in `monitor.ts` to see when the view starts refreshing and how it cleans up. For a specific behavior, open the smaller unit below. Paths are relative to `monitor/src/app/`.
+
+| Symbol | Source | Regression check |
+| --- | --- | --- |
+| `liveRoster` | `pages/live/monitor/live-roster.ts` | Compare student IDs and timestamps after refresh in `monitor.spec.ts`. |
+| `AlertQueue` | `pages/live/monitor/alert-queue.ts` | Use `alert-queue.spec.ts` when changing which notification appears next. |
+| `AttemptDecisions` | `pages/live/monitor/attempt-decisions.ts` | Follow `showAppeal`, `decide` and `terminate` in `attempt-decisions.spec.ts`. |
+| `EvidencePlayer` | `services/evidence-player.ts` | Check `load`, `seekToEvent` and `clear` in `evidence-player.spec.ts`. |
+| `findEvidenceChunk` | `services/evidence-timeline.ts` | Check offsets at clip boundaries and gaps in `evidence-timeline.spec.ts`. |
+| `GradeExportComponent` | `pages/archive/grade-export/grade-export.ts` | Check group selection and downloadable exams in `grade-export.spec.ts`. |
+
+A useful manual check is to open one student’s event, switch to another student, then return to the first. Verify the selected stream, timestamp and decision form each time. Follow the [server-side rules](/docs/04-core-api#classes-and-storage) if the UI and the saved state disagree.
 
 ## Code and data flow
 

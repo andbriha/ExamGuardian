@@ -22,7 +22,7 @@
 EnvironmentDetector::EnvironmentDetector(QObject* parent) : QObject(parent) {}
 
 bool EnvironmentDetector::checkVirtualMac() const {
-    // Відомі OUI префікси віртуальних мережевих карт
+    // Known virtual network adapter OUI prefixes
     QStringList vmPrefixes = {
         "08:00:27", // VirtualBox
         "00:05:69", // VMware
@@ -48,7 +48,7 @@ bool EnvironmentDetector::checkVirtualMac() const {
 
 bool EnvironmentDetector::checkRegistry() const {
 #ifdef _WIN32
-    // 1. Перевірка BIOS та системних виробників
+    // 1. Check BIOS and system manufacturers
     QSettings bios("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\BIOS", QSettings::NativeFormat);
     QString vendor = bios.value("SystemManufacturer").toString().toLower();
     QString product = bios.value("SystemProductName").toString().toLower();
@@ -86,11 +86,11 @@ bool EnvironmentDetector::checkCPUID(QString &hypervisorVendor) const {
 #ifdef _WIN32
     int cpuInfo[4] = {0};
     __cpuid(cpuInfo, 1);
-    // 31-й біт ECX вказує на наявність гіпервізора (Hypervisor Present Bit)
+    // ECX bit 31 indicates the presence of a hypervisor (Hypervisor Present Bit)
     bool hypervisorPresent = (cpuInfo[2] & (1u << 31)) != 0;
 
     if (hypervisorPresent) {
-        // Отримуємо назву вендора гіпервізора з leaf 0x40000000
+        // Get the hypervisor vendor name from leaf 0x40000000
         int hvInfo[4] = {0};
         __cpuid(hvInfo, 0x40000000);
 
@@ -221,7 +221,7 @@ QStringList EnvironmentDetector::getSuspiciousAudioDevices() const {
         QString name = dev.description().toLower();
         for (const QString &kw : audioBlacklist) {
             if (name.contains(kw)) {
-                suspicious.append(QString("Вхід: %1").arg(dev.description()));
+                suspicious.append(QString("Input: %1").arg(dev.description()));
                 break;
             }
         }
@@ -231,7 +231,7 @@ QStringList EnvironmentDetector::getSuspiciousAudioDevices() const {
         QString name = dev.description().toLower();
         for (const QString &kw : audioBlacklist) {
             if (name.contains(kw)) {
-                suspicious.append(QString("Вихід: %1").arg(dev.description()));
+                suspicious.append(QString("Output: %1").arg(dev.description()));
                 break;
             }
         }

@@ -2,20 +2,19 @@
 import DocsLayout from '../../layouts/DocsLayout.astro'
 import { sections } from '../../data/navigation'
 ---
-<DocsLayout title="Documentation map">
-<p class="eyebrow">Find the right page</p><h1>Documentation map</h1>
-<p>Choose the task you need to complete. The reference chapters below explain how each part works and how to diagnose a problem.</p>
-<h2>Before an exam</h2>
-<ul>
-<li><a href="/docs/07-student-portal">Install the student app</a> and <a href="/guide#paper-and-a-second-camera">check two cameras</a>.</li>
-<li><a href="/guide#2-configure-the-exam">Create questions and choose exam rules</a>, including listening, handwritten notes and written answers.</li>
-<li><a href="/start">Deploy a matching release</a> and <a href="/docs/performance">size a rehearsal for your class</a>.</li>
-</ul>
-<h2>During and after an exam</h2>
-<ul>
-<li><a href="/docs/08-runtime-view">Handle a lost connection or power failure</a> and check which answers reached the server.</li>
-<li><a href="/docs/05-ai-engine">Interpret a possible phone or missing face</a> and <a href="/docs/performance#phone-detection">check detector limitations</a>.</li>
-<li><a href="/guide#written-responses-and-instructor-grading">Grade written work</a>, <a href="/guide#5-review-and-record-the-outcome">review the attempt</a> and <a href="/guide#6-export-approved-grades-to-an-lms">export approved grades</a>.</li>
-</ul>
-{sections.map(section => <section><h2>{section.title}</h2><ul>{section.items.filter(item => item.href !== '/docs').map(item => <li><a href={item.href}>{item.title}</a></li>)}</ul></section>)}
+<DocsLayout title="All guides">
+  <h1>Find your starting point</h1>
+  <p>New to ExamGuardian? <a href="/tutorials">See the teacher panel</a> or start with <a href="/docs/first-run">one practice exam</a>. If your institution already runs the server, go straight to the <a href="/guide">teacher guide</a> or <a href="/docs/07-student-portal">student setup</a>.</p>
+  {sections.map(section => <section>
+    <h2>{section.title}</h2>
+    <p>{section.description}</p>
+    <ol>{section.items.map(item => <li><a href={item.href}>{item.title}</a></li>)}</ol>
+  </section>)}
+  <h2>Find a specific answer</h2>
+  <ul>
+    <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
+    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection?</a></li>
+    <li><a href="/docs/recording-trace">Why is a delivered recording still awaiting review?</a></li>
+    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my export?</a></li>
+  </ul>
 </DocsLayout>

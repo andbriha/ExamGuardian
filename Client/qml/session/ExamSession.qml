@@ -97,7 +97,7 @@ QtObject {
         const cameraStarted = camera.openNext()
         if (faulted) return
         if (!cameraStarted || !screen.openNext() || (withDesk && !faulted && !desk.openNext())) {
-            failed("Запис неможливий: перевірте вільне місце та права запису.")
+            failed("Recording failed: check free disk space and write permissions.")
             stop()
             return
         }

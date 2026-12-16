@@ -5,51 +5,51 @@ import { AuthComponent } from './auth/auth.component';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'exams', pathMatch: 'full' },
-  { path: 'login', component: AuthComponent, title: 'Вхід | Online Proctoring System' },
+  { path: 'login', component: AuthComponent, title: 'Sign in | ExamGuardian' },
 
   // Users
   {
     path: 'import-students',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/users/student-import/student-import').then(m => m.StudentImportComponent),
-    title: 'Імпорт студентів | ExamGuardian',
+    title: 'Import students | ExamGuardian',
   },
   {
     path: 'groups',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/users/groups/groups').then(m => m.GroupsComponent),
-    title: 'Академічні групи | ExamGuardian',
+    title: 'Academic groups | ExamGuardian',
   },
   {
     path: 'students',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/users/students/students').then(m => m.StudentsComponent),
-    title: 'База студентів | Online Proctoring System',
+    title: 'Student database | ExamGuardian',
   },
   {
     path: 'add-student',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/users/add-student/add-student').then(m => m.AddStudentComponent),
-    title: 'Додати студента | Online Proctoring System',
+    title: 'Add student | ExamGuardian',
   },
   {
     path: 'student/:id',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/users/student-detail/student-detail').then(m => m.StudentDetailComponent),
-    title: 'Профіль студента | Online Proctoring System',
+    title: 'Student profile | ExamGuardian',
   },
   // Setup
   {
     path: 'exams',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/setup/exams/exams').then(m => m.ExamsComponent),
-    title: 'Керування іспитами | Online Proctoring System',
+    title: 'Exam management | ExamGuardian',
   },
   {
     path: 'create-exam',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/setup/exam-builder/exam-builder').then(m => m.ExamBuilderComponent),
-    title: 'Створення іспиту | Online Proctoring System',
+    title: 'Create exam | ExamGuardian',
   },
 
   // Live
@@ -57,13 +57,13 @@ export const routes: Routes = [
     path: 'monitoring',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/live/active-exams-hub/active-exams-hub').then(m => m.ActiveExamsHubComponent),
-    title: 'Активні іспити | Online Proctoring System',
+    title: 'Active exams | ExamGuardian',
   },
   {
     path: 'monitor/:id',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/live/monitor/monitor').then(m => m.MonitorComponent),
-    title: 'Live Моніторинг | Online Proctoring System',
+    title: 'Live Monitoring | ExamGuardian',
   },
 
   // Archive
@@ -71,13 +71,13 @@ export const routes: Routes = [
     path: 'reports',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/archive/reports-hub/reports-hub').then(m => m.ReportsHubComponent),
-    title: 'Звіти | Online Proctoring System',
+    title: 'Reports | ExamGuardian',
   },
   {
     path: 'violation/:id',
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/archive/violation-detail/violation-detail').then(m => m.ViolationDetailComponent),
-    title: 'Деталі порушення | Online Proctoring System',
+    title: 'Violation details | ExamGuardian',
   },
 
   { path: '**', redirectTo: 'exams' }
