@@ -2,7 +2,7 @@
 
 A second camera lets the examiner see the sheet, both hands and nearby objects. Enable **Allow paper and require a second camera to record the desk** when creating the exam. The setting defaults to off. A clear scan cannot establish that the student never used a phone.
 
-[Student instructions](../web-site/src/pages/guide/index.mdx#paper-and-a-second-camera) · [Reproduce the model comparison](#reproduce-the-model-comparison) · [Three-stream load tests](#classroom-load-with-three-recordings) · [Other performance tests](performance.md)
+[Student instructions](../src/pages/guide/index.mdx#paper-and-a-second-camera) · [Reproduce the model comparison](#reproduce-the-model-comparison) · [Three-stream load tests](#classroom-load-with-three-recordings) · [Other performance tests](performance.md)
 
 ## Rehearse before using this mode
 
@@ -29,7 +29,7 @@ Two simulated students completed the same exam against an isolated Core API and 
 
 A separate local Qt check received simultaneous frames from the laptop's integrated camera and a second built-in input. It did not verify an independent overhead angle. The two-student runs used prepared media. Neither test measures a full classroom with physical cameras.
 
-The repository regression test `test_parallel_paper_attempts_keep_all_streams_separate` in [test_core_contract.py](../tests/test_core_contract.py) exercises the delivery and scoring case using shorter disposable fixtures without the model. The Qt tests in [tst_recording.qml](../Client/tests/session/tst_recording.qml) and [upload_queue_test.cpp](../Client/tests/upload_queue_test.cpp) cover delayed recorder shutdown and reconnect delivery.
+The repository regression test `test_parallel_paper_attempts_keep_all_streams_separate` in [test_core_contract.py](../../tests/test_core_contract.py) exercises the delivery and scoring case using shorter disposable fixtures without the model. The Qt tests in [tst_recording.qml](../../Client/tests/session/tst_recording.qml) and [upload_queue_test.cpp](../../Client/tests/upload_queue_test.cpp) cover delayed recorder shutdown and reconnect delivery.
 
 ## Classroom load with three recordings
 
@@ -81,7 +81,7 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -DeskCamera -Que
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -DeskCamera -QueueLimit 16 -ChunkSeconds 90 -CooldownSeconds 10
 ```
 
-Each simulated student starts an exam that requires a desk camera. The [test client](../tests/test_two_students.py) reports camera readiness, saves answers, sends live face frames and audio, and uploads two clips per view. Each clip lasts 15 seconds by default. It polls the teacher dashboard during the run. The prepared MP4s use a moving 320×180 test pattern for the face and screen and a static 1280×720 sheet for the desk. The sheet compresses easily. A real desk with hands, shadows and camera noise can need much more bandwidth and storage.
+Each simulated student starts an exam that requires a desk camera. The [test client](../../tests/test_two_students.py) reports camera readiness, saves answers, sends live face frames and audio, and uploads two clips per view. Each clip lasts 15 seconds by default. It polls the teacher dashboard during the run. The prepared MP4s use a moving 320×180 test pattern for the face and screen and a static 1280×720 sheet for the desk. The sheet compresses easily. A real desk with hands, shadows and camera noise can need much more bandwidth and storage.
 
 ### Reading the results
 
@@ -110,7 +110,7 @@ Size groups use the **largest labeled phone rectangle** in the image. Small mean
 
 ## Reproduce the model comparison
 
-Run from the repository root with the Inference Python environment active. Use a separate data directory outside the checkout. The [benchmark script](../Inference/benchmark_phones.py) only reads local images and weights. Use trusted weights and verify the checksums below before loading them. No test photos or alternative weights are required for normal operation.
+Run from the repository root with the Inference Python environment active. Use a separate data directory outside the checkout. The [benchmark script](../../Inference/benchmark_phones.py) only reads local images and weights. Use trusted weights and verify the checksums below before loading them. No test photos or alternative weights are required for normal operation.
 
 The commands below use PowerShell 7. The [COCO dataset](https://cocodataset.org/#download) provides the images. The labels archive contains normalized YOLO annotations. Keep the archive zipped. The script selects all validation files containing class 67 and samples 100 other labeled files from sorted IDs with Python seed 42.
 
@@ -152,7 +152,7 @@ foreach ($file in 'yolov8n.pt', 'yolo11n.pt', 'yolov8s.pt') {
 python $scriptPath --labels $labels --images $images --weights (Join-Path $data 'yolov8n.pt') --size 960
 ```
 
-Each run prints JSON with the weight hash, timing, memory and counts. Each positive size group contains matched images followed by total images. The negative group contains images with a phone prediction followed by total controls. The command loads alternative weights only in the benchmark process. Production uses the [pinned manifest](../Inference/model-manifest.json).
+Each run prints JSON with the weight hash, timing, memory and counts. Each positive size group contains matched images followed by total images. The negative group contains images with a phone prediction followed by total controls. The command loads alternative weights only in the benchmark process. Production uses the [pinned manifest](../../Inference/model-manifest.json).
 
 ## Troubleshooting a paper exam
 

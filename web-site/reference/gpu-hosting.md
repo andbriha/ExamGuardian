@@ -1,6 +1,6 @@
 # Optional NVIDIA GPU hosting
 
-[Deployment prerequisites](../web-site/src/pages/start/index.mdx#production) · [Performance tests](performance.md)
+[Deployment prerequisites](../src/pages/start/index.mdx#production) · [Performance tests](performance.md)
 
 
 The default image uses CPU PyTorch. For a first GPU trial, keep the stack on one Linux x86-64 VM with an NVIDIA GPU, a CUDA 12.6 compatible driver, Docker and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). Only Inference requests GPU access. Core and Inference share the `shared_images` volume for reference photos, previews and evidence. Splitting them across hosts requires shared storage and network configuration.

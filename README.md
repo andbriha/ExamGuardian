@@ -27,7 +27,7 @@ In a short test, **15 simulated students** took the exam at the same time with f
 
 The teacher can allow paper and require a second camera. Students check both views before starting. The teacher can compare the desk, face and screen recordings at the same moment. Optional analysis highlights possible phones for human review.
 
-A phone can be missed, and an ordinary object can be flagged by mistake. [Camera setup and detection tests](docs/desk-camera.md) explain what to check.
+A phone can be missed, and an ordinary object can be flagged by mistake. [Camera setup and detection tests](web-site/reference/desk-camera.md) explain what to check.
 
 ## What if something goes wrong?
 
@@ -38,7 +38,7 @@ A phone can be missed, and an ordinary object can be flagged by mistake. [Camera
 | A recording arrives late | The teacher can see incomplete delivery after submission. Late evidence can reopen the review. A delivered file still needs to be checked for a usable image. |
 | The camera shows no face or more than one | Background review can flag intervals in uploaded camera clips. The teacher checks the recording alongside the student’s explanation. |
 
-[Read the recovery tests](docs/performance.md#back-to-back-exams-and-recovery) · [See what AI can detect](Inference/OBSERVATION_WORKFLOW.md)
+[Read the recovery tests](web-site/reference/performance.md#back-to-back-exams-and-recovery) · [See what AI can detect](Inference/OBSERVATION_WORKFLOW.md)
 
 ## What does the teacher see afterwards?
 
@@ -52,7 +52,7 @@ The totals describe the whole group. Download the group CSV for internal review,
 | --- | --- | --- |
 | Run the server | [Installation and configuration](web-site/src/pages/start/index.mdx) | [Startup diagnostics](web-site/src/pages/docs/diagnostics.mdx) |
 | Understand the system | [Architecture overview](web-site/src/pages/dev/index.mdx) | [Attempt lifecycle and recovery](web-site/src/pages/docs/08-runtime-view.mdx) |
-| Make a change | [Code entry points and tests](web-site/src/pages/docs/code.mdx) | [Open classes and tests](docs/code-map.md#open-the-implementation) |
+| Make a change | [Code entry points and tests](web-site/src/pages/docs/code.mdx) | [Open classes and tests](web-site/reference/code-map.md#open-the-implementation) |
 
 ## Try it locally
 
@@ -79,11 +79,11 @@ The table covers face and screen recordings.
 | 20 | At the same camera rate, the system processed 547 of 600 frames. All 80 clips arrived, but live monitoring missed 53 samples. |
 | 30 | An earlier test processed all scheduled frames only after reducing sampling to once every three seconds. The desktop app normally requests one frame per second. |
 
-**With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](docs/desk-camera.md#classroom-load-with-three-recordings).
+**With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](web-site/reference/desk-camera.md#classroom-load-with-three-recordings).
 
 These tests used simulated clients on one CPU host. They do not establish a safe class size for a full-length exam with real cameras, microphones and campus Wi-Fi. For a pilot, use the intended devices and exam duration. Check for missed camera samples, delayed answers and gaps in each recording before increasing the group size.
 
-[See the workload, measurements and commands](docs/performance.md#full-rate-camera-processing)
+[See the workload, measurements and commands](web-site/reference/performance.md#full-rate-camera-processing)
 
 ## What runs where?
 
@@ -109,7 +109,7 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 | [scripts/](scripts/) | Environment launchers, backup and restore tools, and [Docker resource sampling](scripts/sample_resources.py). |
 | [.github/workflows/](.github/workflows/) | Continuous integration checks for the services, desktop client and documentation. |
 
-[Detailed code map](docs/code-map.md) · [Angular development](monitor/README.md) · [Archive performance](docs/performance.md#archive-queries)
+[Detailed code map](web-site/reference/code-map.md) · [Angular development](monitor/README.md) · [Archive performance](web-site/reference/performance.md#archive-queries)
 
 ## How the services communicate
 

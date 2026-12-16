@@ -33,4 +33,4 @@ npm run build
 npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
-The browser tests require Chrome. [Report tests](src/app/pages/archive/reports-hub/reports-hub.spec.ts) cover cancellation, group totals, export across pages and printable reports. The [Core contracts](../tests/test_core_contract.py) exercise the API against PostgreSQL. See [archive measurements](../docs/performance.md#archive-queries) for the workload behind the database index.
+The browser tests require Chrome. [Report tests](src/app/pages/archive/reports-hub/reports-hub.spec.ts) cover cancellation, group totals, export across pages and printable reports. The [Core contracts](../tests/test_core_contract.py) exercise the API against PostgreSQL. See [archive measurements](../web-site/reference/performance.md#archive-queries) for the workload behind the database index.
