@@ -28,8 +28,10 @@ private:
     quint64 m_analysisEpoch = 0;
     bool m_analysisActive = false;
     int m_sessionId = 0;
-    void postFrame(const QByteArray &imageBytes, int relativeSec);
+    void postFrame(const QByteArray &imageBytes, int relativeSec, quint64 tick);
     bool m_encodingFrame = false;
+    quint64 m_cameraTick = 0;
+    quint64 m_nextCameraTick = 0;
     QPointer<QNetworkReply> m_frameReply;
     bool m_audioPending = false;
 };
