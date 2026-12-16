@@ -86,7 +86,7 @@ The test measured local API requests. Network delays outside the host and browse
 3. Interrupt one connection briefly. Check the preview timestamp. After reconnection, verify that the queued face and screen clips arrive, along with the desk clips if the exam requires them.
 4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
 
-See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/docs/performance.md) and the [teacher guide](/guide).
+See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/web-site/reference/performance.md) and the [teacher guide](/guide).
 
 
 ## Paper exams
@@ -137,4 +137,4 @@ All four produced zero phone predictions on 100 control photographs. This sample
 
 Each configuration ran in a fresh process with four PyTorch CPU threads on an AMD Ryzen 7 7735HS. The measurements exclude image decoding, network time and competing models. YOLOv8s found 28 additional images but took over twice as long per median prediction. The deployed model remains unchanged.
 
-For the exact selection, hashes, timing method and commands, see [Paper exams and phone detection](https://github.com/andbriha/ExamGuardian/blob/dev/docs/desk-camera.md).
+For the exact selection, hashes, timing method and commands, see [Paper exams and phone detection](https://github.com/andbriha/ExamGuardian/blob/dev/web-site/reference/desk-camera.md).

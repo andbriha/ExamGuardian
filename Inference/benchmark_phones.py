@@ -1,4 +1,4 @@
-"""Evaluate phone localization on a fixed COCO validation subset. See docs/desk-camera.md."""
+"""Evaluate phone localization on a fixed COCO validation subset. See web-site/reference/desk-camera.md."""
 import argparse
 import hashlib
 import json

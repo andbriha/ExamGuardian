@@ -1,6 +1,6 @@
 # ExamGuardian performance and recovery tests
 
-[Project overview](../README.md) · [Full-rate camera results](#full-rate-camera-processing) · [Recovery tests](#back-to-back-exams-and-recovery) · [Memory](#ai-memory-and-latency) · [Archive queries](#archive-queries)
+[Project overview](../../README.md) · [Full-rate camera results](#full-rate-camera-processing) · [Recovery tests](#back-to-back-exams-and-recovery) · [Memory](#ai-memory-and-latency) · [Archive queries](#archive-queries)
 
 These are recorded experiments from different stages of development. Each section describes its own settings. For classroom planning, start with the full-rate tests. A frame counts as processed when the service handles the request. This tells us about throughput. It cannot tell us whether the model interpreted a real situation correctly.
 
@@ -35,7 +35,7 @@ $env:INFERENCE_CPU_THREADS = '2'
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -ChunkSeconds 30
 ```
 
-The runner creates a temporary database and recording storage. See the [test implementation](../tests/test_two_students.py) for the assertions and the [resource sampler](../scripts/sample_resources.py) for Docker memory and CPU measurements.
+The runner creates a temporary database and recording storage. See the [test implementation](../../tests/test_two_students.py) for the assertions and the [resource sampler](../../scripts/sample_resources.py) for Docker memory and CPU measurements.
 
 Add `-Questions 100` to exercise a longer exam. The runner accepts 1–500 questions, reports the stored exam snapshot size and checks every saved answer and final score.
 
@@ -119,29 +119,29 @@ To repeat the workload with both dashboard and participant polling enabled, run 
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -Questions 500 -ChunkSeconds 90 -CooldownSeconds 35
 ```
 
-Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](../tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
+Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](../../tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
 
 ### Back-to-back exams and recovery
 
-**When the connection drops**, the running desktop client continues recording camera and screen clips to disk. It sends queued clips in sequence when the connection returns. The [Qt queue test](../Client/tests/upload_queue_test.cpp) takes the receiver offline, queues four clips and verifies that a receipt for a different session cannot clear the final delivery request.
+**When the connection drops**, the running desktop client continues recording camera and screen clips to disk. It sends queued clips in sequence when the connection returns. The [Qt queue test](../../Client/tests/upload_queue_test.cpp) takes the receiver offline, queues four clips and verifies that a receipt for a different session cannot clear the final delivery request.
 
-**After a restart**, a student can explain the interruption and attach a photo in the desktop client. The examiner can authorize one continuation of the same attempt or close access to that exam, including unused attempts. The original deadline still applies. An interruption request that has not led to a resumed attempt by then closes access. The [Qt and Core integration test](../tests/test_native_contract.py) verifies that edits from two client processes survive an approved restart.
+**After a restart**, a student can explain the interruption and attach a photo in the desktop client. The examiner can authorize one continuation of the same attempt or close access to that exam, including unused attempts. The original deadline still applies. An interruption request that has not led to a resumed attempt by then closes access. The [Qt and Core integration test](../../tests/test_native_contract.py) verifies that edits from two client processes survive an approved restart.
 
 **Recorded camera review** runs in the background in the Compose deployment. It samples roughly one frame per second and marks intervals with no face, multiple faces or unclear images. The examiner checks flagged clips alongside the screen recording. An approved interruption can cover a gap between the last server contact and the authorized restart. The examiner must explicitly check the recordings before accepting the result. Missing numbered clips still count as incomplete.
 
-The [two-student integration test](../tests/test_two_students.py) verified eight synthetic MP4 clips, including a delayed screen upload, and checked that the server required manual review of the flagged camera clips. This checks delivery and review behavior. Detection accuracy with real students and physical power failures still needs a supervised trial.
+The [two-student integration test](../../tests/test_two_students.py) verified eight synthetic MP4 clips, including a delayed screen upload, and checked that the server required manual review of the flagged camera clips. This checks delivery and review behavior. Detection accuracy with real students and physical power failures still needs a supervised trial.
 
 **Classroom load with recorded camera review enabled.** A 10-student run checked 40 MP4 files. In the first 15-student run, one return-to-camera event arrived one sample late and failed the test. The background worker now yields to live analysis between samples. A repeat with the same assertions processed **450 of 450 live frames, 345 audio requests and 60 MP4 files** across 15 students with 100 questions each. No live camera ticks were skipped. Over 30 seconds of traffic, p95 latency was 344 ms for frames, 62 ms for audio, 52 ms for answer saves and 165 ms for the first 59 uploads. One screen clip was deliberately delayed. These synthetic measurements describe one CPU host and do not guarantee sustained capacity.
 
 **Crash and storage checks.** A Qt test feeds synthetic frames into the real MP4 recorder and exits the process abruptly during the second recording. The completed clip returned to the queue. The unfinished file was unreadable and remained on disk for review. The client rotates clips every 30 seconds and checks for at least 256 MiB of available space before opening each new file. A simulated low-space test verifies that the existing queue stays intact. A missing clip still prevents automatic confirmation of complete delivery.
 
-**Two devices and expired deadlines.** The [Core tests](../tests/test_core_contract.py) start two independent logins for one student concurrently. Only one gets control. An approved restart belongs to the login that requested it. The [native client tests](../tests/test_native_contract.py) simulate a failed authorization refresh and a separate outage through an accelerated deadline. The client reconnects without opening a second attempt, and late edits cannot replace the answers saved before the deadline.
+**Two devices and expired deadlines.** The [Core tests](../../tests/test_core_contract.py) start two independent logins for one student concurrently. Only one gets control. An approved restart belongs to the login that requested it. The [native client tests](../../tests/test_native_contract.py) simulate a failed authorization refresh and a separate outage through an accelerated deadline. The client reconnects without opening a second attempt, and late edits cannot replace the answers saved before the deadline.
 
 On resume, the client compares each local edit with the last known server answers and the current attempt. Independent changes are combined. If both copies changed the same answer differently, the server choice stays selected and the exam screen marks the local alternative for review. Older drafts lack a baseline, so differing choices also require review.
 
 The desktop client keeps a local draft until Core confirms the attempt ID and the latest answers. Rapid edits are combined while a save is in progress. The five-second timer retries unconfirmed changes and skips unchanged answers after confirmation. Heartbeats continue independently.
 
-The [Qt answer tests](../Client/tests/answer_sync_test.cpp) interrupt a response mid-transfer, replay a draft after restarting the sync component and deliver an old acknowledgement during a new attempt. They also check that a damaged draft leaves the server answers intact. A local draft cannot extend an exam deadline. Core grades the answers it received in time.
+The [Qt answer tests](../../Client/tests/answer_sync_test.cpp) interrupt a response mid-transfer, replay a draft after restarting the sync component and deliver an old acknowledgement during a new attempt. They also check that a damaged draft leaves the server answers intact. A local draft cannot extend an exam deadline. Core grades the answers it received in time.
 
 **30 attempts across three groups of ten** ran on the same API, Inference and PostgreSQL containers. Each group took a one-minute synthetic exam with 100 questions and a 20-second pause after submission. Across the three groups, the test checked 3,000 answers, 1,800 frames and 1,350 audio packets. After the last group finished, it downloaded **all 120 MP4 files and 30 previews again** and verified their SHA-256 hashes.
 
@@ -151,7 +151,7 @@ The [Qt answer tests](../Client/tests/answer_sync_test.cpp) interrupt a response
 | 2 | 864 ms | 322 ms | 4 of 600 |
 | 3 | 820 ms | 297 ms | 1 of 600 |
 
-The [restart test](../tests/test_inference_restart.py) stops the disposable Inference container between captured frames. Core accepts an answer and an MP4 while AI is offline. After restart, the test sends the next frame twice and checks for a single observation with the correct evidence. This exercises a restart of the same container with its state intact.
+The [restart test](../../tests/test_inference_restart.py) stops the disposable Inference container between captured frames. Core accepts an answer and an MP4 while AI is offline. After restart, the test sends the next frame twice and checks for a single observation with the correct evidence. This exercises a restart of the same container with its state intact.
 
 ```powershell
 $env:INFERENCE_CPU_THREADS = '2'
@@ -159,7 +159,7 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -Cohorts 3 -Ques
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
 ```
 
-The [Qt upload queue tests](../Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
+The [Qt upload queue tests](../../Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
 
 Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.
 
@@ -197,7 +197,7 @@ $load = @{ Students = 10; Cohorts = 3; Questions = 100; ChunkSeconds = 15; Coold
 
 ## Archive queries
 
-The [archive endpoint](../Core/Core/Controllers/Reports/ReportArchiveController.cs) was measured on a local Docker deployment with PostgreSQL 16. Synthetic data covered 5,000 students in ten groups and 90,000 finished attempts across six exams. Each student had three attempts per exam. The selected group had 500 students, half awaiting review.
+The [archive endpoint](../../Core/Core/Controllers/Reports/ReportArchiveController.cs) was measured on a local Docker deployment with PostgreSQL 16. Synthetic data covered 5,000 students in ten groups and 90,000 finished attempts across six exams. Each student had three attempts per exam. The selected group had 500 students, half awaiting review.
 
 The comparison below uses the same data before and after adding `IX_Sessions_Archive` on exam ID, student ID, start time descending and attempt ID descending. The index used about 5 MiB on this dataset. It adds storage and write work to the database.
 
@@ -210,4 +210,4 @@ The comparison below uses the same data before and after adding `IX_Sessions_Arc
 
 Each single-request figure is the median of 11 calls after warming up the endpoint. The parallel run alternated the two queries over 24 calls with four workers. Checks covered the group totals, filtered count and 150 attempts on each page. Timings include local HTTP and JSON decoding. Browser rendering, simultaneous exam traffic and database writes were outside this test.
 
-The [Core contract tests](../tests/test_core_contract.py) check paging, search, access and response fields against a disposable database. They verify behaviour and do not recreate this benchmark.
+The [Core contract tests](../../tests/test_core_contract.py) check paging, search, access and response fields against a disposable database. They verify behaviour and do not recreate this benchmark.
