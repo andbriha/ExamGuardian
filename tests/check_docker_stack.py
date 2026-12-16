@@ -4,6 +4,7 @@ Run with a Python environment containing cryptography. Uses only loopback port
 55443 and fresh project volumes; does not touch development/production data.
 """
 import datetime
+import hashlib
 import http.client
 import json
 from pathlib import Path
@@ -57,7 +58,8 @@ def main():
                 'volumes': ['images:/app/images', 'state:/app/state', 'models:/home/app/.deepface']},
             'nginx': {'image': 'examguardian-monitor-hardening:local', 'ports': ['127.0.0.1:55443:443'],
                       'networks': {'default': {'ipv4_address': proxy}},
-                      'volumes': [f'{ROOT / "monitor/nginx.tls.conf"}:/etc/nginx/conf.d/default.conf:ro', f'{folder}:/etc/nginx/tls:ro']},
+                      'volumes': [f'{ROOT / "monitor/nginx.tls.conf"}:/etc/nginx/conf.d/default.conf:ro', f'{folder}:/etc/nginx/tls:ro',
+                                  f'{ROOT / "Landing"}:/usr/share/nginx/html/landing:ro']},
         }, 'volumes': {name: {} for name in ['keys', 'images', 'state', 'models']},
             'networks': {'default': {'ipam': {'config': [{'subnet': '172.29.231.0/24'}]}}}}
         compose_file = folder / 'compose.json'
@@ -115,6 +117,18 @@ def main():
                 except OSError: time.sleep(.2)
             assert status == 200 and b'<app-root' in page
             assert headers.get('Strict-Transport-Security') == 'max-age=31536000'
+            status, _, portal = request('/landing/')
+            assert status == 200
+            manifest = json.loads((ROOT / 'Landing/release-manifest_Prod.json').read_text(encoding='utf-8-sig'))
+            assert manifest['flavor'] == 'production'
+            package_hashes = {entry['path']: entry['sha256'].lower() for entry in manifest['files']}
+            for kind, extension in [('Setup', 'exe'), ('Client', 'zip')]:
+                link = f'Online_Proctoring_System_{kind}.{extension}'
+                assert link.encode() in portal, link
+                status, _, package = request('/landing/' + link)
+                assert status == 200, link
+                assert hashlib.sha256(package).hexdigest() == package_hashes[f'ExamGuardian_{kind}_Prod.{extension}'], link
+                assert request(f'/landing/ExamGuardian_{kind}_Dev.{extension}')[0] == 404
             status, headers, body = request('/api/Auth/login', {'login': 'admin', 'password': password})
             assert status == 200, body
             cookie = headers['Set-Cookie']
@@ -134,7 +148,7 @@ def main():
             assert request('/api/Auth/logout', {}, token=token)[0] == 204
             assert request(path, token=token)[0] == 401
             assert request('/verify/capabilities')[0] == 200
-            print('PASS: production migration, non-root model readiness, HTTPS monitor, secure cookies, refresh, real AI challenge and logout revocation.', flush=True)
+            print('PASS: production migration, non-root model readiness, HTTPS monitor, production downloads, secure cookies, refresh, real AI challenge and logout revocation.', flush=True)
         except Exception:
             print(compose('logs', '--tail', '70', check=False).stdout, flush=True)
             raise
