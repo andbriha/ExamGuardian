@@ -17,17 +17,17 @@ public:
     void start(int sessionOffset, int batchSeconds = 5) {
         stop(); m_batchSeconds = std::clamp(batchSeconds, 1, 5); m_samplesProcessed = 0; m_offset = sessionOffset; m_clock.start();
         const auto device = QMediaDevices::defaultAudioInput();
-        if (device.isNull()) { emit unavailable("Мікрофон недоступний"); return; }
+        if (device.isNull()) { emit unavailable("Microphone unavailable"); return; }
         m_format = device.preferredFormat();
         if (m_format.sampleRate() <= 0 || m_format.channelCount() <= 0 || m_format.sampleFormat() == QAudioFormat::Unknown) {
-            emit unavailable("Формат мікрофона не підтримується"); return;
+            emit unavailable("Microphone format is not supported"); return;
         }
         m_resampler.reset(m_format.sampleRate());
         m_source = new QAudioSource(device,m_format,this);
         auto *input = m_source->start();
-        if (!input) { stop(); emit unavailable("Не вдалося відкрити аудіоканал"); return; }
+        if (!input) { stop(); emit unavailable("Could not open the audio channel"); return; }
         connect(m_source,&QAudioSource::stateChanged,this,[this](QAudio::State state) {
-            if (state == QAudio::StoppedState && m_source && m_source->error() != QAudio::NoError) emit unavailable("Аудіоаналіз перервано");
+            if (state == QAudio::StoppedState && m_source && m_source->error() != QAudio::NoError) emit unavailable("Audio analysis interrupted");
         });
         connect(input,&QIODevice::readyRead,this,[this,input,source=m_source] {
             if (source != m_source) return;

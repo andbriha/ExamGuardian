@@ -47,7 +47,7 @@ Item {
         recorder: MediaRecorder {
             id: cameraWriter
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Запис камери не підтверджено: " + errorString)
+                capture.failed("Camera recording not confirmed: " + errorString)
             }
         }
     }
@@ -95,14 +95,14 @@ Item {
             screen: capture.targetScreen
             active: capture.recording
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Запис екрана недоступний: " + errorString)
+                capture.failed("Screen recording unavailable: " + errorString)
             }
         }
         recorder: MediaRecorder {
             id: screenWriter
             videoFrameRate: 5
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Запис екрана не підтверджено: " + errorString)
+                capture.failed("Screen recording not confirmed: " + errorString)
             }
         }
     }

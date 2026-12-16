@@ -12,7 +12,7 @@ AuthService::AuthService(QObject *parent) : QObject(parent) {
 }
 
 void AuthService::login(const QString &login, const QString &password, const QString &baseUrl) {
-    if (!allowedClientOrigin(QUrl(baseUrl))) { emit loginFailed("Потрібна HTTPS-адреса сервера з дійсним сертифікатом."); return; }
+    if (!allowedClientOrigin(QUrl(baseUrl))) { emit loginFailed("Required HTTPS server address with a valid certificate."); return; }
     QNetworkRequest request(QUrl(baseUrl + "/api/Auth/login"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
@@ -33,13 +33,13 @@ void AuthService::login(const QString &login, const QString &password, const QSt
         QJsonObject   root = doc.object();
 
         if (!root["succeeded"].toBool()) {
-            emit loginFailed("Невірний логін або пароль");
+            emit loginFailed("Invalid username or password");
             reply->deleteLater();
             return;
         }
 
         QJsonObject resp = root["response"].toObject();
-        if (resp["protocolVersion"].toInt() < 4) { emit loginFailed("Версія сервера несумісна. Оновіть API та AI разом із клієнтом."); reply->deleteLater(); return; }
+        if (resp["protocolVersion"].toInt() < 4) { emit loginFailed("Incompatible server version. Update API and AI together with the client."); reply->deleteLater(); return; }
         UserCredentials creds;
         creds.accessToken = resp["accessToken"].toString();
         creds.login       = resp["login"].toString();
@@ -52,7 +52,7 @@ void AuthService::login(const QString &login, const QString &password, const QSt
 }
 
 void AuthService::refresh(const QString &baseUrl) {
-    if (!allowedClientOrigin(QUrl(baseUrl))) { emit loginFailed("Адреса сервера не відповідає політиці HTTPS."); return; }
+    if (!allowedClientOrigin(QUrl(baseUrl))) { emit loginFailed("The server address does not comply with the policy HTTPS."); return; }
     QNetworkRequest request(QUrl(baseUrl + "/api/Auth/refresh"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
@@ -67,7 +67,7 @@ void AuthService::refresh(const QString &baseUrl) {
                 reply->deleteLater();
                 return;
             }
-            emit loginFailed("Сесія закінчилась, увійдіть знову");
+            emit loginFailed("Session expired; sign in again");
             reply->deleteLater();
             return;
         }
@@ -76,13 +76,13 @@ void AuthService::refresh(const QString &baseUrl) {
         QJsonObject   root = doc.object();
 
         if (!root["succeeded"].toBool()) {
-            emit loginFailed("Токен недійсний");
+            emit loginFailed("Invalid token");
             reply->deleteLater();
             return;
         }
 
         QJsonObject resp = root["response"].toObject();
-        if (resp["protocolVersion"].toInt() < 4) { emit loginFailed("Версія сервера несумісна. Оновіть API та AI разом із клієнтом."); reply->deleteLater(); return; }
+        if (resp["protocolVersion"].toInt() < 4) { emit loginFailed("Incompatible server version. Update API and AI together with the client."); reply->deleteLater(); return; }
         UserCredentials creds;
         creds.accessToken = resp["accessToken"].toString();
         creds.login       = resp["login"].toString();

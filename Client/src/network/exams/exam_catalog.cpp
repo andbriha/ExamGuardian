@@ -50,8 +50,8 @@ void ExamCatalog::refresh(const QString &token) {
             }
             emit loaded();
         } else {
-            emit loadFailed(QStringLiteral("Не вдалося оновити список. Перевірте з’єднання із сервером; повторна "
-                                           "спроба відбудеться автоматично."));
+            emit loadFailed(QStringLiteral(
+                "Could not refresh the list. Check your server connection; retry will happen automatically."));
         }
         reply->deleteLater();
     });

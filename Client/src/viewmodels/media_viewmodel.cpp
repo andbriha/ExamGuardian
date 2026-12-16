@@ -53,7 +53,7 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
 }
 
 void MediaViewModel::startVerificationSession() {
-    // Токен вже має бути встановлений в m_mlApi перед цим викликом (при логіні)
+    // The token must already be set in m_mlApi before this call (during login)
     stopVerificationSession();
     m_audio.beginVerification();
     m_media.startVerificationSession();

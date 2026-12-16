@@ -21,7 +21,7 @@ void ProcessViewModel::runFullScan() {
     m_multipleMonitors = m_envDetector.hasMultipleMonitors();
     m_suspiciousAudio  = m_envDetector.getSuspiciousAudioDevices();
 
-    // Безпечно тільки якщо немає заборонених додатків, підроблених процесів, VM або віртуальних камер
+    // Safe only when there are no prohibited applications, spoofed processes, VM or virtual cameras
     m_isSafe = m_suspiciousApps.isEmpty() &&
                m_spoofedProcesses.isEmpty() &&
                !m_isVmDetected &&

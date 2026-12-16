@@ -6,10 +6,10 @@ ExamAudioSession::ExamAudioSession(QObject *parent) : QObject(parent) {
         m_audio.stop();
         emit pronunciationPlayingChanged(active);
         if (!active && m_mode == Mode::Verification) m_audio.start(0, 1);
-        emit verificationAudioStatus(active ? "Слухайте зразок. Мікрофон призупинено." : "Тепер повторіть склади самостійно.");
+        emit verificationAudioStatus(active ? "Listen to the sample. Microphone paused." : "Now repeat the syllables yourself.");
     });
     connect(&m_pronunciation, &PronunciationPlayer::unavailable, this, [this] {
-        emit verificationAudioStatus("Не вдалося відтворити зразок. Перевірте вихід звуку.");
+        emit verificationAudioStatus("Could not play the sample. Check the audio output.");
     });
     connect(&m_audio, &AudioCapture::captured, this, [this](const QByteArray &pcm, int seconds) {
         if (m_mode == Mode::Verification && !m_pronunciationPlaying) {
@@ -32,7 +32,7 @@ ExamAudioSession::ExamAudioSession(QObject *parent) : QObject(parent) {
 void ExamAudioSession::beginVerification() {
     stopMonitoring();
     m_mode = Mode::Verification;
-    emit verificationAudioStatus("Мікрофон: очікуємо завдання сервера");
+    emit verificationAudioStatus("Microphone: waiting for a server challenge");
 }
 
 void ExamAudioSession::endVerification() {

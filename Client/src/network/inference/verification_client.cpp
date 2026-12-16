@@ -33,7 +33,7 @@ void VerificationClient::suspendVerificationAudio(bool suspended) {
 void VerificationClient::setVerificationTask(const QString &task) {
     m_verificationAudioBuffer.clear();
     ++m_verificationAudioStep;
-    emit verificationAudioStatus("Мікрофон готовий. Спочатку дочекайтеся підказки до завдання.");
+    emit verificationAudioStatus("Microphone ready. Wait for the challenge prompt first.");
     emit challengeReceived(task);
 }
 
@@ -60,13 +60,13 @@ void VerificationClient::fetchChallenge() {
             QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
             m_challengeId = doc.object()["challenge_id"].toString();
             QString task = doc.object()["task"].toString();
-            if (doc.object()["protocol_version"].toInt() != 4 || m_challengeId.isEmpty() || (!QStringList{"turn_left", "turn_right", "nod", "look_up", "smile", "open_mouth", "close_eyes"}.contains(task))) emit verificationError(QString("Версії перевірки не збігаються: клієнт 4, сервер %1 (%2). Перезапустіть AI-сервіс та оновіть клієнт.").arg(doc.object()["protocol_version"].toInt()).arg(clientServerUrl()));
+            if (doc.object()["protocol_version"].toInt() != 4 || m_challengeId.isEmpty() || (!QStringList{"turn_left", "turn_right", "nod", "look_up", "smile", "open_mouth", "close_eyes"}.contains(task))) emit verificationError(QString("Verification version mismatch: client 4, server %1 (%2). Restart the AI-service and update the client.").arg(doc.object()["protocol_version"].toInt()).arg(clientServerUrl()));
             else {
                 emit verificationProgress(doc.object()["step"].toInt(1), doc.object()["total_steps"].toInt(3));
                 setVerificationTask(task);
             }
         } else {
-            emit verificationError("Не вдалося отримати завдання. Перевірте з’єднання та спробуйте повторно.");
+            emit verificationError("Could not retrieve the challenge. Check your connection and try again.");
         }
         reply->deleteLater();
     });
@@ -85,7 +85,7 @@ void VerificationClient::fetchDevelopmentAdmission(quint64 epoch) {
         const auto body = QJsonDocument::fromJson(reply->readAll()).object();
         const auto token = body["admissionToken"].toString();
         if (reply->error() != QNetworkReply::NoError || token.isEmpty() || !body["identityVerificationSkipped"].toBool()) {
-            emit verificationError("DEV-пропуск не дозволений сервером. Увімкніть його на DEV-сервері або вимкніть перемикач і пройдіть звичайну перевірку.");
+            emit verificationError("DEV-skipping is not allowed by the server. Enable it on the DEV-server or turn off the switch and complete normal verification.");
         } else {
             emit admissionReceived(token);
             emit verificationFinished(true, "development", "identity_skipped", 0);
@@ -151,7 +151,7 @@ void VerificationClient::sendVerificationFrame(const QImage &currentFrame, const
         } else if ((reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429 || reply->error() == QNetworkReply::TimeoutError || reply->error() == QNetworkReply::TemporaryNetworkFailureError) && ++m_verificationFailures <= 3) {
             emit verificationFinished(false, "liveness", "server_busy", 0);
         } else {
-            emit verificationError("Перевірку не підтверджено або завдання закінчилося. Запросіть нове завдання.");
+            emit verificationError("Verification not confirmed or the challenge expired. Request a new challenge.");
         }
         reply->deleteLater();
     });
@@ -159,7 +159,7 @@ void VerificationClient::sendVerificationFrame(const QImage &currentFrame, const
 
 void VerificationClient::sendVerificationAudio(const QByteArray &pcm) {
     if (m_verificationAudioSuspended || m_challengeId.isEmpty() || pcm.isEmpty()) return;
-    if (!m_verificationAudioBuffer.append(pcm)) emit verificationAudioStatus("Звук надходить швидше, ніж обробляється. Зробіть паузу й повторіть фразу.");
+    if (!m_verificationAudioBuffer.append(pcm)) emit verificationAudioStatus("Audio is arriving faster than it can be processed. Pause and repeat the phrase.");
     flushVerificationAudio();
 }
 
@@ -190,22 +190,22 @@ void VerificationClient::flushVerificationAudio() {
         if (reply->error() == QNetworkReply::NoError) {
             const auto result = QJsonDocument::fromJson(reply->readAll()).object();
             if (result.contains("speech_ready")) {
-                if (!result["speech_ready"].toBool()) emit verificationAudioStatus("Спочатку дивіться прямо. Фразу скажіть після підказки.");
-                else if (result["phrase_matched"].toBool()) emit verificationAudioStatus("Фразу підтверджено. Дивіться прямо в камеру.");
+                if (!result["speech_ready"].toBool()) emit verificationAudioStatus("Look straight ahead first. Say the phrase after the prompt.");
+                else if (result["phrase_matched"].toBool()) emit verificationAudioStatus("Phrase confirmed. Look straight at the camera.");
                 else if (result["transcript"].toString().isEmpty()) emit verificationAudioStatus(
-                    result["speech_detected"].toBool() ? "Слухаємо… Договоріть усі склади та зробіть коротку паузу."
-                    : "Мовлення ще не чути. Скажіть показані склади звичайним голосом, близько до мікрофона.");
-                else emit verificationAudioStatus("Почули: «" + result["transcript"].toString() + "». Договоріть фразу. Якщо звуки розпізнано неправильно — повторіть після паузи.");
+                    result["speech_detected"].toBool() ? "Listening… Finish all syllables and pause briefly."
+                    : "No speech heard yet. Say the displayed syllables in your normal voice, close to the microphone.");
+                else emit verificationAudioStatus("Heard: «" + result["transcript"].toString() + "». Finish the phrase. If sounds were recognized incorrectly, repeat after a pause.");
                 reply->deleteLater();
                 flushVerificationAudio();
                 return;
             }
             emit verificationAudioStatus(result["speech_detected"].toBool()
-                ? "Мікрофон: мовлення виявлено (зміст фрази не перевіряється)"
-                : "Мікрофон працює. Мовлення не виявлено.");
+                ? "Microphone: speech detected (phrase content is not checked)"
+                : "Microphone is working. No speech detected.");
         } else {
             m_verificationAudioBuffer.clear();
-            emit verificationAudioStatus("Звук не доставлено. Дочекайтеся з’єднання та повторіть фразу; перевірку не зараховано.");
+            emit verificationAudioStatus("Audio was not delivered. Wait for the connection and repeat the phrase; verification has not been accepted.");
         }
         reply->deleteLater();
         flushVerificationAudio();

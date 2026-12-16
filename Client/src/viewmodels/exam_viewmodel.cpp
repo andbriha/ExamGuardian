@@ -34,7 +34,7 @@ ExamViewModel::ExamViewModel(QObject *parent)
     });
     connect(&m_auth, &AuthService::loginSucceeded,
             this, [this](const UserCredentials &creds) {
-                if (creds.role != "Student") { emit loginFailed("Для складання іспиту використайте обліковий запис студента."); return; }
+                if (creds.role != "Student") { emit loginFailed("Use a student account to take the exam."); return; }
                 const bool initialLogin = m_token.isEmpty();
                 m_login = creds.login;
                 m_role  = creds.role;
@@ -59,7 +59,7 @@ bool ExamViewModel::setKeyBlock(bool enable) {
     if(enable && DevelopmentViewModel::current && DevelopmentViewModel::current->bypass("keyboardHooks")) enable=false;
 #endif
     const bool installed = m_inputBlocker.setKeyBlock(enable);
-    if (!installed) emit examLoadFailed("Не вдалося встановити блокування середовища. Linux потребує X11.");
+    if (!installed) emit examLoadFailed("Could not lock the environment. Linux requires X11.");
     return installed;
 }
 
@@ -94,7 +94,7 @@ void ExamViewModel::playQuestionAudio(int questionId) {
 
 void ExamViewModel::loadExam() {
     m_listening.stop();
-    if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Спочатку оберіть іспит та пройдіть перевірку особи."); return; }
+    if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Select an exam and complete identity verification first."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
@@ -116,7 +116,7 @@ void ExamViewModel::loadExam() {
 #endif
         m_attemptToken = session["attemptToken"].toString();
         m_evidenceToken = session["evidenceToken"].toString();
-        if (m_sessionId <= 0 || m_attemptToken.isEmpty() || m_evidenceToken.isEmpty()) { emit examLoadFailed("Сервер не підтвердив спробу."); reply->deleteLater(); return; }
+        if (m_sessionId <= 0 || m_attemptToken.isEmpty() || m_evidenceToken.isEmpty()) { emit examLoadFailed("The server did not confirm the attempt."); reply->deleteLater(); return; }
         m_examStartTime = QDateTime::fromString(session["startTime"].toString(), Qt::ISODateWithMs);
         const auto serverTime = QDateTime::fromString(session["serverTimeUtc"].toString(), Qt::ISODateWithMs);
         const auto deadline = QDateTime::fromString(session["deadlineUtc"].toString(), Qt::ISODateWithMs);
@@ -143,7 +143,7 @@ void ExamViewModel::loadExam() {
             m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
             m_examTitle = exam["title"].toString();
             m_questions = exam["questions"].toArray().toVariantList();
-            if (m_questions.isEmpty()) emit examLoadFailed("В іспиті немає доступних запитань.");
+            if (m_questions.isEmpty()) emit examLoadFailed("There are no available questions in this exam.");
             else emit examLoaded();
             detailReply->deleteLater();
         });
@@ -178,7 +178,7 @@ void ExamViewModel::heartbeat() {
 
 void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     if (m_token.isEmpty()) {
-        emit submitFinished(false, "Немає авторизації. Відповіді не передано.");
+        emit submitFinished(false, "Not authenticated. Answers were not submitted.");
         return;
     }
 
@@ -217,13 +217,13 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
                 return;
             }
             if (!session["scoreCalculated"].toBool()) {
-                emit submitFinished(true,"Спробу завершено без розрахованого бала. Результат потребує розбору викладача.");
+                emit submitFinished(true,"The attempt ended without a calculated score. The result requires teacher review.");
                 reply->deleteLater(); return;
             }
             int score = doc.object()["score"].toInt();
             int total = m_questions.size();
             emit examScoreReceived(score, total);
-            emit submitFinished(true, QString("Відповіді прийнято. Результат: %1 / 100. Висновок прокторингу надасть викладач.").arg(score));
+            emit submitFinished(true, QString("Answers accepted. Result: %1 / 100. The teacher will provide the proctoring verdict.").arg(score));
         } else {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403) {
                 m_submitted = true;

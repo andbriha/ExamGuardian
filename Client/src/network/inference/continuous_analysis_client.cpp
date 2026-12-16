@@ -83,12 +83,12 @@ void ContinuousAnalysisClient::postFrame(const QByteArray &imageBytes, int relat
             && result["violation"].isBool()) {
             if (result["violation"].toBool()) {
                 emit violationDetected("anomaly_detected");
-                emit continuousAnalysisFinished(false, "Знайдено порушення!");
+                emit continuousAnalysisFinished(false, "Violation detected!");
             } else {
-                emit continuousAnalysisFinished(true, "Кадр проаналізовано. Автоматичних сигналів немає.");
+                emit continuousAnalysisFinished(true, "Frame analyzed. No automated signals.");
             }
         } else {
-            emit continuousAnalysisFinished(false, "Аналіз недоступний. Дані очікують перевірки.");
+            emit continuousAnalysisFinished(false, "Analysis unavailable. Data awaits review.");
         }
     });
 }
@@ -118,7 +118,7 @@ void ContinuousAnalysisClient::flushContinuousAudio() {
     connect(reply,&QNetworkReply::finished,this,[this,reply,epoch] {
         if (epoch!=m_analysisEpoch) { reply->deleteLater(); return; }
         m_audioPending=false;
-        if (reply->error()!=QNetworkReply::NoError) emit continuousAnalysisFinished(false,"Аудіоаналіз недоступний. Запис залишається матеріалом для перевірки.");
+        if (reply->error()!=QNetworkReply::NoError) emit continuousAnalysisFinished(false,"Audio analysis unavailable. The recording remains available for review.");
         reply->deleteLater();
         flushContinuousAudio();
     });

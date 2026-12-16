@@ -115,7 +115,7 @@ private:
 
     QVariantList m_questions;
     int m_durationSeconds = 3600;
-    QString m_examTitle = "Завантаження іспиту...";
+    QString m_examTitle = "Loading exam...";
     QVariantMap m_savedAnswers;
     AnswerSync m_answerSync;
     bool m_submitted = false;
