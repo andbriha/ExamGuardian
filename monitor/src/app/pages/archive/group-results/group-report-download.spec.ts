@@ -14,7 +14,7 @@ describe('Group report preview',()=>{
   });
   it('does not offer a file containing no published marks',()=>{
     const fixture=TestBed.createComponent(GroupReportDownloadComponent),c=fixture.componentInstance,h=TestBed.inject(HttpTestingController);
-    c.group='A';c.examId=12;c.prepare();h.expectOne(r=>r.url.endsWith('/group-results')).flush({group:'A',exam:'Exam',students:[{name:'One',status:'На перевірці',grade:null,categories:[]}]});
+    c.group='A';c.examId=12;c.prepare();h.expectOne(r=>r.url.endsWith('/group-results')).flush({group:'A',exam:'Exam',students:[{name:'One',status:'Under review',grade:null,categories:[]}]});
     c.download();h.expectNone(r=>r.params.get('format')==='pdf');expect(c.approved).toBe(0);
   });
 });

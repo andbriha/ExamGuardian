@@ -7,20 +7,25 @@ title: "Run an exam"
 
 For examiners and organizers. This guide follows one exam from participant preparation to a reviewed result. If the server is not running yet, complete [Launch: dev & production](/start) first.
 
-**On this page:** [Prepare](#1-prepare-participants) · [Configure](#2-configure-the-exam) · [Student admission](#3-prepare-the-student-and-start) · [Monitor](#4-monitor-the-attempt) · [Review](#5-review-and-record-the-outcome)
-
 ## 1. Prepare participants
 
 1. Open `/login` on the **application origin**, and sign in as an examiner.
-2. Open **Students → Add from list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
+2. Open **Students → Import list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
 3. Enroll a JPEG reference photograph for each student. Identity checks compare the student against this enrolled reference.
 4. Provide students with their credentials, the correct server origin, and the matching client installer from `/landing/` on that origin.
 
 **Ready to continue:** the student exists in the intended environment, has a reference photograph, and belongs to the group that will receive the exam. Development and production have separate accounts.
 
+<figure class="guide-example">
+  <a href="/guides/group-members.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Groups page with a group selected and a searchable class list in a new tab">
+    <img src="/guides/group-members.png" width="1366" height="900" loading="lazy" alt="the Groups page with a group selected and a searchable class list" />
+  </a>
+  <figcaption>Example with test data. Searching for a name narrows the list on screen. The credentials action applies to the entire selected group. <a href="/guides/group-members.png">View full size</a></figcaption>
+</figure>
+
 ## 2. Configure the exam
 
-Create an exam with its subject, group, questions, and answer options. Set:
+Open **Exams → Create exam**. Enter the subject and choose the participant group. Check these settings before you add questions.
 
 | Setting | Why it matters |
 |---|---|
@@ -28,61 +33,159 @@ Create an exam with its subject, group, questions, and answer options. Set:
 | Duration | Core enforces the attempt deadline. Reopening a client does not reset it. |
 | Attempt limit | Limits how many attempts the participant can start. |
 | Passing score | Determines the academic outcome from answers. |
+| Built-in text scratchpad | Lets students type temporary notes and calculations during the attempt. Off by default. |
 | Speech, objects, and head-movement policy | Determines which observations are relevant to this exam. |
+
+If you allow the scratchpad, ask students to check their exam listing for the notice before the exam. They can select **Notes** during the exam, hide the panel and reopen it while switching questions. The panel holds up to 8,000 characters. Students must enter their answers separately.
+
+Notes are visible in the screen recording. They stay in memory and disappear when the attempt ends or the app closes, even if the teacher later approves a restart. The scratchpad does not change the rules for paper, phones or head movements. A student may look down because they are tired. Review the surrounding recording before deciding what happened.
 
 The attempt captures the exam definition and policy at start. Do not expect later edits to rewrite an already running attempt.
 
 **Ready to continue:** the student can see the assigned exam at the intended time, and the policy matches the instructions given to participants.
 
+### Listening and multiple answers
+
+For an English listening exercise, write the prompt, choose the answer format and attach an MP3 or WAV under **Listening audio (optional)**. Preview it before saving. The browser converts each clip to mono 16 kHz PCM. Each source file can be up to 32 MiB and three minutes long. The exam can contain up to 12 MiB of converted audio in total.
+
+Students can replay the clip while answering. Switching questions stops playback and clears the clip from memory. Opening it again requires a connection. The exam clock keeps running. If headphones are allowed, ask students to use them. Sound from speakers can trigger microphone observations, so check the context before acting on them.
+
+Choose **Multiple correct answers** for any subject and mark at least two options. Students earn the full question score only when they select every correct option and no others. For example, if A and C are correct, both A alone and A plus B plus C earn zero. You can use this format with or without audio.
+
+Use the updated desktop client for these questions and apply the database migration before creating exams. The QTI importer still accepts only its single-choice subset.
+
+### Short answers, blanks and matching
+
+In the exam builder, choose the format that fits the task. Each format supports an optional listening clip. The student earns the question's full points only when every entry is correct.
+
+- **Short answer** accepts one response. Enter alternatives separated by a vertical bar, for example `colour | color`.
+- **Fill in the blanks** uses three underscores per blank. For `I ___ to school ___ Monday`, enter `went` for the first blank and `on` for the second. Students see numbered blanks in reading order. Use up to ten blanks.
+- **Matching** takes two to ten pairs. Each side must contain distinct items. Students select a match for each item on the left. The server shuffles the right column once per attempt and keeps that order on reconnect.
+
+For short answers and blanks, enter up to eight acceptable spellings per field. Each entry can contain up to 160 characters. Grading ignores case and extra whitespace. Accents and punctuation count. Use a written response instead if a teacher needs to judge meaning or award partial credit.
+
+Apply the **InteractiveQuestions** database migration and update the desktop client before scheduling these exams. Older clients can still start standard single-choice exams. If a client lacks support for the required question formats, the server asks the student to update before consuming an attempt.
+
+### Written responses and instructor grading
+
+Choose **Written response**, enter the prompt and set the maximum points. You can attach audio, for example to ask students to summarize a conversation. The student can type up to 4,000 characters. Scratchpad notes can appear in the screen recording. They are never submitted as an answer.
+
+The desktop client saves text as the student writes. If the local draft and server copy both changed, the student can compare them and choose which to keep. At the deadline only answers already saved on the server count. A disconnected student can lose edits that have not reached the server in time.
+
+1. In **Reports**, find the attempt marked **Awaiting marks** and select **Grade responses**.
+2. Enter whole points for every written response, including zero for a blank answer. Check the marks carefully. **Save final marks** can be used only once per attempt.
+3. The server combines these marks with automatically scored questions. For example, two points out of three on a written answer and one correct one-point question yield 75%.
+4. Review the proctoring evidence separately. Saving marks does not approve an attempt. The examiner must complete grading before accepting the result.
+
+<figure class="guide-example">
+  <a href="/guides/written-marks.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the written response form with points for each question in a new tab">
+    <img src="/guides/written-marks.png" width="1366" height="900" loading="lazy" alt="the written response form with points for each question" />
+  </a>
+  <figcaption>Example with test data. A blank points field still needs a mark. Enter zero to award no points. Check the graded count before saving. <a href="/guides/written-marks.png">View full size</a></figcaption>
+</figure>
+
 ## 3. Prepare the student and start
+
+### Paper and a second camera
+
+In the exam builder, enable **Allow paper and require a second camera to record the desk** for exams that allow handwritten work. Leave it off for a standard face and screen recording. Apply the **DeskCameraPolicy** migration and deploy the updated client, API, monitor and inference worker together.
+
+Before the start time, open **Check two cameras** in the desktop app. Use the default camera for your face and a different camera for the whole sheet and both hands. Move private items and phones out of the picture. Start the preview and select **Use these cameras for paper exams** when both images are live. The local preview does not save or upload video and does not consume an attempt. If either device changes, repeat the check.
+
+During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. A desk camera failure interrupts recording. Contact the instructor if this happens.
+
+In the monitor, select **Desk camera** to compare the same moment with the face and screen views. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other two streams arrived.
+
+With recording review enabled, the worker checks roughly one frame per second of uploaded desk video for possible phones. It uses the existing object detector. The desk view does not require a face. Check flagged intervals and the surrounding footage before deciding. A brief or obscured phone can be missed, and other objects can be mistaken for a phone. Neither a detection nor a downward glance establishes misconduct. The system does not verify what is written on the sheet.
+
+### Start the exam
 
 1. Launch the native client and select the application origin. Use HTTPS for production.
 2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
 3. Close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
 4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records camera/screen evidence.
+5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records the required views.
 
-**If interrupted:** reopen the client with the same account and origin. A verified resume restores saved answers while retaining the original deadline. Pending evidence can continue uploading under its separate, time-limited delivery authorization (seven days).
+**If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
+
+**If the app closes**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If an approved attempt has not resumed by the deadline, access closes. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers.
 
 ## 4. Monitor the attempt
 
-Use the examiner panel to inspect attempt state, connection status, previews, and observations. The panel uses REST polling; it is not a live WebSocket video feed. Camera analysis, audio analysis, and recording delivery are separate statuses.
+Open **Live monitoring → Monitor sessions**. Search for a student or session ID. Check the timestamp on the latest camera image. The panel refreshes periodically, so a preview can be older than the current moment.
+
+<figure class="guide-example">
+  <a href="/guides/live-monitor.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the session list, recording player and observation queue in a new tab">
+    <img src="/guides/live-monitor.png" width="1366" height="850" loading="lazy" alt="the session list, recording player and observation queue" />
+  </a>
+  <figcaption>Example with test data. Waiting for a recording can be normal during the first minute. Check camera analysis, audio analysis and recording delivery separately. <a href="/guides/live-monitor.png">View full size</a></figcaption>
+</figure>
 
 AI analyzes submitted frames and audio samples. An observation is a prompt to inspect context, not an automatic integrity verdict. Speech activity does not identify a speaker, and objects outside the camera image cannot be detected.
+
+A frozen picture can mean the network stopped delivering updates. If a student requests a restart, read the explanation, check any attachment and compare the available face, screen and desk recordings. Record a reason for your decision. Closing access also blocks unused attempts at that exam.
 
 After submission or expiry, inspect the evidence manifest and available camera/screen recordings. A submitted exam can still have pending evidence deliveries.
 
 ## 5. Review and record the outcome
 
-Keep the three outcomes separate:
+Open **Reports**, choose the group and exam, then search by name or login. Each page shows up to 50 students. A student who never started still has a row. If a student has several attempts, the latest one determines the displayed result, even when an older attempt earned a higher score.
+
+Use **Only pending decisions** to find finished attempts awaiting review. The summary counts always refer to the full group. For example, a group of 80 may show 12 pending rows while the summary still shows 80 students.
+
+Check these three outcomes independently.
 
 | Outcome | What to inspect |
 |---|---|
 | Academic score | Saved answers and calculated score |
-| Evidence delivery | Delivered, Partial, Pending, or Unknown coverage; gaps in camera/screen recordings |
+| Evidence delivery | Check delivery status and gaps in every required view, including the desk for paper exams |
 | Integrity verdict | Examiner decision based on observations and available evidence |
 
-Confirm or dismiss observations after reviewing context. The review rules require:
+Confirm or dismiss observations after reviewing context. Choose a decision that the evidence supports.
 
-- **Accepted:** complete delivered evidence and dismissed observations.
-- **Rejected:** a confirmed observation.
-- **Inconclusive:** insufficient evidence to reach a supported conclusion.
+- **Accepted** requires completed grading, full delivery and resolution of every observation as a detection error or permitted behavior. Check flagged recordings and approved interruptions when prompted. A DEV bypass attempt cannot be accepted.
+- **Rejected** requires a confirmed observation.
+- **Inconclusive** records that the available evidence cannot support a decision.
+- **Close access** prevents the student from continuing or using remaining attempts for this exam. Check that you are reviewing the latest attempt.
 
-Delivered describes file/time coverage; it does not guarantee a useful camera image. Late recordings or observations can return an attempt to review without changing its academic score.
+**Recordings delivered** in Live monitoring and **Fully delivered** in Reports describe file and time coverage. Check picture quality separately. Late recordings or observations can return an attempt to review without changing its academic score.
 
-Open **Archive & Reports → Review and decide** for the selected attempt. The form loads its current evidence state, pending/confirmed observation counts and decision history. Follow the materials link to review recordings and dismiss or confirm signals. Refresh the attempt before saving, choose a verdict and provide a reason (up to 2,000 characters). The server rechecks eligibility when saving; a conflict preserves your entered reason. Review history records the reviewer ID and time.
+Choose **Review** beside the finished attempt. The form loads its current evidence state, pending/confirmed observation counts and decision history. Follow the materials link to review recordings and dismiss or confirm signals. Refresh the attempt before saving, choose a verdict and provide a reason (up to 2,000 characters). The server rechecks eligibility when saving; a conflict preserves your entered reason. Review history records the reviewer ID and time.
 
-Individual attempt details can still be printed through the browser. For a group document, use the PDF workflow below.
+If someone else reviews the same observation while you are editing, refresh the observation and compare their decision with your draft. The panel keeps your explanation. If a save succeeded but the refresh failed, retry the refresh before submitting any new decision.
 
-## 6. Export approved grades to Moodle
+Choose the report for a finished attempt to print it. For an internal spreadsheet, download the group CSV. It includes the entire group across all pages, even when you have a search or filter active. It can contain unapproved results and test attempts. Use the separate approved-grade CSV for your LMS or the group PDF below for sharing.
 
-In **Archive & Reports → Export grades**, choose a student group first. Only exams with at least one exportable grade appear; each shows its ID, date, eligible count and excluded count. Download CSV from that exam card. An empty group view explains why results are unavailable. Refresh availability after reviewing attempts. Group membership is the student’s current group, not a historical group snapshot. The file contains `username,grade` in UTF-8, comma-separated, with scores on a 0–100 scale.
+## 6. Export approved grades to an LMS
 
-Only the latest attempt per student is considered. It must be finished with a calculated result, Accepted, have delivered evidence (or media expired under the retention policy after review) and no undismissed observations. A newer pending or rejected attempt excludes that student; an older approved score is not substituted. An empty eligible set produces an explanation instead of an empty file. New evidence can invalidate eligibility after download, so regenerate the file immediately before importing it.
+ExamGuardian downloads a CSV file that you import into your learning management system (LMS). The two systems do not sync automatically. Before the exam, check whether your gradebook can match accounts by username and accept numeric scores from 0 to 100. If it requires a different identifier, arrange a verified mapping with your institution before importing grades.
 
-In Moodle, open the course gradebook, choose **Import → CSV**, select UTF-8 and comma as the separator, and map `username` to the matching Moodle username and `grade` to the intended grade item (maximum 100). Usernames must match in both systems; the export does not create Moodle users or enrollments. Check Moodle’s preview before completing the import. Importing grades can override existing activity grades. See [Moodle grade import](https://docs.moodle.org/502/en/Grade_import).
+### Download the right file
 
-This is a downloadable CSV workflow, not automatic Moodle synchronization. Other systems can consume the same two columns if they support identifier/grade mapping. Attempts with formula-like or control-character logins are excluded with an explanation rather than silently changing identifiers.
+1. Open **Reports → Grade export** and select the students’ current group. Group membership may have changed since the exam.
+2. Find the exam by ID and date. Check the eligible and excluded counts. Only exams with at least one eligible grade appear. If the list is empty, check the reasons shown for the group.
+3. Download the CSV from the exam card. Use a fresh export immediately before import because new evidence or a revised decision can change eligibility.
+
+The file uses UTF-8, commas and a decimal point. For example, two approved results might look like this.
+
+```csv
+username,grade
+"student01",87.5
+"student02",100
+```
+
+### Map and check the columns
+
+| CSV column | Gradebook destination | Check in the import preview |
+| --- | --- | --- |
+| `username` | Existing student account | Each login matches exactly one intended student. Preserve leading zeros. |
+| `grade` | The grade item for this exam | The maximum is 100 and fractional grades keep their value. |
+
+Compare the matched row count with the eligible count. Check for unmatched accounts, duplicates and changes to existing grades before confirming. The export contains no account creation or enrollment instructions. If your gradebook cannot preview changes, test with a practice course first.
+
+### Why a grade may be missing
+
+Only the latest attempt counts. A newer pending or rejected attempt prevents an older approved grade from appearing. The latest attempt must be finished, scored and **Accepted**, with identity verification enabled, no unresolved observations and evidence marked **Delivered** or **Expired** under the retention policy. Blank usernames, control characters and logins starting with `=`, `+`, `-` or `@` after leading whitespace also prevent export. Check the exclusion reason, resolve it and refresh the list before downloading again.
 
 ## 7. Import existing QTI questions
 
@@ -114,12 +217,13 @@ QTI 1.2/3.0, multiple-response questions, partial credit, custom scoring, adapti
 
 True/false is stored and scored through the existing two-option answer contract, so both the native Qt client and server use the same grading path. The builder locks the two answer labels; the teacher selects the correct one. QTI fixtures: `tests/fixtures/qti-single-choice.xml` and `tests/fixtures/qti-true-false.xml`.
 
-Implementation is separated into a package reader, an `IQtiItemParser` interface and a choice-item parser. New interactions can add a parser without embedding archive handling in controllers. Export eligibility and CSV serialization live in a service shared by catalog and download; the group-driven export UI has its own Angular component.
 
 
 ## 8. Import a class and download its access sheet
 
-Use **Students → Add from list**, or the same action inside a selected group. The downloadable template has columns `full_name,username`; only the full name is required. A plain list of names, one per line, also works. Paste spreadsheet cells directly or export Excel as **CSV UTF-8**; XLSX files are not read directly. The limit is 200 students / 200 KB per import.
+Use **Students → Import list**, or the same action inside a selected group. The downloadable template has columns `full_name,username`; only the full name is required. A plain list of names, one per line, also works. Paste spreadsheet cells directly or export Excel as **CSV UTF-8**; XLSX files are not read directly. The limit is 200 students / 200 KB per import.
+
+If you plan to [import grades into an LMS](#6-export-approved-grades-to-an-lms), supply each student’s existing LMS username. Generated logins may not match the gradebook.
 
 The preview shows the resulting login, whether the account will be created or skipped, and row errors. Missing logins are generated automatically. Existing students with matching names and logins in the same group are skipped, preserving their passwords. Duplicates and conflicting accounts block confirmation; for students sharing a name, supply distinct logins. Fix the source and preview again. The preview expires after 15 minutes. Retrying confirmation after a lost connection does not duplicate accounts.
 
@@ -129,10 +233,8 @@ Older accounts and passwords changed independently appear as **Not saved**. If n
 
 ## 9. Share a group results PDF
 
-In **Archive & Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. Each row shows the total earned/maximum points, grade out of 100, status and earned/maximum points for each task category.
+In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. Each row shows the total earned/maximum points, grade out of 100, status and earned/maximum points for each task category.
 
-Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the Moodle import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
+Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the LMS grade import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 
-Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Listening and matching interactions are not implemented yet; naming a category does not enable them. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
-
-The workflow follows the preview-before-import pattern documented in [Moodle bulk user upload](https://docs.moodle.org/501/en/upload_users). Self-enrollment through links or codes, as in [Google Classroom](https://support.google.com/edu/classroom/answer/6020282?hl=en), is useful for existing accounts; importing a roster better fits this system’s pre-issued exam accounts.
+Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Attach a recording to create a listening question. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.

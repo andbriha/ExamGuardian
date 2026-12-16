@@ -2,17 +2,17 @@ import os
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "16000000")
 from api.auth import close_auth_clients
 from core.model_integrity import verify_weights
-import cv2
-import numpy as np
 import asyncio
+from core.video.runtime import FrameRuntime
 from contextlib import suppress
 from core.outbox import delivery_loop, status
+from core.recording_review import run_reviews
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from api.routes import frame, audio, verify_session
 from api.deps   import (get_liveness_analyzer, get_identity_analyzer,
-                         get_object_detector, get_audio_analyzer, capacity_status)
+                         get_object_detector, get_audio_analyzer, capacity_status, live_busy)
 from models.phoneme_analyzer import get_phoneme_analyzer
 from fastapi.concurrency import run_in_threadpool
 
@@ -29,18 +29,23 @@ async def lifespan(app: FastAPI):
     # Load the optional large model before readiness, not on the first student's
     # challenge. Failure retains the existing explicit visual-task fallback.
     app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
-    warmup = cv2.imencode(".jpg",np.full((480,640,3),127,dtype=np.uint8))[1].tobytes()
-    for _ in range(3):
-        liveness.analyze_continuous(warmup)
-        detector.detect(warmup)
-    app.state.model_hashes=verify_weights(require_all=True)
-    worker = asyncio.create_task(delivery_loop())
+
     try:
-        yield
+        with FrameRuntime() as runtime:
+            await runtime.warmup(liveness, detector)
+            app.state.model_hashes=verify_weights(require_all=True)
+            worker = asyncio.create_task(delivery_loop())
+            reviews = asyncio.create_task(run_reviews(liveness, live_busy, detector))
+            try:
+                yield {"frame_runtime": runtime}
+            finally:
+                reviews.cancel()
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reviews
+                with suppress(asyncio.CancelledError):
+                    await worker
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
         liveness._detector.close()
         await close_auth_clients()
 
@@ -60,7 +65,7 @@ async def root():
     return {"status": "running", "version": "2.0.0"}
 @app.get("/health/ready")
 async def ready():
-    delivery = status()
+    delivery = await asyncio.to_thread(status)
     return {"ready": True, "delivery": delivery, "degraded": delivery["failed"]>0,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "capacity": capacity_status()}

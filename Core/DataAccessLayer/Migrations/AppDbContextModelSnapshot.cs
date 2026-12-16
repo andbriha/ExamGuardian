@@ -59,6 +59,12 @@ namespace DataAccessLayer.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("RequireDeskCamera")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowDigitalScratchpad")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("AllowSpeech")
                         .HasColumnType("boolean");
 
@@ -213,6 +219,10 @@ namespace DataAccessLayer.Migrations
                         .IsUnique()
                         .HasFilter("\"IsFinished\" = false");
 
+                    b.HasIndex("ExamId", "StudentId", "StartTime", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_Sessions_Archive");
+
                     b.ToTable("Sessions");
                 });
 
@@ -237,6 +247,15 @@ namespace DataAccessLayer.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("InteractionJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AudioHash")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("MultipleAnswers")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("CorrectIndex")
                         .HasColumnType("integer");
@@ -267,6 +286,20 @@ namespace DataAccessLayer.Migrations
                     b.HasIndex("ExamId");
 
                     b.ToTable("Questions");
+                });
+
+            modelBuilder.Entity("DataAccessLayer.Entities.QuestionAudio", b =>
+                {
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("QuestionId");
+
+                    b.ToTable("QuestionAudio");
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.RefreshCredential", b =>
@@ -509,6 +542,15 @@ namespace DataAccessLayer.Migrations
                     b.Navigation("Exam");
                 });
 
+            modelBuilder.Entity("DataAccessLayer.Entities.QuestionAudio", b =>
+                {
+                    b.HasOne("DataAccessLayer.Entities.Question", null)
+                        .WithOne("Audio")
+                        .HasForeignKey("DataAccessLayer.Entities.QuestionAudio", "QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DataAccessLayer.Entities.RefreshCredential", b =>
                 {
                     b.HasOne("DataAccessLayer.Entities.AuthSession", "Session")
@@ -556,6 +598,8 @@ namespace DataAccessLayer.Migrations
 
             modelBuilder.Entity("DataAccessLayer.Entities.Question", b =>
                 {
+                    b.Navigation("Audio");
+
                     b.Navigation("Options");
                 });
 

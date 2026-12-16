@@ -13,6 +13,8 @@ export interface QuestionDto {
   id?: number;
   text: string;
   points: number;
+  multipleAnswers?: boolean;
+  hasAudio?: boolean;
   correctIndex?: number;
   orderIndex?: number;
   options: QuestionOptionDto[];
@@ -26,6 +28,8 @@ export interface ExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  requireDeskCamera?: boolean;
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;
@@ -40,6 +44,15 @@ export interface ExamDto {
   questions?: QuestionDto[];
 }
 
+export interface ActiveExamSummary {
+  id: number;
+  title: string;
+  allowedGroup: string | null;
+  durationMinutes: number;
+  activeAttempts: number;
+  totalAttempts: number;
+}
+
 export interface CreateExamDto {
   title: string;
   description?: string;
@@ -52,6 +65,8 @@ export interface CreateExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  requireDeskCamera?: boolean;
+  allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
   durationMinutes: number;
@@ -60,6 +75,10 @@ export interface CreateExamDto {
     text: string;
     points: number;
     correctIndex: number;
+    interaction?: {kind: string; rows: {prompt: string; accepted: string[]}[]};
+    written?: boolean;
+    correctIndices?: number[];
+    audioWav?: string;
     orderIndex: number;
     options: string[];
   }[];
@@ -79,6 +98,10 @@ export class ExamService {
   private apiUrl = `${environment.apiUrl}/Exams`;
 
   constructor(private http: HttpClient) {}
+
+  getActiveSummary(): Observable<ActiveExamSummary[]> {
+    return this.http.get<ActiveExamSummary[]>(`${this.apiUrl}/active-summary`);
+  }
 
   getAll(): Observable<ExamDto[]> {
     return this.http.get<ExamDto[]>(this.apiUrl);

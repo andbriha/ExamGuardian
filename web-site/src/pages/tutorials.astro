@@ -1,0 +1,27 @@
+---
+import Layout from '../layouts/Layout.astro'
+import { tutorials } from '../data/tutorials'
+---
+<Layout title="ExamGuardian tutorials" description="Follow the teacher panel step by step from scheduling an exam to grading written responses.">
+  <main id="main" class="product wrap lessons">
+    <p class="kicker">Teacher workspace</p>
+    <h1>Learn by doing.</h1>
+    <p class="lede">Choose a task or follow the <a href="/docs/first-run">first practice exam</a> from start to finish. The examples use fictional students.</p>
+    {tutorials.map((lesson, i) =>
+      <article class="lesson">
+        <div>
+          <p class="kicker">Step {i+1}</p>
+          <h2>{lesson.title}</h2>
+          <p>{lesson.description}</p>
+          <div class="links">
+            <a href={lesson.guide}>Read the guide →</a>
+            {lesson.youtubeId && <a href={'https://www.youtube.com/watch?v=' + lesson.youtubeId} target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>}
+          </div>
+        </div>
+        <a href={lesson.image} aria-label={'Enlarge screenshot · ' + lesson.title}>
+          <img src={lesson.image} alt={lesson.alt} loading={i === 0 ? 'eager' : 'lazy'} />
+        </a>
+      </article>
+    )}
+  </main>
+</Layout>

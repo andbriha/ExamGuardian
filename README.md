@@ -1,56 +1,134 @@
 # ExamGuardian
 
-ExamGuardian helps educational institutions run remote exams, check who is taking them and review whether the exam rules were followed. It brings student groups, questions, identity checks, recordings and results into one system.
+**ExamGuardian is an open-source platform for running and supervising online exams.** A teacher sets up an exam in a browser. Students take it in a desktop app. The school or university hosts the system and keeps the recordings on its own servers.
 
-Students take exams in a desktop application. Teachers prepare and review them in a web panel. The institution can host the system on its own servers and manage access to exam materials.
+[Try a practice exam](web-site/src/pages/docs/first-run.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Install the system](web-site/src/pages/start/index.mdx)
 
-## What it solves
+## What does an exam look like?
 
-A test score shows how many answers were correct, but says little about who completed the work or whether they received outside help. Watching a whole group over a video call also makes it difficult to follow each participant and find relevant moments afterwards.
+Imagine an English listening exam. The teacher uploads an audio clip, adds multiple-choice questions and asks students to write a short summary.
 
-ExamGuardian combines identity checks, checks for prohibited software, and camera and audio analysis. It keeps observations alongside recordings of the camera and screen, helping teachers understand what happened during each attempt. Saved answers and recordings can be sent again after a temporary connection loss, within the exam's time limits and recording delivery period.
+| Stage | Student | Teacher |
+| --- | --- | --- |
+| Before the exam | Signs in, reads the rules and checks the camera and microphone. | Chooses a group, sets a start time and decides whether students can use paper. |
+| During the exam | Listens to the clip and answers questions. The app saves answers and records the screen and camera. | Sees who has started, checks connection problems and opens recent camera images. |
+| After an interruption | Can explain what happened and attach a photo. | Reviews the interruption and decides whether to allow the student to continue. |
+| After the exam | Submits answers for grading. | Grades written answers, reviews flagged moments and exports approved results. |
 
-## What the system consists of
+**The teacher makes the final decision.** For example, a student looking down might be writing on paper. The teacher can check the recording and the exam rules before deciding what happened. The academic score and the decision about exam integrity are recorded separately.
 
-The student application and teacher panel connect to shared services hosted by the institution. Each part has a clear role:
+## How many students can take an exam together?
 
-```mermaid
-flowchart LR
-    Student["Student application<br/>Equipment checks, questions and answers<br/>Camera, microphone and screen recording"]
-    Teacher["Teacher web panel<br/>Groups and exam preparation<br/>Review and reports"]
+In a short test, **15 simulated students** took the exam at the same time with full camera sampling. Six groups of 15 also ran one after another without a restart. Capacity depends on the equipment, recording settings and network. Run a practice exam with your class before using the system for grades.
 
-    subgraph Institution["Institution's servers"]
-        Exams["Exam management<br/>Schedules, rules and saved answers<br/>Scores and teacher decisions"]
-        Analysis["AI analysis<br/>Identity checks<br/>Image and audio analysis"]
-        Storage[("Data and recordings<br/>Student records and exam attempts<br/>Photos, recordings and results")]
-    end
+[See the test results](#classroom-test-results) · [See how interruptions are handled](#what-if-something-goes-wrong)
 
-    Student <-->|"Questions, answers and recordings"| Exams
-    Student -->|"Images and audio"| Analysis
-    Analysis -->|"Identity check results"| Student
-    Analysis -->|"Observations for review"| Exams
-    Teacher <-->|"Exam setup, review and results"| Exams
-    Exams <-->|"Save and retrieve"| Storage
+## Can students use paper?
+
+The teacher can allow paper and require a second camera. Students check both views before starting. The teacher can compare the desk, face and screen recordings at the same moment. Optional analysis highlights possible phones for human review.
+
+A phone can be missed, and an ordinary object can be flagged by mistake. [Camera setup and detection tests](docs/desk-camera.md) explain what to check.
+
+## What if something goes wrong?
+
+| Situation | What happens |
+|---|---|
+| The internet drops but the app stays open | The app keeps a local answer draft and records clips while capture and disk space are available. It retries delivery after reconnection. Core grades the answers received by the deadline. |
+| The computer loses power or the app closes | The student can explain the interruption and attach a photo. The teacher can allow one continuation or close access to that exam. The original deadline still applies. |
+| A recording arrives late | The teacher can see incomplete delivery after submission. Late evidence can reopen the review. A delivered file still needs to be checked for a usable image. |
+| The camera shows no face or more than one | Background review can flag intervals in uploaded camera clips. The teacher checks the recording alongside the student’s explanation. |
+
+[Read the recovery tests](docs/performance.md#back-to-back-exams-and-recovery) · [See what AI can detect](Inference/OBSERVATION_WORKFLOW.md)
+
+## What does the teacher see afterwards?
+
+Choose a group and an exam to see **50 students per page**, including students who never started. The latest attempt appears first, even if it is unfinished. Search by name or login, show only attempts awaiting a decision, or open an earlier recording.
+
+The totals describe the whole group. Download the group CSV for internal review, including unconfirmed results. For an LMS, use the separate [approved-grade CSV](web-site/src/pages/guide/index.mdx#6-export-approved-grades-to-an-lms). The gradebook must be able to match usernames and import scores on a 0–100 scale.
+
+## Where should I start?
+
+| I want to… | Start here | Then check |
+| --- | --- | --- |
+| Run the server | [Installation and configuration](web-site/src/pages/start/index.mdx) | [Startup diagnostics](web-site/src/pages/docs/diagnostics.mdx) |
+| Understand the system | [Architecture overview](web-site/src/pages/dev/index.mdx) | [Attempt lifecycle and recovery](web-site/src/pages/docs/08-runtime-view.mdx) |
+| Make a change | [Code entry points and tests](web-site/src/pages/docs/code.mdx) | [Open classes and tests](docs/code-map.md#open-the-implementation) |
+
+## Try it locally
+
+For a development setup, install Docker with Linux containers and Docker Compose, then open PowerShell in the repository root. The first launch needs internet access to download dependencies and model files.
+
+```powershell
+./run.ps1 --check
+./run.ps1
+./run.ps1 --status
 ```
 
-AI analysis highlights moments that may need attention. Exam management keeps them with the student's attempt, and the teacher uses the panel to review the recordings and make a decision.
+The launcher prints the local URLs. Wait for the API and AI service to be ready before starting the first attempt. The student app is installed separately. Use `./run.ps1 --stop` to stop the development environment.
 
-## An exam from start to finish
+[Setup and desktop client instructions](web-site/src/pages/start/index.mdx) · [Deployment and operations](web-site/src/pages/start/index.mdx#production) · [Current capabilities and limits](web-site/src/pages/docs/11-current-contract.mdx)
 
-1. **Prepare the group.** The teacher adds or imports a student list, registers reference photos and provides students with their login details.
-2. **Set the exam.** The teacher creates or imports supported questions, sets the schedule and decides which materials and activities are allowed.
-3. **Check readiness.** Students install the application, check their camera and microphone, and complete short identity checks before starting.
-4. **Complete the work.** The application saves answers and records the exam. The teacher can follow progress, while automated analysis highlights moments for review.
-5. **Review and share results.** The teacher examines relevant recordings, explains their decision and prepares a group report or exports approved grades for import into Moodle.
+## Classroom test results
 
-An automated flag asks the teacher to look more closely. The teacher decides whether a rule was broken. The score for answers stays separate from that decision, and missing recordings are shown as incomplete information.
+The table covers face and screen recordings.
 
-## Using ExamGuardian in an institution
+| Students at once | What we observed |
+|---|---|
+| 10 | In a one-minute run, all 40 camera and screen clips matched the originals. One arrived after a retry. |
+| 15 | In 30 seconds, the system processed all 450 scheduled camera frames. The test also verified 1,500 answers and 60 clips. |
+| 20 | At the same camera rate, the system processed 547 of 600 frames. All 80 clips arrived, but live monitoring missed 53 samples. |
+| 30 | An earlier test processed all scheduled frames only after reducing sampling to once every three seconds. The desktop app normally requests one frame per second. |
 
-The institution arranges hosting and support, chooses its exam rules, and decides who may access recordings and how long to keep them. Teachers then organise exams through the web panel; students receive the application and preparation instructions.
+**With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](docs/desk-camera.md#classroom-load-with-three-recordings).
 
-A practical introduction starts with a small trial group. Students check their equipment and practise the admission steps, while teachers become familiar with reviewing recordings and producing results.
+These tests used simulated clients on one CPU host. They do not establish a safe class size for a full-length exam with real cameras, microphones and campus Wi-Fi. For a pilot, use the intended devices and exam duration. Check for missed camera samples, delayed answers and gaps in each recording before increasing the group size.
 
-ExamGuardian is a working pilot under active development. Recognition quality, device compatibility and performance with larger groups still need practical evaluation before wider adoption.
+[See the workload, measurements and commands](docs/performance.md#full-rate-camera-processing)
 
-See the [teacher guide](web-site/src/pages/guide/index.mdx) for the exam workflow and the [documentation](web-site/README.md) for setup and technical details.
+## What runs where?
+
+| Who uses it | What it does |
+|---|---|
+| Student desktop app | Shows questions, saves answers and captures camera, microphone and screen data. |
+| Teacher web panel | Manages groups and exams, shows recent previews and lets teachers review recordings and results. |
+| Exam server | Checks access, controls deadlines, saves answers, calculates scores and records teacher decisions. |
+| AI service | Checks identity and analyses camera frames and audio samples for moments worth reviewing. |
+| Database and file storage | Keep accounts, attempts and decisions in PostgreSQL, with photos and recordings in file storage. |
+
+## Repository map
+
+| Directory | What lives here |
+|---|---|
+| [Client/](Client/) | Qt and C++ student application. [QML screens](Client/qml/screens/) guide the exam, while [network code](Client/src/network/) handles API calls and queued uploads. |
+| [Core/](Core/) | ASP.NET Core backend. [API](Core/Core/), [exam and grading logic](Core/BusinessLogicLayer/) and [PostgreSQL data access](Core/DataAccessLayer/) are separate projects. |
+| [Inference/](Inference/) | FastAPI service with [HTTP routes](Inference/api/routes/), [frame processing and event delivery](Inference/core/) and [model adapters](Inference/models/). |
+| [monitor/](monitor/) | Angular teacher panel for groups, exam setup, live monitoring and review. Includes Nginx configuration. |
+| [Landing/](Landing/) | Student download page and desktop release packages. |
+| [web-site/](web-site/) | Astro documentation site with setup instructions, guides and architecture diagrams. |
+| [tests/](tests/) | Integration tests for exam workflows, permissions, recordings and concurrent participants. |
+| [scripts/](scripts/) | Environment launchers, backup and restore tools, and [Docker resource sampling](scripts/sample_resources.py). |
+| [.github/workflows/](.github/workflows/) | Continuous integration checks for the services, desktop client and documentation. |
+
+[Detailed code map](docs/code-map.md) · [Angular development](monitor/README.md) · [Archive performance](docs/performance.md#archive-queries)
+
+## How the services communicate
+
+The diagram shows the main data paths. In the standard deployment, Nginx routes requests to Core and Inference. The teacher panel periodically asks Core for updates. A camera preview shows the last received image and can become stale during a connection loss.
+
+```mermaid
+flowchart TD
+    Student["Student · Qt desktop app"]
+    Teacher["Teacher · Angular panel"]
+    Gateway["Nginx"]
+    Student -->|"Sign-in, answers, recordings, camera and audio samples"| Gateway
+    Teacher -->|"Exam setup, monitoring and decisions"| Gateway
+    subgraph Host["Institution infrastructure"]
+        Gateway -->|"Exam API"| Core["ASP.NET Core"]
+        Gateway -->|"Verification and analysis"| AI["Python · FastAPI"]
+        AI -->|"Attempt checks and observations"| Core
+        Core -->|"Accounts, answers and decisions"| DB[("PostgreSQL")]
+        Core -->|"Recordings"| Video[("Video storage")]
+        AI --> Images[("Shared photos and evidence")]
+        Core --> Images
+    end
+```

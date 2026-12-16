@@ -1,16 +1,22 @@
 """Real routing/policy/persistence with deterministic model outputs, no accuracy claim."""
+import asyncio
 import importlib
 import json
 import os
 import sys
 import tempfile
 import types
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from fastapi import HTTPException
 import cv2
 import numpy as np
 from core import outbox
+from core.video import pipeline, storage
+from core.video.runtime import FrameRuntime
+from core.capacity import CapacityGate
 
 
 class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
@@ -30,6 +36,12 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.folder=tempfile.TemporaryDirectory(); self.addCleanup(self.folder.cleanup)
         self.enterContext(patch.object(outbox,'STATE_PATH',Path(self.folder.name)/'outbox.db'))
         self.enterContext(patch.dict(os.environ,{'INFERENCE_IMAGES_PATH':self.folder.name}))
+        self.gate = CapacityGate("analysis")
+        runtime = self.enterContext(FrameRuntime())
+        self.request = types.SimpleNamespace(
+            is_disconnected=AsyncMock(return_value=False), state=types.SimpleNamespace(frame_runtime=runtime)
+        )
+        self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
         self.session={}
         for route in (self.frame,self.audio):
             self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
@@ -40,12 +52,13 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         with outbox.connect() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT payload FROM outbox').fetchall()]
 
-    async def frame_at(self,tick,objects=(),quality=None):
-        content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
-        file=types.SimpleNamespace(read=AsyncMock(return_value=content))
+    async def frame_at(self,tick,objects=(),quality=None,content=None):
+        if content is None:
+            content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
+        file=types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
-        return await self.frame.analyze_frame(None,session_token='test',user_info={},_slot=None,
+        return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
             liveness=types.SimpleNamespace(analyze_continuous=lambda data:pose),
             detector=types.SimpleNamespace(detect=lambda data:{'violations':list(objects)}),
@@ -62,7 +75,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['confidence'],0)
 
     async def test_phone_episode_closes_without_creating_another_card(self):
-        self.enterContext(patch.object(self.frame,'should_emit',return_value=False))
+        self.enterContext(patch.object(pipeline,'should_emit',return_value=False))
         phone={'type':'cell phone','confidence':.9}
         for tick in (0,1,2): await self.frame_at(tick,[phone])
         first=self.rows()[0]
@@ -71,6 +84,183 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['eventId'],first['eventId'])
         self.assertEqual(json.loads(rows[0]['metadata'])['episode']['status'],'ended')
         self.assertTrue((Path(self.folder.name)/'evidence'/(first['eventId']+'.jpg')).is_file())
+
+    async def test_disconnected_student_does_not_start_inference_or_block_next_frame(self):
+        for states in ([True], [False, True]):
+            self.request.is_disconnected.side_effect = states
+            with patch.object(pipeline, "process_frame") as model:
+                with self.assertRaises(HTTPException) as caught:
+                    await self.frame_at(0)
+                self.assertEqual(caught.exception.status_code, 499)
+                model.assert_not_called()
+                self.frame.acknowledge_analysis.assert_not_awaited()
+                self.assertEqual(self.gate.active, 0)
+        self.request.is_disconnected.side_effect = None
+        await self.frame_at(1)
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_invalid_image_releases_worker_without_receipt_or_preview(self):
+        for content in (b"", b"not an image"):
+            with self.assertRaises(HTTPException) as caught:
+                await self.frame_at(0, content=content)
+            self.assertEqual(caught.exception.status_code, 400)
+            self.assertEqual(self.gate.active, 0)
+            self.frame.acknowledge_analysis.assert_not_awaited()
+            self.assertFalse((Path(self.folder.name) / "previews/1.jpg").exists())
+        await self.frame_at(1)
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_oversized_frame_skips_queue_and_session_lookup(self):
+        with patch.object(self.frame, "analysis_slot") as slot:
+            with self.assertRaises(HTTPException) as caught:
+                await self.frame_at(0, content=b"x" * (self.frame.MAX_FRAME_BYTES + 1))
+            self.assertEqual(caught.exception.status_code, 413)
+            slot.assert_not_called()
+            self.frame.require_active_session.assert_not_awaited()
+
+    async def test_receipt_does_not_hold_the_model_slot(self):
+        async def acknowledge(*args):
+            self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.side_effect = acknowledge
+        await self.frame_at(0)
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_frames_use_the_warmed_worker_even_after_model_failure(self):
+        warmed = []
+        def record_thread(image):
+            warmed.append(threading.get_ident())
+        model_stub = types.SimpleNamespace(analyze_continuous=record_thread, detect=record_thread)
+        with patch.dict(os.environ, {"INFERENCE_CPU_THREADS": ""}):
+            await self.request.state.frame_runtime.warmup(model_stub, model_stub)
+        self.assertEqual(len(warmed), 6)
+        expected = warmed[0]
+        self.assertEqual(set(warmed), {expected})
+        self.assertNotEqual(expected, threading.get_ident())
+        calls = []
+        def model(*args):
+            calls.append(threading.get_ident())
+            if len(calls) == 1:
+                raise RuntimeError("model unavailable")
+            return {"status": "processed"}
+        with patch.object(pipeline, "process_frame", side_effect=model):
+            with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                await self.frame_at(0)
+            self.assertEqual(self.gate.active, 0)
+            self.frame.acknowledge_analysis.assert_not_awaited()
+            self.assertEqual((await self.frame_at(1))["status"], "processed")
+        self.assertEqual(calls, [expected, expected])
+        self.frame.acknowledge_analysis.assert_awaited_once()
+
+    async def test_cancelled_request_keeps_slot_until_inference_stops(self):
+        started = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def model(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(timeout=3)
+
+        with patch.object(pipeline, "process_frame", side_effect=model):
+            task = asyncio.create_task(self.frame_at(0))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                for _ in range(2):
+                    task.cancel()
+                    await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                self.assertEqual(self.gate.active, 1)
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.assert_not_awaited()
+        await self.frame_at(1)
+
+    async def test_parallel_models_share_one_image_and_fail_without_evidence(self):
+        started = threading.Barrier(2, timeout=3)
+        seen = []
+        def face(img):
+            seen.append(img)
+            started.wait()
+            return {"has_face": False}
+        def objects(img):
+            seen.append(img)
+            started.wait()
+            raise RuntimeError("detector unavailable")
+        file = types.SimpleNamespace(size=None, close=AsyncMock(), read=AsyncMock(return_value=cv2.imencode(
+            ".jpg", np.zeros((120, 120, 3), np.uint8))[1].tobytes()))
+        with self.assertRaisesRegex(RuntimeError, "detector unavailable"):
+            await self.frame.analyze_frame(self.request, session_token="test", user_info={},
+                session_id=1, relative_ts=0, file=file,
+                liveness=types.SimpleNamespace(analyze_continuous=face),
+                detector=types.SimpleNamespace(detect=objects), identity=None)
+        self.assertIs(seen[0], seen[1])
+        self.assertEqual(self.gate.active, 0)
+        self.frame.acknowledge_analysis.assert_not_awaited()
+        self.assertFalse((Path(self.folder.name) / "previews/1.jpg").exists())
+        await self.frame_at(1)
+
+    def test_preview_preserves_aspect_ratio_and_never_upscales(self):
+        for h, w, expected in [(720, 1280, (270, 480)), (800, 400, (270, 135)),
+                               (100, 800, (60, 480)), (100, 100, (100, 100))]:
+            preview = storage.encode_preview(np.zeros((h, w, 3), np.uint8))
+            decoded = cv2.imdecode(np.frombuffer(preview, np.uint8), cv2.IMREAD_COLOR)
+            self.assertEqual(decoded.shape[:2], expected)
+
+    async def test_large_frame_encodes_full_size_only_once_for_new_events(self):
+        objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]
+        image = np.random.default_rng(5).integers(0, 256, (360, 640, 3), dtype=np.uint8)
+        content = cv2.imencode(".jpg", image)[1].tobytes()
+        decoded = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+        full = cv2.imencode(".jpg", decoded)[1].tobytes()
+        root = Path(self.folder.name)
+        with patch.object(cv2, 'imencode', wraps=cv2.imencode) as encode:
+            for tick in (0, 1, 2, 3):
+                await self.frame_at(tick, objects, content=content)
+            sizes = [call.args[1].shape[:2] for call in encode.call_args_list]
+            self.assertEqual(sizes.count((270, 480)), 4)
+            self.assertEqual(sizes.count((360, 640)), 1)
+        self.assertEqual((root / 'previews/1.jpg').read_bytes(), storage.encode_preview(decoded))
+        self.assertEqual(len(self.rows()), 2)
+        for row in self.rows():
+            self.assertEqual((root / 'evidence' / (row['eventId'] + '.jpg')).read_bytes(), full)
+
+    async def test_two_events_share_the_captured_preview(self):
+        objects = [{'type': name, 'confidence': .9} for name in ('cell phone', 'book')]
+        for tick in (0, 1):
+            await self.frame_at(tick, objects)
+        with patch.object(cv2, 'imdecode', wraps=cv2.imdecode) as decode, \
+             patch.object(cv2, 'imencode', wraps=cv2.imencode) as encode:
+            await self.frame_at(2, objects)
+        self.assertEqual(decode.call_count, 1)
+        self.assertEqual(encode.call_count, 2)  # test input and one server JPEG
+        root = Path(self.folder.name)
+        preview = (root / 'previews/1.jpg').read_bytes()
+        self.assertEqual(len(self.rows()), 2)
+        for row in self.rows():
+            self.assertEqual((root / 'evidence' / (row['eventId'] + '.jpg')).read_bytes(), preview)
+
+    async def test_repeated_audio_has_one_analysis_and_one_receipt(self):
+        calls = []
+
+        def analyze(pcm, rate):
+            calls.append(threading.get_ident())
+            return {"violation": False, "speech_seconds": 0}
+
+        async def send():
+            return await self.audio.analyze_audio(
+                None, session_token="test", user_info={}, _slot=None,
+                session_id=3, relative_ts=0, sample_rate=16000,
+                file=types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000))),
+                analyzer=types.SimpleNamespace(analyze=analyze),
+            )
+
+        self.assertFalse((await send())["violation"])
+        self.assertEqual((await send())["status"], "duplicate")
+        self.assertEqual(len(calls), 1)
+        self.assertNotEqual(calls[0], threading.get_ident())
+        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio")
 
     async def test_speech_crosses_packets_but_allowed_speech_remains_silent(self):
         async def send(sid,tick):

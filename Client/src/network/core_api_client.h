@@ -6,38 +6,55 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
+#include <QHash>
+#include <QSet>
+#include "recordings/recording_recovery.h"
+#include "recordings/upload_store.h"
 
 class CoreApiClient : public QObject {
     Q_OBJECT
-public:
+  public:
     explicit CoreApiClient(QObject *parent = nullptr);
     void setAuthToken(const QString &token);
     void setAttemptTokens(int sessionId, const QString &attempt, const QString &evidence);
-    void uploadVideoChunk(const QString &sessionId, int chunkIndex, const QString &filePath, const QString &stream, double startOffsetSeconds, double durationSeconds);
+    void uploadVideoChunk(const QString &sessionId, int chunkIndex, const QString &filePath, const QString &stream,
+                          double startOffsetSeconds, double durationSeconds);
     QString beginRecording(int sessionId, const QString &stream, int index, double offset);
-    void finalizeEvidence(int sessionId, int cameraLast, int screenLast);
-    void fetchNextChunkIndex(int sessionId);
-    int pendingUploads() const { return m_queue.size(); }
-    void reportViolation(int sessionId, const QString &violationType, double confidence, int relativeTimestampSeconds, const QString &metadata = "{}");
+    void finalizeEvidence(int sessionId, int cameraLast, int screenLast, int deskLast = -1);
+    void fetchNextChunkIndex(int sessionId, bool includeDesk = false);
+    int pendingUploads() const { return m_store.entries.size(); }
+    void reportViolation(int sessionId, const QString &violationType, double confidence,
+                         int relativeTimestampSeconds, const QString &metadata = "{}");
 
-signals:
+  signals:
     void videoUploadedSuccessfully(const QString &filePath);
     void videoUploadFailed(const QString &error);
     void pendingUploadsChanged(int count);
-    void recordingReady(int nextChunkIndex);
+    void recordingReady(int cameraIndex, int screenIndex, int deskIndex);
     void evidenceFinalized(const QString &status);
 
-private:
+  protected:
+    virtual qint64 availableRecordingBytes() const;
+
+  private:
+    UploadStore m_store;
+    RecordingRecovery m_recovery;
+    QHash<QString, int> m_startingIndices;
+    QSet<QString> m_deferredManifests;
+    void fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk);
     QNetworkAccessManager *m_manager;
     QString m_authToken;
-    QJsonArray m_queue;
-    QString m_queuePath;
     QString m_attemptToken;
-    QJsonObject m_evidenceTokens;
     QTimer m_retryTimer;
     bool m_uploadInFlight = false;
     int m_retrySeconds = 1;
     bool persistQueue();
     void pumpUploads();
+    void scheduleNextUpload();
+    bool commitReceipt(int queueIndex);
+    void blockUpload(int queueIndex);
+    void sendObservation(int queueIndex, const QJsonObject &entry, const QByteArray &evidenceToken);
+    void sendManifest(int queueIndex, const QJsonObject &entry, const QByteArray &evidenceToken);
+    void sendClip(int queueIndex, const QJsonObject &entry, const QByteArray &evidenceToken);
     void markUnrecoverable(const QString &path, const QString &message);
 };

@@ -7,7 +7,7 @@ import subprocess
 import unittest
 import urllib.request
 from uuid import uuid4
-from test_core_contract import request, URL, KEY, jwt_token
+from contract_client import request, URL, KEY, jwt_token
 
 @unittest.skipUnless(URL == 'http://127.0.0.1:55111' and KEY, 'Disposable test API required')
 class SecurityWorkflow(unittest.TestCase):
@@ -42,6 +42,50 @@ class SecurityWorkflow(unittest.TestCase):
         self.assertEqual(request('/api/Auth/logout','POST',{},extra_headers={'Cookie':'refreshToken='+refresh})[0],204)
         self.assertEqual(request('/api/Auth/me',token=access)[0],401)
         self.assertEqual(self.refresh(refresh)[0],401)
+    def test_dashboard_shows_only_current_owned_exams(self):
+        path = '/api/Exams/active-summary'
+        examiner, login, password = self.account(teacher=True)
+        teacher, _ = self.login(login, password)
+        _, login, password = self.account()
+        student, _ = self.login(login, password)
+        self.assertEqual(request(path)[0], 401)
+        self.assertEqual(request(path, token=student)[0], 403)
+        self.assertEqual(request(path, token=teacher), (200, []))
+        from exam_fixture import ExamFixture
+        fixture = ExamFixture()
+        fixture.teacher = self.admin
+        fixture.student_count = 1
+        fixture.setUp()
+        status, attempt = fixture.start()
+        self.assertEqual(status, 200)
+        other_live = f"/api/Exams/{fixture.exam['id']}/live-attempts"
+        status, rows = request(other_live, token=self.admin)
+        self.assertEqual(status, 200)
+        self.assertEqual([row['id'] for row in rows], [attempt['id']])
+        self.assertNotIn('savedAnswers', rows[0])
+        self.assertEqual(request(other_live, token=teacher), (200, []))
+        grant = f"/api/groups/Security/examiners/{examiner['id']}"
+        self.assertEqual(request(grant, 'PUT', {}, self.admin)[0], 204)
+        body = {'title': 'Live test', 'durationMinutes': 60, 'allowedGroup': 'Security',
+                'questions': [{'text': 'Choose', 'points': 1, 'correctIndex': 0, 'options': ['A', 'B']}]}
+        status, exam = request('/api/Exams', 'POST', body, teacher)
+        self.assertEqual(status, 201, exam)
+        exam_id = int(exam['id'])
+        live = f'/api/Exams/{exam_id}/live-attempts'
+        self.assertEqual(request(live, token=student)[0], 403)
+        self.assertEqual(request(live, token=teacher), (200, []))
+        self.assertEqual(request(path, token=teacher), (200, [{
+            'id': exam_id, 'title': body['title'], 'allowedGroup': 'Security', 'durationMinutes': 60,
+            'activeAttempts': 0, 'totalAttempts': 0
+        }]))
+        status, cards = request(path, token=self.admin)
+        self.assertEqual(status, 200)
+        self.assertNotIn(exam_id, [card['id'] for card in cards])
+        for offset in ('2 hours', '-2 hours'):
+            self.sql(f"""UPDATE "Exams" SET "ScheduledStartTime"=NOW()+INTERVAL '{offset}'
+                         WHERE "Id"={exam_id}""")
+            self.assertEqual(request(path, token=teacher), (200, []))
+
     def test_parallel_refresh_consumes_once(self):
         _,login,password=self.account(); access,refresh=self.login(login,password)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:

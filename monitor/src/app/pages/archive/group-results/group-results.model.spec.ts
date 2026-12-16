@@ -16,9 +16,16 @@ describe('Whole group results', () => {
     const rows = groupResults(students, sessions, 'A', 1);
     expect(rows.length).toBe(2); expect(rows[0].latest?.id).toBe(2);
     expect(rows[0].attempts.length).toBe(2); expect(rows[1].latest).toBeUndefined();
-    expect(resultVerdict(rows[0].latest)).toBe('Триває'); expect(resultVerdict(rows[1].latest)).toBe('Не розпочато');
+    expect(resultVerdict(rows[0].latest)).toBe('In progress'); expect(resultVerdict(rows[1].latest)).toBe('Not started');
   });
   it('never presents a development bypass as an accepted result', () => {
     expect(resultVerdict({isFinished:true, identityVerificationSkipped:true, integrityVerdict:'Accepted'} as ExamSessionDto)).toContain('DEV');
+  });
+  it('breaks ties by attempt id and excludes other exams without reordering the archive', () => {
+    const base = {studentId: 'a', startTime: '2026-01-01', examId: 1};
+    const sessions = [{...base, id: 1}, {...base, id: 3}, {...base, id: 4, examId: 2}] as ExamSessionDto[];
+    const rows = groupResults(students, sessions, 'A', 1);
+    expect(rows[0].attempts.map(a => a.id)).toEqual([3, 1]);
+    expect(sessions.map(a => a.id)).toEqual([1, 3, 4]);
   });
 });

@@ -3,6 +3,8 @@ from ultralytics import YOLO
 import cv2
 import numpy as np
 import logging
+import threading
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -20,16 +22,29 @@ class ObjectDetector:
 
     def __init__(self, confidence: float = 0.50):
         self.confidence = confidence
+        self._prediction_lock = threading.Lock()
+        self.device = os.getenv("YOLO_DEVICE", "auto")
+        if self.device not in ("auto", "cpu", "cuda:0"):
+            raise ValueError("YOLO_DEVICE must be auto, cpu or cuda:0")
+        if self.device == "cuda:0":
+            import torch
+            if not torch.cuda.is_available():
+                raise RuntimeError("YOLO_DEVICE=cuda:0 requires a CUDA build and a visible NVIDIA GPU")
         self._model = YOLO(self.MODEL_NAME)  # завантажить автоматично
         logger.info("[ObjectDetector] YOLOv8n loaded.")
 
-    def detect(self, image_bytes: bytes) -> dict:
-        arr    = np.frombuffer(image_bytes, np.uint8)
-        img    = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    def detect(self, image_bytes: bytes | np.ndarray) -> dict:
+        img = image_bytes if isinstance(image_bytes, np.ndarray) else cv2.imdecode(
+            np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return {"violations": [], "person_count": 0}
 
-        results = self._model(img, verbose=False)[0]
+        options = {} if self.device == "auto" else {"device": self.device}
+        # The live pipeline and the recording worker share a single YOLO predictor.
+        with self._prediction_lock:
+            results = self._model(img, verbose=False, **options)[0]
+        if self.device == "cuda:0" and not results.boxes.data.is_cuda:
+            raise RuntimeError("YOLO returned CPU predictions while CUDA was required")
         
         violations   = []
         person_count = 0

@@ -1,59 +1,36 @@
-# Monitor
+# ExamGuardian teacher panel
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 20.3.2.
+Teachers use the Angular 20 panel to manage groups, prepare exams, monitor attempts and review results. Start with the [teacher guide](../web-site/src/pages/guide/index.mdx) for the workflow or the [setup guide](../web-site/src/pages/start/index.mdx) for a working environment.
 
-## Development server
+## Run the panel
 
-To start a local development server, run:
+For an end-to-end exam, start the stack from the repository root with `./run.ps1` and use the monitor URL printed by the launcher. Nginx routes the panel's relative `/api` requests to Core.
 
-```bash
-ng serve
+For frontend work, run these commands from `monitor/` with Node.js and npm installed.
+
+```powershell
+npm ci
+npm start
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+The Angular development server serves the interface. For sign-in and exam data, the same origin must also route `/api` to a running Core instance. The development server alone does not start Core, PostgreSQL or Inference.
 
-## Code scaffolding
+## Find a feature
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+| Task | Start here |
+|---|---|
+| Change navigation | [Routes](src/app/app.routes.ts) keep sign-in in the initial bundle. The 11 examiner pages load on demand. |
+| Follow a participant | [Live roster](src/app/pages/live/monitor/live-roster.ts) computes status. [Alert queue](src/app/pages/live/monitor/alert-queue.ts) limits observations to current sessions. [Attempt decisions](src/app/pages/live/monitor/attempt-decisions.ts) handles interruptions and termination. |
+| Review a recording | [Evidence player](src/app/services/evidence-player.ts) and [timeline](src/app/services/evidence-timeline.ts) connect an observation to the correct clip. |
+| Save an observation decision | [Observation review](src/app/pages/archive/violation-detail/observation-review.ts) keeps drafts by observation and refreshes the version after a save. |
+| Change the group table | [Group results](src/app/pages/archive/group-results/group-results.ts) manages filters and pages. [Report archive service](src/app/pages/archive/group-results/report-archive.service.ts) requests only the selected page. |
+| Print an individual report | [Attempt report](src/app/pages/archive/reports-hub/attempt-report.ts) prepares a document on demand for a finished attempt. |
 
-```bash
-ng generate component component-name
+## Verify changes
+
+```powershell
+npm run build
+npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+The browser tests require Chrome. [Report tests](src/app/pages/archive/reports-hub/reports-hub.spec.ts) cover cancellation, group totals, export across pages and printable reports. The [Core contracts](../tests/test_core_contract.py) exercise the API against PostgreSQL. See [archive measurements](../docs/performance.md#archive-queries) for the workload behind the database index.

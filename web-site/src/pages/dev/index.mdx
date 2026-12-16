@@ -9,9 +9,19 @@ import Mermaid from '../../components/Mermaid.astro';
 
 ExamGuardian separates exam authority, media analysis, and human review. Nginx provides one application origin; the native client runs on the student's machine. Use [the launch guide](/start) for commands and [the current contract](/docs/11-current-contract) for implementation limits.
 
+## Choose a diagram
+
+| Question | Diagram | What to follow |
+| --- | --- | --- |
+| Who can act on an attempt? | [System boundary](/docs/01-system-context#system-boundary) | Student, teacher and service responsibilities |
+| Where does a request go? | [Service connections](/docs/02-container-view#service-diagram) | Public origin, internal services and shared volumes |
+| What if the app closes? | [Continuation path](/docs/08-runtime-view#continuation-path) | Original deadline, approval and renewed access |
+| Where does video analysis happen? | [Recording sequence](/docs/recording-trace#2-follow-the-files) | Upload, independent review and playback |
+| What changes in production? | [Environment topology](/docs/09-deployment-view#environment-topology) | Build flavors, TLS and storage isolation |
+
 ## Connections and ownership
 
-<Mermaid source={"flowchart LR\n  Qt[Qt student client] -->|Answers and recordings| N[Nginx application origin]\n  Qt -->|Frames and audio samples| N\n  Panel[Angular examiner panel] -->|REST polling and review| N\n  N -->|/api/| Core[Core API]\n  N -->|/verify/ and /analyze/| AI[FastAPI analysis]\n  AI -->|Validate attempt and deliver observations| Core\n  Core --> DB[(PostgreSQL)]\n  Core --> Media[(Recording and image storage)]\n  AI --> State[(SQLite outbox and challenge state)]"} />
+<Mermaid source={"flowchart LR\n  Qt[Qt student client] -->|Answers and recordings| N[Nginx application origin]\n  Qt -->|Frames and audio samples| N\n  Panel[Angular examiner panel] -->|REST polling and review| N\n  N -->|/api/| Core[Core API]\n  N -->|/verify/ and /analyze/| AI[FastAPI analysis]\n  AI -->|Validate attempt and deliver observations| Core\n  Core --> DB[(PostgreSQL)]\n  Core --> Media[(Recording and image storage)]\n  Media -->|Read recordings| AI\n  AI -->|Previews and review results| Media\n  AI --> State[(SQLite outbox and challenge state)]"} />
 
 | Component | Owns | Read more |
 |---|---|---|
@@ -27,9 +37,9 @@ Core is the authority for attempts. AI validates active attempts with Core; it d
 
 1. The examiner creates accounts, reference photos, an exam, and its policy.
 2. The client requests an identity/pose challenge. Successful verification allows signed admission.
-3. Core freezes the exam definition and controls timing. The client submits answers and captures camera/screen clips; AI receives frames/audio through Nginx.
+3. Core freezes the exam definition and controls timing. The client saves answers and records the face, screen and optional desk view. AI receives live samples through Nginx.
 4. AI observations reach Core through a durable outbox. The examiner panel polls Core and loads authorized previews and recordings.
-5. Submission finalizes the academic result. Evidence can continue arriving; the examiner reviews it separately.
+5. Submission freezes the answers. Core scores objective questions immediately. Written work awaits examiner marks. Evidence can continue arriving and is reviewed separately.
 
 [Runtime sequences](/docs/08-runtime-view) explain the detailed transitions. Resume preserves the original deadline, and late evidence can reopen review without changing the score.
 
@@ -45,6 +55,6 @@ Both profiles run the same examination logic with separate Compose projects, set
 
 ## Boundaries to keep in mind
 
-The panel uses REST polling, not SignalR/WebSocket video. AI models share a bounded analysis slot; horizontal scaling and classroom capacity are not established by startup tests. OS checks are not an absolute sandbox, and automated observations do not establish cheating.
+The panel polls Core over HTTP. AI models share bounded capacity. Use a rehearsal to measure live coverage and recording review delays. OS checks are not an absolute sandbox, and automated observations do not establish cheating.
 
-Read [current implementation & validation](/docs/11-current-contract) before treating design chapters or the [roadmap](/docs/10-system-improvements) as delivered behavior.
+See [current capabilities and limits](/docs/11-current-contract) and [performance measurements](/docs/performance). To change a workflow, open the [code entry points and test guide](/docs/code).

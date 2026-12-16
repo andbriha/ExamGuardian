@@ -1,0 +1,213 @@
+# ExamGuardian performance and recovery tests
+
+[Project overview](../README.md) · [Full-rate camera results](#full-rate-camera-processing) · [Recovery tests](#back-to-back-exams-and-recovery) · [Memory](#ai-memory-and-latency) · [Archive queries](#archive-queries)
+
+These are recorded experiments from different stages of development. Each section describes its own settings. For classroom planning, start with the full-rate tests. A frame counts as processed when the service handles the request. This tells us about throughput. It cannot tell us whether the model interpreted a real situation correctly.
+
+**Reading the tables.** A p95 of 176 ms means 95% of measured requests finished within 176 ms. HTTP 429 means the service refused a request under load. A skipped tick means the client missed a scheduled sample before sending it. Both reduce live coverage even if every MP4 arrives.
+
+The main classroom benchmark uses face and screen recordings. For a paper exam, start with the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
+
+For a separate deployment and benchmark on accelerated hardware, see [optional GPU hosting](gpu-hosting.md).
+
+## Concurrent exams
+
+What happens if one student's screen recording arrives late while the rest of the class submits their answers? In our ten-participant test, **nine attempts showed complete recordings immediately**. The remaining attempt stayed marked as incomplete until the missing clip arrived. All 40 camera and screen clips matched the originals byte for byte after download.
+
+The same automated test checks each participant's saved answers, score, camera preview and AI observation. It also checks that one student cannot read another student's evidence or overwrite a recording with different content.
+
+| Concurrent participants | Camera frames | Audio packets | Verified MP4 clips | Recording delivery after retry |
+|---:|---:|---:|---:|---:|
+| 2 | 60 | 45 | 8 | 2 of 2 complete |
+| 5 | 300 | 240 | 20 | 5 of 5 complete |
+| 10 | 600 | 450 | 40 | 10 of 10 complete |
+
+**597 of 600 frame requests finished in under one second** in this ten-participant run. The 95th percentile was 829 ms. The highest sampled AI container memory usage was 1.37 GiB, up from 1.21 GiB in the previous run with the same thread settings.
+
+These short tests ran against the real API, PostgreSQL and AI services using simulated HTTP clients, synthetic video patterns and silent audio. The two-participant run lasted 30 seconds and the larger runs lasted one minute each. Live identity checks, speech recognition accuracy, desktop capture and full-length classroom capacity still need field testing.
+
+### Repeat the test
+
+With Docker Desktop, PowerShell 7, Python, the local Inference image and cached model weights available, run this from the repository root.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -ChunkSeconds 30
+```
+
+The runner creates a temporary database and recording storage. See the [test implementation](../tests/test_two_students.py) for the assertions and the [resource sampler](../scripts/sample_resources.py) for Docker memory and CPU measurements.
+
+Add `-Questions 100` to exercise a longer exam. The runner accepts 1–500 questions, reports the stored exam snapshot size and checks every saved answer and final score.
+
+In a separate one-minute run with **5 participants × 100 questions**, all 500 answers and 20 MP4 clips matched after retrieval. The 95th percentile was 419 ms for frame analysis, 154 ms for audio, 216 ms for saving answers and 354 ms for the 19 initial uploads. The delayed clip was verified separately.
+
+With `-Students 5 -Questions 500 -ChunkSeconds 30`, the test verified **2,500 answers and 20 MP4 clips**. In a separate PostgreSQL trace of 101 sequential analysis checks for one attempt, Core loaded the 500-question snapshot once and checked the live session 101 times. The cache holds only the analysis rules for up to 512 attempts per API process for up to ten minutes.
+
+### Camera transitions and evidence
+
+Use `-FaceTransitions` to test what happens when a face disappears and returns. The runner uses the Matplotlib portrait sample bundled with the Inference image, a distinct background per participant and a staggered five-second absence. It sends one camera frame per second.
+
+The test checks that each session produces one missing-face episode, that the event starts at the first missing sample and that it closes when the face returns. The third missing frame differs from its neighbours. Its full-resolution JPEG must match the stored evidence, while the latest preview must show the returning face. A missing-face observation requires human review.
+
+**Two consecutive groups of 15** processed all 900 camera frames and 690 audio requests without a service restart. Frame p95 was 389 ms and 231 ms respectively. After the second group, the test downloaded and verified the 30 previews, 30 evidence images and 120 MP4 clips again. It also checked that a new participant could not retrieve an earlier participant's evidence.
+
+The load client reuses separate camera and audio connections per participant. Two earlier runs that opened a connection for each request hit Windows TCP connection timeouts. The passing run used 30 seconds of traffic per group and one portrait across all backgrounds. It tests event timing and recording isolation. Recognition accuracy across people and full-exam capacity remain unmeasured.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -FaceTransitions -Students 15 -Cohorts 2 -Questions 100 -ChunkSeconds 15 -QueueLimit 16
+```
+
+### Classroom load and camera coverage
+
+For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
+
+These baseline trials preceded the dedicated frame worker. Each used 100 questions per participant, 30 seconds of capture and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
+
+| Participants | Camera interval | Queue limit | Frames processed / scheduled | Frame p95 | MP4 clips verified |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 1 s | 32 | 380 / 600 | 1,639 ms | 80 |
+| 20 | 2 s | 16 | 300 / 300 | 157 and 211 ms in two runs | 80 per run |
+| 30 | 1 s | 16 | 395 / 900 | 1,679 ms | 120 |
+| 30 | 3 s | 16 | 300 / 300 | 486 ms | 120 |
+
+At 20 participants and one frame per second, the default queue returned HTTP 429. Increasing the limit to 32 eliminated those responses but still left 220 camera ticks unsent. At 30 participants with the default settings, the server rejected 131 frames and clients skipped 374 ticks. All 3,000 answers and 120 video clips passed verification in that run. The slower schedules sample fewer moments, so these results do not establish equivalent detection quality or full-rate classroom capacity.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 20 -Questions 100 -FrameInterval 2
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 30 -Questions 100 -FrameInterval 3
+```
+
+#### Full-rate camera processing
+
+The inference service now warms up and runs object detection on the same worker. Facial landmark detection runs alongside it on the same decoded image. This keeps CPU thread settings consistent and avoids loading another copy of the object detector.
+
+These CPU-only runs used four PyTorch threads, a queue limit of 16 and one frame per second per participant for 30 seconds.
+
+| Participants and implementation | Frames processed / scheduled | HTTP 429 | Skipped ticks | Frame p95 | MP4 clips verified |
+|---|---:|---:|---:|---:|---:|
+| 20, original | 354 / 600 | 37 | 209 | 1,590 ms | 80 |
+| 20, dedicated worker with parallel landmarks | 547 / 600 | 17 | 36 | 1,040 ms | 80 |
+| 15, dedicated worker with parallel landmarks | 450 / 450 | 0 | 0 | 176 ms | 60 |
+
+Both 20-participant runs **failed camera coverage** despite passing the recording checks. The 15-participant run passed all checks, including 1,500 answers and 345 audio requests. These synthetic runs measure throughput on one host. They do not measure detection accuracy with real students.
+
+In a separate test, **three consecutive groups of 15** completed 4,500 answers, 1,350 of 1,350 camera frames and 1,035 audio requests without a service restart. The runner rechecked previews and 180 MP4 clips for all 45 attempts after the last group. Frame p95 was 366, 158 and 141 ms respectively. Inference process RSS after each cooldown was 1,391.8, 1,394.3 and 1,397.0 MiB. This three-minute test cannot establish long-term memory stability.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -FrameInterval 1 -Cohorts 3 -CooldownSeconds 10
+```
+
+### Live monitoring under load
+
+The monitor receives a JPEG preview that fits within 480 × 270 pixels and preserves the camera aspect ratio. Inference still uses the full frame. When several observations need evidence from the same frame, the service encodes one full-resolution JPEG and reuses it for those observations.
+
+In a 15-participant run with synthetic 640 × 360 camera images, the 15 previews totalled **189,859 bytes, 56.8% smaller** than the corresponding full-resolution JPEGs (439,843 bytes). The test matched both images to each participant using independent SHA-256 checks. All 450 scheduled frames were processed with a p95 of 223 ms, and all 60 MP4 clips passed verification. The size reduction depends on the camera content and resolution.
+
+The teacher dashboard refreshes active exam counts with one request every ten seconds. Opening an exam fetches a compact participant list every eight seconds. Saved answers and review history stay out of both responses.
+
+For five submitted attempts with 500 questions each, the participant list was **92% smaller** than the full session list (1,875 vs. 24,190 bytes of compact UTF-8 JSON before compression). The test compared scores, participant identities, observation counts and recording status across both endpoints.
+
+In a three-minute test with five simulated participants, 500 questions each and the dashboard counts refreshing, **all 900 frames finished in under one second**. Frame latency was 442 ms at p95. The test also processed 720 audio packets and verified 20 video clips. The AI container held about 1.02 GiB through the final minute and the 35-second observation period after submission. This short run cannot establish long-term memory stability.
+
+To repeat the workload with both dashboard and participant polling enabled, run the following command with the same prerequisites and thread setting as above.
+
+```powershell
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 5 -Questions 500 -ChunkSeconds 90 -CooldownSeconds 35
+```
+
+Run `pwsh -NoProfile -File tests/run-core-contracts.ps1` without load options to test recording recovery. The [Core tests](../tests/test_core_contract.py) send four concurrent copies of a clip, simulate a missing MP4 and verify that only the original content can restore it while its metadata survives.
+
+### Back-to-back exams and recovery
+
+**When the connection drops**, the running desktop client continues recording camera and screen clips to disk. It sends queued clips in sequence when the connection returns. The [Qt queue test](../Client/tests/upload_queue_test.cpp) takes the receiver offline, queues four clips and verifies that a receipt for a different session cannot clear the final delivery request.
+
+**After a restart**, a student can explain the interruption and attach a photo in the desktop client. The examiner can authorize one continuation of the same attempt or close access to that exam, including unused attempts. The original deadline still applies. An interruption request that has not led to a resumed attempt by then closes access. The [Qt and Core integration test](../tests/test_native_contract.py) verifies that edits from two client processes survive an approved restart.
+
+**Recorded camera review** runs in the background in the Compose deployment. It samples roughly one frame per second and marks intervals with no face, multiple faces or unclear images. The examiner checks flagged clips alongside the screen recording. An approved interruption can cover a gap between the last server contact and the authorized restart. The examiner must explicitly check the recordings before accepting the result. Missing numbered clips still count as incomplete.
+
+The [two-student integration test](../tests/test_two_students.py) verified eight synthetic MP4 clips, including a delayed screen upload, and checked that the server required manual review of the flagged camera clips. This checks delivery and review behavior. Detection accuracy with real students and physical power failures still needs a supervised trial.
+
+**Classroom load with recorded camera review enabled.** A 10-student run checked 40 MP4 files. In the first 15-student run, one return-to-camera event arrived one sample late and failed the test. The background worker now yields to live analysis between samples. A repeat with the same assertions processed **450 of 450 live frames, 345 audio requests and 60 MP4 files** across 15 students with 100 questions each. No live camera ticks were skipped. Over 30 seconds of traffic, p95 latency was 344 ms for frames, 62 ms for audio, 52 ms for answer saves and 165 ms for the first 59 uploads. One screen clip was deliberately delayed. These synthetic measurements describe one CPU host and do not guarantee sustained capacity.
+
+**Crash and storage checks.** A Qt test feeds synthetic frames into the real MP4 recorder and exits the process abruptly during the second recording. The completed clip returned to the queue. The unfinished file was unreadable and remained on disk for review. The client rotates clips every 30 seconds and checks for at least 256 MiB of available space before opening each new file. A simulated low-space test verifies that the existing queue stays intact. A missing clip still prevents automatic confirmation of complete delivery.
+
+**Two devices and expired deadlines.** The [Core tests](../tests/test_core_contract.py) start two independent logins for one student concurrently. Only one gets control. An approved restart belongs to the login that requested it. The [native client tests](../tests/test_native_contract.py) simulate a failed authorization refresh and a separate outage through an accelerated deadline. The client reconnects without opening a second attempt, and late edits cannot replace the answers saved before the deadline.
+
+On resume, the client compares each local edit with the last known server answers and the current attempt. Independent changes are combined. If both copies changed the same answer differently, the server choice stays selected and the exam screen marks the local alternative for review. Older drafts lack a baseline, so differing choices also require review.
+
+The desktop client keeps a local draft until Core confirms the attempt ID and the latest answers. Rapid edits are combined while a save is in progress. The five-second timer retries unconfirmed changes and skips unchanged answers after confirmation. Heartbeats continue independently.
+
+The [Qt answer tests](../Client/tests/answer_sync_test.cpp) interrupt a response mid-transfer, replay a draft after restarting the sync component and deliver an old acknowledgement during a new attempt. They also check that a damaged draft leaves the server answers intact. A local draft cannot extend an exam deadline. Core grades the answers it received in time.
+
+**30 attempts across three groups of ten** ran on the same API, Inference and PostgreSQL containers. Each group took a one-minute synthetic exam with 100 questions and a 20-second pause after submission. Across the three groups, the test checked 3,000 answers, 1,800 frames and 1,350 audio packets. After the last group finished, it downloaded **all 120 MP4 files and 30 previews again** and verified their SHA-256 hashes.
+
+| Group | Frame p95 | Audio p95 | Frames taking at least one second |
+|---|---:|---:|---:|
+| 1 | 835 ms | 330 ms | 2 of 600 |
+| 2 | 864 ms | 322 ms | 4 of 600 |
+| 3 | 820 ms | 297 ms | 1 of 600 |
+
+The [restart test](../tests/test_inference_restart.py) stops the disposable Inference container between captured frames. Core accepts an answer and an MP4 while AI is offline. After restart, the test sends the next frame twice and checks for a single observation with the correct evidence. This exercises a restart of the same container with its state intact.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -Cohorts 3 -Questions 100 -ChunkSeconds 30 -CooldownSeconds 20
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
+```
+
+The [Qt upload queue tests](../Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
+
+Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.
+
+### AI memory and latency
+
+Before the preview resize, a **six-group run with 15 concurrent participants** completed 90 attempts on one set of containers in 391 seconds. All 2,700 scheduled frames were processed, with no HTTP 429 responses or skipped camera ticks. The test checked 9,000 answers and 2,070 audio requests, then downloaded and verified all 90 previews and 360 recordings again.
+
+| Group | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Inference process RSS after cooldown (MiB) | 1,396.2 | 1,402.4 | 1,402.8 | 1,403.1 | 1,403.5 | 1,403.7 |
+| Frame p95 (ms) | 401 | 151 | 313 | 384 | 280 | 165 |
+
+RSS increased by 7.5 MiB across the six measurements, including 1.3 MiB from group two to group six. Each group generated 30 seconds of traffic. A full-length exam may behave differently.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '4'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 15 -Cohorts 6 -Questions 100 -ChunkSeconds 15 -QueueLimit 16 -CooldownSeconds 10
+```
+
+Two separate runs used three consecutive groups of ten, 100 questions, 30 seconds of traffic per group and a ten-second cooldown. Each run rechecked all 120 recordings. The Linux process measurements below are resident memory (VmRSS) after each cooldown, which includes shared file-backed pages. Docker container memory uses different accounting.
+
+| Inference allocator | RSS after groups 1 / 2 / 3 (MiB) | Frame p95 by group (ms) |
+|---|---|---|
+| glibc default | 1,683 / 1,781 / 1,766 | 832 / 803 / 807 |
+| Two glibc arenas | 1,412 / 1,426 / 1,429 | 839 / 856 / 855 |
+
+The two-arena run used **337 MiB less resident memory** after group three and had higher frame latency in all three groups. This is a single comparison on one machine. Compose passes through `MALLOC_ARENA_MAX` to Inference when set. Leave it unset for the default allocator behavior.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+$load = @{ Students = 10; Cohorts = 3; Questions = 100; ChunkSeconds = 15; CooldownSeconds = 10 }
+./tests/run-core-contracts.ps1 @load
+./tests/run-core-contracts.ps1 @load -AiMallocArenas 2
+```
+
+## Archive queries
+
+The [archive endpoint](../Core/Core/Controllers/Reports/ReportArchiveController.cs) was measured on a local Docker deployment with PostgreSQL 16. Synthetic data covered 5,000 students in ten groups and 90,000 finished attempts across six exams. Each student had three attempts per exam. The selected group had 500 students, half awaiting review.
+
+The comparison below uses the same data before and after adding `IX_Sessions_Archive` on exam ID, student ID, start time descending and attempt ID descending. The index used about 5 MiB on this dataset. It adds storage and write work to the database.
+
+| Local HTTP request | Before | With index |
+|---|---:|---:|
+| Second page, 50 students | 45.5 ms | 20.9 ms |
+| Second page, pending decisions only | 78.7 ms | 44.8 ms |
+| Four requests in parallel, median | 59.4 ms | 28.7 ms |
+| Four requests in parallel, p95 | 75.8 ms | 49.9 ms |
+
+Each single-request figure is the median of 11 calls after warming up the endpoint. The parallel run alternated the two queries over 24 calls with four workers. Checks covered the group totals, filtered count and 150 attempts on each page. Timings include local HTTP and JSON decoding. Browser rendering, simultaneous exam traffic and database writes were outside this test.
+
+The [Core contract tests](../tests/test_core_contract.py) check paging, search, access and response fields against a disposable database. They verify behaviour and do not recreate this benchmark.

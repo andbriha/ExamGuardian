@@ -1,0 +1,48 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Troubleshoot startup"
+---
+
+# Find the first failing service
+
+A working documentation page only confirms that the documentation service is up. Keep the volumes intact while diagnosing a failure. They can hold exams, recordings and keys.
+
+## Check the environment
+
+From the repository root run `./run.ps1 --status` on Windows or `bash run.sh --status` on Linux. Add `--production` for production. Compare the project name with `docker compose ls`. Another project's healthy database tells you nothing about this installation.
+
+For development, inspect containers and recent logs with these commands. Both shells accept them.
+
+```bash
+docker compose -p examguardian-dev --env-file .env.dev -f compose.base.yml -f compose.dev.yml ps -a
+docker compose -p examguardian-dev --env-file .env.dev -f compose.base.yml -f compose.dev.yml logs --tail 80 api ai_service
+```
+
+For production use `examguardian-production`, `.env.production` and `compose.production.yml` with the same base file. Keep logs private and remove personal data and tokens before sharing excerpts.
+
+## Read the startup sequence
+
+| Component | Expected state | If it fails |
+| --- | --- | --- |
+| `db` | Healthy | Verify the selected database volume and configuration. Changing a password in the environment file does not reset an existing database. |
+| `prepare_images` (DEV) | Exited with code 0 | It runs once per startup to prepare shared directories. Check its logs if it exits with any other code. |
+| `api` | Healthy | Check database access, migrations and initial build output. DEV compiles the mounted source before serving requests. |
+| `ai_service` | Healthy after model loading | Check model files, weight hashes, memory and shared storage. The first start can need network access. |
+| `monitor` and `docs` (DEV) | Healthy | Check the frontend build and documentation port. Production serves the built panel through Nginx. |
+| `nginx` | Running | Open the application login and portal. Check port conflicts and upstream readiness. In production also check the TLS mount. |
+
+## Match the symptom to a boundary
+
+**The portal opens but I cannot sign in.** Check the application origin and which environment created the account. A fresh development account will not exist in production. Review the API logs for the matching request.
+
+**The client signs in but the exam is missing.** Check the student's group, scheduled window, server time zone and remaining access. See [student setup](/docs/07-student-portal).
+
+**Inference fails before its first log line.** If Docker reports a read-only mount under `/app`, check the DEV overlay. Source directories mount separately. Docker needs independent mount points for images, recordings and state. Recreate the services with the launcher after updating the overlay.
+
+**Login works but photos or reviews fail.** Verify that `prepare_images` completed in DEV. Test a disposable upload, then follow the [recording storage checks](/docs/09-deployment-view#verify-recorded-review-after-deployment). Core must write the job and Inference must publish the result. Inference only needs read access to MP4s.
+
+**The recording arrived but the review is pending.** Check whether a face or desk job has become a JSON result. A screen clip has no corresponding AI job. Follow the [recording trace](/docs/recording-trace) before changing a queue setting.
+
+## Verify the repair
+
+Repeat the failed step with a test account, then complete a [practice attempt](/docs/first-run#4-check-both-sides). For a useful issue report include the commit, environment, operating system, failing step and redacted error. Leave out credentials, student names, photos and exam recordings.

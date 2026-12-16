@@ -19,7 +19,7 @@ export class GradeExportComponent implements OnInit {
       this.groups=groups;
       if(!groups.some(g=>g.group===this.selectedGroup)) this.selectedGroup=null;
       this.loading=false; this.cdr.markForCheck();
-    },error:()=>{this.loading=false;this.error='Не вдалося перевірити доступність оцінок. Повторіть оновлення.';this.groups=[];this.cdr.markForCheck();}});
+    },error:()=>{this.loading=false;this.error='Could not check grade availability. Refresh again.';this.groups=[];this.cdr.markForCheck();}});
   }
   selectGroup() { this.error=''; this.success=''; }
   download(exam:ExportExam) {
@@ -28,9 +28,9 @@ export class GradeExportComponent implements OnInit {
     this.service.download(exam.examId,this.selectedGroup).subscribe({next:blob=>{
       const url=URL.createObjectURL(blob);const link=document.createElement('a');
       link.href=url;link.download=`exam-${exam.examId}-grades.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      this.success='CSV завантажено. Перевірте зіставлення логінів і колонок у Moodle.';this.downloading=null;this.cdr.markForCheck();
+      this.success='CSV downloaded. Check username and column mapping in Moodle.';this.downloading=null;this.cdr.markForCheck();
     },error:async error=>{
-      try { this.error=JSON.parse(await error.error.text()).message; } catch { this.error='Не вдалося завантажити CSV. Спробуйте ще раз.'; }
+      try { this.error=JSON.parse(await error.error.text()).message; } catch { this.error='Could not download CSV. Try again.'; }
       this.downloading=null;this.refresh(false);this.cdr.markForCheck();
     }});
   }

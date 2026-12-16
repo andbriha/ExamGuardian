@@ -1,5 +1,30 @@
 services:
+  # The SDK watcher uses UID 0 and Inference uses UID 1654. Both need to
+  # create and remove entries in these directories, even on a fresh volume.
+  prepare_images:
+    image: postgres:16-alpine
+    user: "0:0"
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "FOWNER"]
+    volumes:
+      - shared_images:/images
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for dir in /images /images/recording-review /images/previews /images/references /images/evidence; do
+          test ! -L "$$dir"
+          if [ ! -d "$$dir" ]; then mkdir "$$dir"; fi
+          chown 1654:0 "$$dir"
+          chmod 2770 "$$dir"
+        done
   api:
+    depends_on:
+      prepare_images:
+        condition: service_completed_successfully
+    # Watcher, compiler and application run together in development.
+    pids_limit: 512
     build:
       dockerfile: Dockerfile.dev
     environment:
@@ -23,7 +48,20 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
-      - ./Inference:/app:ro
+      # Keep /app available for Docker to mount shared evidence and state volumes.
+      - ./Inference/api:/app/api:ro
+      - ./Inference/core:/app/core:ro
+      # Keep downloaded speech weights inside the image, even on a fresh checkout.
+      - ./Inference/models/audio_analyzer.py:/app/models/audio_analyzer.py:ro
+      - ./Inference/models/frame_quality.py:/app/models/frame_quality.py:ro
+      - ./Inference/models/identity_analyzer.py:/app/models/identity_analyzer.py:ro
+      - ./Inference/models/liveness_analyzer.py:/app/models/liveness_analyzer.py:ro
+      - ./Inference/models/object_detector.py:/app/models/object_detector.py:ro
+      - ./Inference/models/phoneme_analyzer.py:/app/models/phoneme_analyzer.py:ro
+      - ./Inference/models/speech_analyzer.py:/app/models/speech_analyzer.py:ro
+      - ./Inference/main.py:/app/main.py:ro
+      - ./Inference/model-manifest.json:/app/model-manifest.json:ro
+      - ./Inference/yolov8n.pt:/app/yolov8n.pt:ro
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/api", "--reload-dir", "/app/core", "--reload-dir", "/app/models"]
   monitor:
     build:
@@ -51,7 +89,7 @@ services:
 
     depends_on:
       ai_service:
-        condition: service_started
+        condition: service_healthy
       monitor:
         condition: service_healthy
   docs:
@@ -60,6 +98,7 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - ./web-site/src:/workspace/src:ro
+      - ./web-site/public:/workspace/public:ro
     ports:
       - "127.0.0.1:${DOCS_PORT:-4321}:4321"
     networks: [app_network]

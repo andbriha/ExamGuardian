@@ -2,14 +2,19 @@
 import DocsLayout from '../../layouts/DocsLayout.astro'
 import { sections } from '../../data/navigation'
 ---
-<DocsLayout title="Documentation map">
-<p class="eyebrow">Find the right page</p><h1>Documentation map</h1>
-<p>Start with a task, then use the component chapters for detail. Launch instructions describe commands; the organizer guide describes the exam workflow; architecture pages explain responsibilities and data flow.</p>
-<blockquote><p><a href="/docs/11-current-contract">Current behavior &amp; validation</a> records implementation boundaries. The roadmap describes future work, and older design chapters are not evidence that every proposed capability has shipped.</p></blockquote>
-<h2>Suggested reading paths</h2><ul>
-<li><strong>Developer:</strong> <a href="/start#development">Development launch</a> → <a href="/dev">architecture overview</a> → component reference.</li>
-<li><strong>Administrator:</strong> <a href="/start#production">Production launch</a> → <a href="/docs/09-deployment-view">deployment and storage</a> → validation limits.</li>
-<li><strong>Examiner:</strong> <a href="/guide">Run an exam</a> → <a href="/docs/11-current-contract">attempt and review rules</a>.</li>
-</ul>
-{sections.map(section => <section><h2>{section.title}</h2><ul>{section.items.filter(item => item.href !== '/docs').map(item => <li><a href={item.href}>{item.title}</a></li>)}</ul></section>)}
+<DocsLayout title="All guides">
+  <h1>Find your starting point</h1>
+  <p>New to ExamGuardian? <a href="/tutorials">See the teacher panel</a> or start with <a href="/docs/first-run">one practice exam</a>. If your institution already runs the server, go straight to the <a href="/guide">teacher guide</a> or <a href="/docs/07-student-portal">student setup</a>.</p>
+  {sections.map(section => <section>
+    <h2>{section.title}</h2>
+    <p>{section.description}</p>
+    <ol>{section.items.map(item => <li><a href={item.href}>{item.title}</a></li>)}</ol>
+  </section>)}
+  <h2>Find a specific answer</h2>
+  <ul>
+    <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
+    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection?</a></li>
+    <li><a href="/docs/recording-trace">Why is a delivered recording still awaiting review?</a></li>
+    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my export?</a></li>
+  </ul>
 </DocsLayout>

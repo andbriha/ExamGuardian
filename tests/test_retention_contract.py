@@ -3,7 +3,8 @@ import json
 import os
 import subprocess
 import unittest
-import test_core_contract as c
+from exam_fixture import ExamFixture
+import contract_client as c
 
 API=os.environ.get('EXAMGUARDIAN_TEST_API_CONTAINER','')
 DB=os.environ.get('EXAMGUARDIAN_TEST_DB_CONTAINER','')
@@ -11,7 +12,7 @@ DB=os.environ.get('EXAMGUARDIAN_TEST_DB_CONTAINER','')
 @unittest.skipUnless(c.URL=='http://127.0.0.1:55111' and API.startswith('examguardian-') and DB.startswith('examguardian-'),'Requires explicitly disposable containers')
 class RetentionContract(unittest.TestCase):
     def test_reviewed_media_expires_without_erasing_result(self):
-        c.CoreContracts.setUpClass(); f=c.CoreContracts(); f.setUp()
+        ExamFixture.setUpClass(); f=ExamFixture(); f.setUp()
         _,session=f.start(); sid=session['id']; token=f.students[0][1]
         self.assertEqual(c.upload_video(sid,1,token)[0],200)
         answers={str(f.exam['questions'][0]['id']):0}

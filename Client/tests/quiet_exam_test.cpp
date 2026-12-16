@@ -9,7 +9,58 @@
 
 class QuietExamTest : public QObject {
     Q_OBJECT
+    static QQuickItem *findOption(QQuickItem *parent, const QString &name) {
+        for (auto *child : parent->childItems()) {
+            if (child->objectName() == name) return child;
+            if (auto *match = findOption(child, name)) return match;
+        }
+        return nullptr;
+    }
 private slots:
+    void signInRechecksConsentAndCredentialsAfterFailure() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine);
+        mock.setData("import QtQuick\n"
+                     "QtObject {\n"
+                     "  property string serverUrl: 'https://school.example'\n"
+                     "  signal loginSucceeded(string token)\n"
+                     "  signal loginFailed(string error)\n"
+                     "  function configureServer(url) { return url === serverUrl }\n"
+                     "  function login(user, password) {}\n"
+                     "}", QUrl());
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        engine.rootContext()->setContextProperty("ExamVM", model.data());
+        QQmlComponent page(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/LoginScreen.qml"));
+        QScopedPointer<QObject> login(page.create());
+        QVERIFY2(login, qPrintable(page.errorString()));
+        auto *button = login->findChild<QQuickItem*>("loginBtn");
+        auto *consent = login->findChild<QQuickItem*>("agreeCheck");
+        auto *password = login->findChild<QQuickItem*>("password");
+        auto *username = login->findChild<QQuickItem*>("username");
+        auto *server = login->findChild<QQuickItem*>("serverAddress");
+        QVERIFY(button && consent && password && username && server);
+        username->setProperty("text", "student");
+        password->setProperty("text", "test");
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", true);
+        QVERIFY(button->isEnabled());
+        server->setProperty("text", "invalid");
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(!login->property("signingIn").toBool());
+        QVERIFY(!login->property("errorText").toString().isEmpty());
+        server->setProperty("text", model->property("serverUrl"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "loginFailed", Q_ARG(QString, "Denied")));
+        QVERIFY(!button->isEnabled());
+        consent->setProperty("checked", true);
+        QVERIFY(button->isEnabled());
+        password->setProperty("text", "");
+        QVERIFY(!button->isEnabled());
+    }
+
     void screensRemainUsableWithoutProctoringAlerts() {
 #ifdef Q_OS_WIN
         QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot")+"/Fonts/segoeui.ttf");
@@ -28,15 +79,111 @@ private slots:
             auto *item=qobject_cast<QQuickItem*>(object.data()); QVERIFY(item);
             item->setParentItem(window.contentItem()); item->setSize(QSizeF(1024,768));
             if (QString(screen)=="ExamScreen") {
+                model->setProperty("pendingConflicts", QVariantMap{{"1", 1}});
+                model->setProperty("savedAnswers", QVariantMap{{"1", 0}});
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"examLoaded"));
+                auto *draft = findOption(item, "answerOption1");
+                QVERIFY(draft);
+                QVERIFY(draft->property("text").toString().contains("local draft"));
+                QVERIFY(QMetaObject::invokeMethod(draft, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
+                QVERIFY(!draft->property("text").toString().contains("local draft"));
+                QVERIFY(draft->property("checked").toBool());
+                QVERIFY(QMetaObject::invokeMethod(draft, "click"));
+                QVERIFY(draft->property("checked").toBool());
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"prohibitedProcessAlert",Q_ARG(QString,QString("Discord"))));
                 QVERIFY(!object->property("prohibitedAppAlert").isValid());
                 QVERIFY(item->isEnabled());
+
+                auto *toggle = findOption(item, "scratchpadToggle");
+                QVERIFY(toggle);
+                QVERIFY(!toggle->isVisible());
+                QVERIFY(!findOption(item, "scratchpadEditor"));
+                model->setProperty("allowDigitalScratchpad", true);
+                QVERIFY(toggle->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                auto *editor = findOption(item, "scratchpadEditor");
+                QVERIFY(editor && editor->isVisible());
+                editor->setProperty("text", "12 * 8 / 2");
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                QVERIFY(!editor->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
+                QCOMPARE(editor->property("text").toString(), "12 * 8 / 2");
+                QCOMPARE(object->property("answers").value<QJSValue>().property("1").toInt(), 1);
+                model->setProperty("sessionId", 18);
+                QVERIFY(editor->property("text").toString().isEmpty());
+                const QVariantList options{
+                    QVariantMap{{"orderIndex", 0}, {"text", "Red"}},
+                    QVariantMap{{"orderIndex", 1}, {"text", "Blue"}},
+                    QVariantMap{{"orderIndex", 2}, {"text", QString("Long option ").repeated(40)}}};
+                object->setProperty("questions", QVariantList{QVariantMap{
+                    {"id", 9}, {"text", "Select all"}, {"options", options},
+                    {"multipleAnswers", true}, {"hasAudio", true}},
+                    QVariantMap{{"id", 10}, {"text", "Write"}, {"written", true}, {"options", QVariantList{}}}});
+                auto *play = findOption(item, "playListening");
+                QVERIFY(play && play->isVisible());
+                auto *first = findOption(item, "answerOption0");
+                auto *third = findOption(item, "answerOption2");
+                QVERIFY(first && third);
+                QTRY_VERIFY(third->height() > first->height());
+                QVERIFY(third->width() <= item->width());
+                QVERIFY(QMetaObject::invokeMethod(first, "click"));
+                QVERIFY(QMetaObject::invokeMethod(third, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 5);
+                QVERIFY(first->property("checked").toBool());
+                QVERIFY(third->property("checked").toBool());
+                QVERIFY(QMetaObject::invokeMethod(first, "click"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 4);
+                QVERIFY(QMetaObject::invokeMethod(play, "click"));
+                auto *audio = model->property("listening").value<QObject *>();
+                QVERIFY(audio);
+                QCOMPARE(audio->property("state").toString(), "playing");
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(audio->property("state").toString(), "idle");
+                QVERIFY(!play->isVisible());
+                auto *written = findOption(item, "writtenResponse");
+                QVERIFY(written && written->isVisible());
+                written->setProperty("text", "First line\nSecond line");
+                QCOMPARE(object->property("answers").value<QJSValue>().property("10").toString(), "First line\nSecond line");
+                object->setProperty("currentIndex", 0);
+                QCOMPARE(object->property("answers").value<QJSValue>().property("9").toInt(), 4);
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(written->property("text").toString(), "First line\nSecond line");
+                const QVariantMap gaps{{"kind", "gaps"}, {"prompts", QStringList{"Blank 1", "Blank 2"}}};
+                const QVariantMap pairs{{"kind", "matching"}, {"prompts", QStringList{"A", "B"}},
+                                        {"choices", QStringList{"X", "Y"}}};
+                object->setProperty("questions", QVariantList{
+                    QVariantMap{{"id", 11}, {"text", "Match"}, {"interaction", pairs}, {"options", QVariantList{}}},
+                    QVariantMap{{"id", 12}, {"text", "___ and ___"}, {"interaction", gaps}, {"options", QVariantList{}}}});
+                auto *field = findOption(item, "answerField1");
+                QVERIFY(field && field->isVisible());
+                field->setProperty("text", "two");
+                QVERIFY(QMetaObject::invokeMethod(field, "textEdited"));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("12").property(1).toString(), "two");
+                object->setProperty("currentIndex", 0);
+                auto *match = findOption(item, "matchField0");
+                QVERIFY(match && match->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(match, "activated", Q_ARG(int, 2)));
+                QCOMPARE(object->property("answers").value<QJSValue>().property("11").property(0).toString(), "Y");
+                object->setProperty("currentIndex", 1);
+                QCOMPARE(findOption(item, "answerField1")->property("text").toString(), "two");
+                editor->setProperty("text", "second attempt");
+                QVERIFY(QMetaObject::invokeMethod(toggle, "click"));
             }
             QTest::qWait(250);
             const auto capture=window.grabWindow();
             QVERIFY(!capture.isNull());
             QVERIFY(capture.save(QString(screen)+"-quiet.png"));
+            if (QString(screen)=="ExamScreen") {
+                model->setProperty("durationSeconds", 0);
+                QTRY_COMPARE(model->property("submissions").toInt(), 1);
+                QVERIFY(!model->property("isExamActive").toBool());
+                QVERIFY(!object->property("showQuestions").toBool());
+                QVERIFY(!findOption(item, "scratchpadEditor"));
+                QVERIFY(QMetaObject::invokeMethod(model.data(),"submitFinished",Q_ARG(bool,false),Q_ARG(QString,QString("offline"))));
+                QTRY_COMPARE_WITH_TIMEOUT(model->property("submissions").toInt(), 2, 13000);
+                QVERIFY(!object->property("canAnswer").toBool());
+            }
         }
     }
 };

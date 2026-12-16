@@ -1,4 +1,4 @@
-namespace BusinessLayer.DTOs.Violation
+namespace BusinessLogicLayer.DTOs.Violation
 {
     public class CreateViolationDto
     {

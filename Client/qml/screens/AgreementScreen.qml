@@ -1,97 +1,109 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Controls.Basic as Basic
 
 Page {
     id: agreementPage
     signal accepted()
+    palette.windowText: "#233f59"
 
-    background: Rectangle { color: "white" }
+    background: Rectangle { color: "#f3f6fa" }
 
-    ScrollView {
-        id: agreementScroll
+    ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
-        contentWidth: availableWidth
-        clip: true
-    ColumnLayout {
-        width: Math.min(600, agreementScroll.availableWidth)
-        x: Math.max(0, (agreementScroll.availableWidth - width) / 2)
-        spacing: 20
+        spacing: 16
+        StageHeading { step: 3; title: qsTr("Exam rules and consent"); symbol: "notes" }
 
-        Label {
-            text: "Умови перевірки та запису"
-            font.pixelSize: 24
-            font.bold: true
-            Layout.alignment: Qt.AlignHCenter
-        }
-
-        ScrollView {
-            id: termsScroll
-            contentWidth: availableWidth
+        Basic.ScrollView {
+            id: agreementScroll
             Layout.fillWidth: true
-            Layout.preferredHeight: 160
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            clip: true
+            Basic.ScrollBar.vertical.policy: Basic.ScrollBar.AsNeeded
 
-            TextArea {
-                width: termsScroll.availableWidth
-                readOnly: true
-                background: Rectangle { color: "#f8f9fa"; radius: 8; border.color: "#dee2e6" }
-                padding: 15
-                wrapMode: Text.Wrap
+            ColumnLayout {
+                width: agreementScroll.availableWidth - 16
+                spacing: 12
 
-                textFormat: Text.RichText
-
-                text: "<b>1. Перевірка особи:</b><br>" +
-                      "Після згоди камера використовується для перевірки особи та завдання з рухом голови. Кадри передаються налаштованому серверу.<br><br>" +
-                      "<b>2. Запис спроби:</b><br>" +
-                      "Під час іспиту записуються камера, мікрофон та екран. Матеріали й спостереження доступні викладачу для розбору. Під час іспиту сигнали прокторингу бачить лише викладач; студент отримує тільки потрібні технічні повідомлення.<br><br>" +
-                      "<b>3. Середовище:</b><br>" +
-                      "Клієнт перевіряє відомі програми, камери, дисплеї та індикатори віртуального середовища. Під час спроби обмежуються деякі системні комбінації клавіш; втрата фокусу фіксується як спостереження.<br><br>" +
-                      "<b>4. Рішення:</b><br>" +
-                      "Автоматичний сигнал не є висновком про порушення. Викладач переглядає контекст; результат відповідей зберігається окремо."
-
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Server: %1").arg(ExamVM.serverUrl)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: "#526b83"
+                }
+                Label {
+                    text: qsTr("Rules for this exam")
+                    font.pixelSize: 18
+                    font.bold: true
+                    color: "#122f4d"
+                }
+                Label { text: "Speech: " + (ExamVM.selectedExam.allowSpeech ? "allowed" : "flagged for review") + ". Head movements: " + (ExamVM.selectedExam.flagHeadMovement ? "flagged" : "not flagged"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Label { text: "Books: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("book") >= 0 ? "allowed" : "flagged") + ". Additional laptop: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("laptop") >= 0 ? "allowed" : "flagged"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Label { text: "Phone: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("cell_phone") >= 0 ? "allowed by this exam’s rules" : "put away before the exam"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Label {
+                    text: qsTr("Confirm allowed materials with your teacher. Check the camera and microphone and close any programs listed during system checks.")
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+                Label {
+                    visible: ExamVM.selectedExam.requireDeskCamera === true
+                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. Your instructor can review the desk video.")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                Label {
+                    visible: ExamVM.selectedExam.allowDigitalScratchpad === true
+                    text: qsTr("You can use the built-in scratchpad. Notes are visible on the screen recording. They are not answers and are lost when the app closes or the attempt ends. Enter your answers separately.")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    background: Rectangle { color: "white"; radius: 12; border.color: "#ccdae7" }
+                    padding: 18
+                    color: "#233f59"
+                    font.pixelSize: 14
+                    wrapMode: Text.Wrap
+                    textFormat: Text.RichText
+                    text: "<b>1. Identity verification</b><br>" +
+                          "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge.<br><br>" +
+                          "<b>2. Recording</b><br>" +
+                          "The client records your camera, microphone and screen during the exam. Your teacher can review the evidence and observations. You will see technical messages if a device needs attention.<br><br>" +
+                          "<b>3. Device checks</b><br>" +
+                          "The client checks running programs, cameras, displays and signs of a virtual environment. It restricts some keyboard shortcuts and records when the exam window loses focus.<br><br>" +
+                          "<b>4. Review</b><br>" +
+                          "Your teacher reviews automated observations in context. Your answers are scored separately."
+                }
             }
         }
-
-        Label { text: "Сервер: " + ExamVM.serverUrl; textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Мовлення: " + (ExamVM.selectedExam.allowSpeech ? "дозволено" : "позначається для перевірки") + ". Рухи голови: " + (ExamVM.selectedExam.flagHeadMovement ? "позначаються" : "не позначаються"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Книги: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("book") >= 0 ? "дозволено" : "позначаються") + ". Додатковий ноутбук: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("laptop") >= 0 ? "дозволено" : "позначається"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Телефон: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("cell_phone") >= 0 ? "дозволено правилами цього іспиту" : "приберіть до початку іспиту"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Чернетка та інші матеріали — за попередньо погодженими правилами викладача. До початку перевірте камеру й мікрофон та закрийте програми, зазначені на екрані перевірки середовища. Якщо потрібні особливі умови, узгодьте їх до старту."; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         CheckBox {
             id: checkAgree
-            text: "Я розумію умови, надаю дозволи та погоджуюсь"
+            text: "I understand the terms, grant permissions and agree"
             font.pixelSize: 14
         }
 
-        Button {
-            text: "РОЗПОЧАТИ ПЕРЕВІРКУ"
-            enabled: checkAgree.checked
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 50
-            highlighted: true
-
-            background: Rectangle {
-                color: parent.enabled ? (parent.down ? "#1e7e34" : "#28a745") : "#e0e0e0"
-                radius: 5
+            AppButton {
+                text: "Decline and exit"
+                Layout.preferredHeight: 48
+                destructive: true
+                onClicked: Qt.quit()
             }
-            contentItem: Text {
-                text: parent.text
-                font.bold: true
-                color: parent.enabled ? "white" : "#9e9e9e"
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            AppButton {
+                text: qsTr("Start verification")
+                symbol: "camera"
+                enabled: checkAgree.checked
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                highlighted: true
+                onClicked: agreementPage.accepted()
             }
 
-            onClicked: agreementPage.accepted()
         }
-
-        Button {
-            text: "Відмовитись і вийти"
-            Layout.fillWidth: true
-            flat: true
-            onClicked: Qt.quit()
-        }
-    }
     }
 }

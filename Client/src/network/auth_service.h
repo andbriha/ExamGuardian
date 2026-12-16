@@ -20,6 +20,7 @@ public:
     void refresh(const QString &baseUrl);
 
 signals:
+    void refreshDeferred();
     void loginSucceeded(const UserCredentials &credentials);
     void loginFailed(const QString &error);
 

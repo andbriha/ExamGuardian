@@ -1,4 +1,3 @@
-#include "audio_capture.h"
 #pragma once
 #include <QObject>
 #include <QString>
@@ -6,7 +5,7 @@
 #include "media_validator.h"
 #include "ml_api_client.h"
 #include "core_api_client.h"
-#include "pronunciation_player.h"
+#include "exam_audio_session.h"
 
 class MediaViewModel : public QObject {
     Q_OBJECT
@@ -17,15 +16,15 @@ public:
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
-    Q_INVOKABLE void playPronunciation() { if (m_verifying) m_pronunciation.play(m_syllables); }
+    Q_INVOKABLE void playPronunciation() { m_audio.playPronunciation(); }
 
     Q_INVOKABLE void startContinuousProctoring(int elapsedSeconds);
     Q_INVOKABLE void stopContinuousProctoring();
 
-    Q_INVOKABLE void prepareRecording() { m_coreApi.fetchNextChunkIndex(m_sessionId); }
+    Q_INVOKABLE void prepareRecording(bool includeDesk) { m_coreApi.fetchNextChunkIndex(m_sessionId, includeDesk); }
     Q_INVOKABLE void uploadExamVideoChunk(const QString &filePath, int chunkIndex, const QString &stream, double startOffsetSeconds, double durationSeconds);
     Q_INVOKABLE QString beginVideoChunk(const QString &stream, int chunkIndex, double offsetSeconds);
-    Q_INVOKABLE void finalizeEvidence(int cameraLast, int screenLast) { m_coreApi.finalizeEvidence(m_sessionId, cameraLast, screenLast); }
+    Q_INVOKABLE void finalizeEvidence(int cameraLast, int screenLast, int deskLast) { m_coreApi.finalizeEvidence(m_sessionId, cameraLast, screenLast, deskLast); }
 
     Q_INVOKABLE void setAuthToken(const QString &token);
     Q_INVOKABLE void setSessionId(int sessionId);
@@ -44,7 +43,7 @@ signals:
     void videoUploadFinished();
     void pendingUploadsChanged(int count);
     void videoUploadFailed(const QString &message);
-    void recordingReady(int nextChunkIndex);
+    void recordingReady(int cameraIndex, int screenIndex, int deskIndex);
     void evidenceFinalized(const QString &status);
     void analysisStatusChanged(const QString &message);
     void cameraAvailabilityChanged(bool available);
@@ -54,11 +53,7 @@ signals:
     void verificationAudioStatus(const QString &message);
 
 private:
-    bool m_verifying = false;
-    bool m_pronunciationPlaying = false;
-    QString m_syllables;
-    PronunciationPlayer m_pronunciation;
-    AudioCapture m_audio;
+    ExamAudioSession m_audio;
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;

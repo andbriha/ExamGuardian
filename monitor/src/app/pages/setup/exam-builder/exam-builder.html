@@ -1,100 +1,162 @@
 <div class="builder-wrap">
-  <h2>Створення іспиту</h2>
-  <p>Оберіть групу, призначте час і додайте запитання. Студенти побачать розклад до початку іспиту.</p>
+  <h2>Create exam</h2>
+  <p>Select a group, set the time and add questions. Students will see the schedule before the exam starts.</p>
 
-  <div class="card settings-card">
+  <div class="surface card settings-card">
     <div class="card-header">
-      <h3>📅 Налаштування іспиту</h3>
+      <h3>Schedule and access</h3>
     </div>
     
-    <div class="settings-grid">
+    <div class="settings-grid form-columns">
       <div class="input-group full">
-        <label for="exam-title">Назва дисципліни <span class="required">*</span></label>
-        <input type="text" id="exam-title" [(ngModel)]="exam.title" placeholder="Напр: Об'єктно-орієнтоване програмування">
+        <label for="exam-title">Subject title <span class="required">*</span></label>
+        <input type="text" id="exam-title" [(ngModel)]="exam.title" placeholder="Example: Object-oriented programming">
       </div>
       
       <div class="input-group full">
-        <label for="exam-description">Опис (необов'язково)</label>
-        <input type="text" id="exam-description" [(ngModel)]="exam.description" placeholder="Короткий опис іспиту для студентів">
+        <label for="exam-description">Description (optional)</label>
+        <input type="text" id="exam-description" [(ngModel)]="exam.description" placeholder="Brief exam description for students">
       </div>
       
       <div class="input-group">
-        <label for="exam-startTime">Дата та час початку <span class="required">*</span></label>
+        <label for="exam-startTime">Start date and time <span class="required">*</span></label>
         <input type="datetime-local" id="exam-startTime" [(ngModel)]="exam.startTime">
-        <label for="exam-timeZoneId">Часовий пояс розкладу</label>
+      </div>
+      <div class="input-group">
+        <label for="exam-timeZoneId">Schedule time zone</label>
         <select id="exam-timeZoneId" [(ngModel)]="exam.timeZoneId"><option value="Europe/Chisinau">Europe/Chisinau</option><option value="Europe/Kyiv">Europe/Kyiv</option><option value="UTC">UTC</option></select>
-        <small>Тривалість рахується від призначеного початку для всіх студентів. Пізній вхід не подовжує іспит.</small>
+
       </div>
       
       <div class="input-group">
-        <label for="exam-durationMinutes">Тривалість (хв) <span class="required">*</span></label>
+        <label for="exam-durationMinutes">Duration (min) <span class="required">*</span></label>
         <input type="number" id="exam-durationMinutes" [(ngModel)]="exam.durationMinutes" min="1" max="480">
+        <small>All students finish at the same time, even if they join late.</small>
       </div>
-      <div class="input-group"><label for="exam-allowedGroup">Група учасників</label><select aria-label="Група учасників" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup"><option value="">Усі студенти</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Керувати групами</a><small *ngIf="groupsError" role="alert">Не вдалося завантажити групи. Оновіть сторінку.</small></div>
-      <div class="input-group"><label for="exam-maxAttempts">Дозволених спроб</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
-      <div class="input-group"><label for="exam-passingScore">Прохідний бал зі 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
-      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Мовлення дозволене правилами іспиту</label></div>
-      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Позначати тривалий поворот або нахил голови для перевірки</label></div>
-      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowBook"> Книги дозволені</label><label><input type="checkbox" [(ngModel)]="exam.allowLaptop"> Додатковий ноутбук дозволений</label></div>
-      <p class="input-group full">Сигнали допомагають перевірці. Вони не змінюють оцінку за відповіді та не є автоматичним висновком про порушення.</p>
+      <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
+      <div class="input-group"><label for="exam-maxAttempts">Allowed attempts</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
+      <div class="input-group"><label for="exam-passingScore">Passing score out of 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
+      <h3 class="input-group full">Exam rules</h3>
+      <div class="input-group full">
+        <label><input type="checkbox" [(ngModel)]="exam.requireDeskCamera"> Allow paper and require a second camera to record the desk</label>
+        @if (exam.requireDeskCamera) {
+          <small>Students must check both cameras before starting. Review the paper and hands in the desk video. A missing stream prevents full delivery.</small>
+        }
+        <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
+        <small>Students can type temporary notes during the attempt. Notes appear in the screen recording and are never graded. Paper and device rules are separate.</small>
+      </div>
+      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Speech is allowed by exam rules</label></div>
+      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Flag prolonged head turns or tilts for review</label></div>
+      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowBook"> Books allowed</label><label><input type="checkbox" [(ngModel)]="exam.allowLaptop"> Additional laptop allowed</label></div>
+      <p class="input-group full">Signals help with review. They do not change the answer score and are not an automatic verdict of misconduct.</p>
     </div>
   </div>
 
- <section class="card" aria-labelledby="qti-heading">
-   <h3 id="qti-heading">Імпорт готових завдань · QTI</h3>
-   <p>XML або ZIP QTI 2.1/2.2, до 10 МБ. Текстові запитання з однією правильною відповіддю, match_correct. Імпорт додає запитання до чернетки.</p>
-   <label for="qti-file">Оберіть пакет завдань</label>
+ <details class="surface card">
+   <summary>Import questions from QTI</summary>
+   <p>XML or ZIP QTI 2.1/2.2, up to 10 MB. Text questions with one correct answer, match_correct. Import adds questions to the draft.</p>
+   <label for="qti-file">Select a question package</label>
    <input id="qti-file" type="file" accept=".xml,.zip" [disabled]="importing || saving" (change)="importQti($event)">
-   <p *ngIf="importing" role="status">Перевірка пакета…</p>
+   <p *ngIf="importing" role="status">Validating package…</p>
    <p *ngIf="importError" role="alert">{{ importError }}</p>
    @if (qtiPreview; as preview) {
      <p>{{ preview.notice }}</p>
-     <p>Розпізнано запитань: {{ preview.questions.length }}. Помилок: {{ preview.issues.length }}.</p>
+     <p>Questions recognized: {{ preview.questions.length }}. Errors: {{ preview.issues.length }}.</p>
      <ul>@for (issue of preview.issues; track $index) { <li>{{ issue.file }}: {{ issue.message }}</li> }</ul>
-     <details><summary>Переглянути запитання й відповіді</summary>
-       <ol>@for (question of preview.questions; track $index) { <li><strong>{{ question.text }}</strong><p>Правильна відповідь: {{ question.options[question.correctIndex] }} · {{ question.points }} бал</p></li> }</ol>
+     <details><summary>Review questions and answers</summary>
+       <ol>@for (question of preview.questions; track $index) { <li><strong>{{ question.text }}</strong><p>Correct answer: {{ question.options[question.correctIndex] }} · {{ question.points }} point</p></li> }</ol>
      </details>
-     <button type="button" [disabled]="!preview.canImport || saving" (click)="applyImport()">Додати перевірені запитання</button>
-     <button type="button" (click)="qtiPreview = null">Скасувати імпорт</button>
-     <p *ngIf="!preview.canImport">Виправте всі помилки в пакеті: частковий імпорт заблоковано.</p>
+     <button type="button" [disabled]="!preview.canImport || saving" (click)="applyImport()">Add validated questions</button>
+     <button type="button" (click)="qtiPreview = null">Cancel import</button>
+     <p *ngIf="!preview.canImport">Fix all errors in the package: partial import is blocked.</p>
    }
- </section>
+ </details>
  <div class="questions-list">
     @for (q of questions; track $index; let qIndex = $index) {
-      <div class="card question-card">
+      <div class="surface card question-card">
         
         <div class="q-header">
-          <span class="q-num">Питання {{ qIndex + 1 }} · {{ q.kind === 'trueFalse' ? 'Правда / Неправда' : 'Одна відповідь' }}</span>
-          <div class="q-header-right">
-            <label>Балів:</label>
+          <span class="q-num">Question {{ qIndex + 1 }} · {{ q.kind === 'short' ? 'Short answer' : q.kind === 'gaps' ? 'Fill in the blanks' : q.kind === 'matching' ? 'Matching' : q.kind === 'written' ? 'Written response' : q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'True / False' : 'Single answer' }}</span>
+          <div class="inline-items">
+            <label>Points:</label>
             <input type="number" [(ngModel)]="q.points" min="1" max="10" class="points-input">
-            <label>Категорія у звіті <input [(ngModel)]="q.reportCategory" maxlength="80" placeholder="Тестові завдання"></label>
-            <small>Бали завдань з однаковою категорією підсумовуються в PDF. Категорія не змінює тип питання.</small>
+            <label>Report category <input [(ngModel)]="q.reportCategory" maxlength="80" placeholder="Test questions"></label>
+            <small>Points for questions with the same category are summed in the PDF. The category does not change the question type.</small>
             <button class="btn-icon btn-danger" 
                     (click)="removeQuestion(qIndex)" 
                     [disabled]="questions.length === 1"
-                    title="Видалити питання">✕</button>
+                    title="Delete question">✕</button>
           </div>
         </div>
 
         <div class="input-group">
-          <label>Текст питання <span class="required">*</span></label>
-          <textarea [(ngModel)]="q.text" rows="2" placeholder="Введіть текст питання..."></textarea>
+          <label>Question text <span class="required">*</span></label>
+          <textarea [(ngModel)]="q.text" rows="2" placeholder="Enter question text..."></textarea>
         </div>
 
-        <div class="options-section">
-          <label class="options-label">Варіанти відповідей (виберіть правильний)</label>
-          
+        <div class="input-group">
+          <label>Listening audio (optional)</label>
+          <input type="file" #audioInput accept=".mp3,.wav" aria-label="Attach listening audio"
+                 [disabled]="saving || q.audioLoading" (change)="attachAudio(q, audioInput)">
+          <small>MP3 or WAV, up to 3 minutes per clip and 12 MiB of converted audio per exam. Students can replay the clip. Recommend headphones if permitted. Speakers can trigger speech observations.</small>
+          @if (q.audioLoading) { <span role="status">Preparing audio…</span> }
+          @if (q.audioError) { <span role="alert">{{ q.audioError }}</span> }
+          @if (q.audio; as audio) {
+            <span>{{ audio.name }}</span>
+            <audio controls preload="none" [src]="audio.url"></audio>
+          }
+          @if (q.audio || q.audioError) {
+            <button type="button" [disabled]="saving || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
+          }
+        </div>
+
+        @if (q.kind === 'written') {
+          <p>Students can enter up to 4,000 characters. Grade their responses in Reports before accepting the attempt.</p>
+        }
+        @if (q.interaction; as task) {
+          <div class="options-section">
+            @if (task.kind === 'matching') {
+              <p>Enter each correct pair. Students see the right column in a shuffled order.</p>
+            } @else {
+              @if (task.kind === 'gaps') {
+                <p>Type ___ for each blank in the prompt. Add answers in reading order.</p>
+              }
+              <p>Separate accepted spellings with | (for example, colour | color). Case and extra spaces are ignored.</p>
+            }
+            @for (row of task.rows; track row; let i = $index) {
+              <div class="input-group">
+                @if (task.kind === 'matching') {
+                  <label>Left item {{ i + 1 }} <input [(ngModel)]="row.prompt" maxlength="160"></label>
+                }
+                <label>{{ task.kind === 'matching' ? 'Right item' : task.kind === 'gaps' ? 'Blank' : 'Accepted answers' }} {{ i + 1 }}
+                  <input [(ngModel)]="row.solution" [maxlength]="task.kind === 'matching' ? 160 : 1287">
+                </label>
+                @if (task.rows.length > (task.kind === 'matching' ? 2 : 1)) {
+                  <button type="button" class="btn-ghost" (click)="task.rows.splice(i, 1)">Remove row</button>
+                }
+              </div>
+            }
+            @if (task.kind !== 'short' && task.rows.length < 10) {
+              <button type="button" class="btn-ghost" (click)="task.rows.push({prompt:'', solution:''})">
+                {{ task.kind === 'matching' ? '+ Add pair' : '+ Add blank' }}
+              </button>
+            }
+            <small>{{ interactionError(q) || 'Full points require all entries to be correct.' }}</small>
+          </div>
+        }
+        <div *ngIf="!q.interaction && q.kind !== 'written'" class="options-section">
+          <label class="options-label">{{ q.kind === 'multipleChoice' ? 'Mark at least two correct options. Students must select the exact set.' : 'Mark one correct option.' }}</label>
           @for (opt of q.options; track $index; let optIndex = $index) {
-            <div class="option-row" [class.is-correct]="q.correctIndex === optIndex">
+            <div class="option-row" [class.is-correct]="q.correctIndices ? q.correctIndices.includes(optIndex) : q.correctIndex === optIndex">
               
-              <input type="radio" 
-                     [name]="'correct_' + qIndex" 
-                     [value]="optIndex" 
-                     [(ngModel)]="q.correctIndex" 
-                     title="Відмітити як правильну відповідь">
-              
-              <input type="text" [(ngModel)]="opt.text" [readonly]="q.kind === 'trueFalse'" [placeholder]="'Варіант ' + (optIndex + 1)">
+              @if (q.correctIndices; as selected) {
+                <input type="checkbox" [checked]="selected.includes(optIndex)"
+                       (change)="toggleOption(q, optIndex)" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
+              } @else {
+                <input type="radio" [name]="'correct_' + qIndex" [value]="optIndex"
+                       [(ngModel)]="q.correctIndex" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
+              }
+              <input type="text" [(ngModel)]="opt.text" [readonly]="q.kind === 'trueFalse'" [placeholder]="'Option ' + (optIndex + 1)">
               
               <button class="btn-icon btn-danger" 
                       (click)="removeOption(q, optIndex)" 
@@ -106,9 +168,9 @@
             <button class="btn-ghost btn-sm" 
                     (click)="addOption(q)" 
                     [disabled]="q.kind === 'trueFalse' || q.options.length >= 10">
-              + Додати варіант
+              + Add option
             </button>
-            <small class="hint">Поточна правильна відповідь: <strong>Варіант {{ q.correctIndex + 1 }}</strong></small>
+            <small *ngIf="!q.correctIndices" class="hint">Current correct answer: <strong>Option {{ q.correctIndex + 1 }}</strong></small>
           </div>
         </div>
 
@@ -116,12 +178,20 @@
     }
   </div>
 
+  <section class="surface card question-types">
+    <h3>Add a question</h3>
+  <button class="btn-add-question" (click)="addQuestion('short')">+ Short answer</button>
+  <button class="btn-add-question" (click)="addQuestion('gaps')">+ Fill in the blanks</button>
+  <button class="btn-add-question" (click)="addQuestion('matching')">+ Matching</button>
+  <button class="btn-add-question" (click)="addQuestion('written')">+ Written response</button>
+  <button class="btn-add-question" (click)="addQuestion('multipleChoice')">+ Multiple choice</button>
   <button class="btn-add-question" (click)="addQuestion()">
-    + Питання з однією відповіддю
+    + Single choice
   </button>
 
-  <button class="btn-add-question" (click)="addQuestion('trueFalse')">+ Правда / Неправда</button>
+  <button class="btn-add-question" (click)="addQuestion('trueFalse')">+ True / False</button>
 
+  </section>
   @if (errorMsg) {
     <div class="msg error">⚠ {{ errorMsg }}</div>
   }
@@ -129,19 +199,19 @@
     <div class="msg success">✅ {{ successMsg }}</div>
   }
 
-  <div class="actions-footer">
+  <div class="actions-footer surface">
     <div class="stats">
-      <span class="stat-badge">{{ questions.length }} питань</span>
-      <span class="stat-badge total-points">{{ getTotalPoints() }} балів</span>
+      <span class="stat-badge">{{ questions.length }} questions</span>
+      <span class="stat-badge total-points">{{ getTotalPoints() }} points</span>
     </div>
     
-    <button class="btn-primary" 
+    <button class="action"
             (click)="createExam()" 
             [disabled]="saving || !isValid()">
       @if (saving) {
-        <span class="spinner"></span> Збереження...
+        Saving…
       } @else {
-        Зберегти іспит за розкладом
+        Save scheduled exam
       }
     </button>
   </div>

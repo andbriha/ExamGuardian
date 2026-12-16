@@ -9,6 +9,10 @@
 #include <QDateTime>
 #include "input_blocker.h"
 #include "auth_service.h"
+#include "answer_sync.h"
+#include "listening_player.h"
+#include "exams/exam_catalog.h"
+#include "exams/interruption_client.h"
 
 class ExamViewModel : public QObject {
     Q_OBJECT
@@ -16,8 +20,11 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(QString userLogin READ userLogin NOTIFY userChanged)
     Q_PROPERTY(QString userRole  READ userRole  NOTIFY userChanged)
     Q_PROPERTY(QString authToken READ authToken NOTIFY userChanged)
+    Q_PROPERTY(ListeningPlayer* listening READ listening CONSTANT)
     Q_PROPERTY(QVariantList questions READ questions NOTIFY examLoaded)
     Q_PROPERTY(int durationSeconds READ durationSeconds NOTIFY examLoaded)
+    Q_PROPERTY(bool requireDeskCamera READ requireDeskCamera NOTIFY examLoaded)
+    Q_PROPERTY(bool allowDigitalScratchpad READ allowDigitalScratchpad NOTIFY examLoaded)
     Q_PROPERTY(QString examTitle READ examTitle NOTIFY examLoaded)
     Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
     Q_PROPERTY(QVariantList availableExams READ availableExams NOTIFY availableExamsChanged)
@@ -33,20 +40,25 @@ public:
     Q_INVOKABLE void reportFocusLoss();
     Q_INVOKABLE void reportEnvironmentObservation(const QString &type, const QString &details);
     Q_INVOKABLE void login(const QString &login, const QString &password);
+    ListeningPlayer *listening() { return &m_listening; }
+    Q_INVOKABLE void playQuestionAudio(int questionId);
     Q_INVOKABLE void loadExam();
+    Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
-    Q_INVOKABLE double catalogTimeMs() const { return m_catalogServerTime + (m_catalogClock.isValid() ? m_catalogClock.elapsed() : 0); }
-    bool catalogLoading() const { return m_catalogLoading; }
+    Q_INVOKABLE double catalogTimeMs() const { return m_catalog.serverTimeMs(); }
+    bool catalogLoading() const { return m_catalog.loading(); }
     Q_INVOKABLE void selectExam(int id) { m_examId = id; m_admissionToken.clear(); emit selectedExamChanged(); }
     Q_INVOKABLE void setAdmissionToken(const QString &token) { m_admissionToken = token; }
     Q_INVOKABLE bool configureServer(const QString &url);
     Q_INVOKABLE void saveAnswers(const QVariantMap &answers);
     Q_INVOKABLE void heartbeat();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
-    QVariantList availableExams() const { return m_availableExams; }
+    QVariantList availableExams() const { return m_catalog.exams(); }
+    Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
+    Q_INVOKABLE void resolveAnswer(const QString &question) { m_answerSync.resolve(question); }
     QVariantMap savedAnswers() const { return m_savedAnswers; }
     QString serverUrl() const;
-    QVariantMap selectedExam() const { for (const auto &value : m_availableExams) { const auto exam=value.toMap(); if (exam["id"].toInt()==m_examId) return exam; } return {}; }
+    QVariantMap selectedExam() const { return m_catalog.find(m_examId); }
 
     Q_INVOKABLE void submitAnswers(const QVariantMap &answers);
     Q_INVOKABLE void reportProhibitedProcess(const QString &processName);
@@ -57,6 +69,9 @@ public:
 
     QVariantList questions() const { return m_questions; }
     int durationSeconds() const { return qMax(0, m_durationSeconds - (m_sessionClock.isValid() ? int(m_sessionClock.elapsed()/1000) : 0)); }
+    Q_INVOKABLE void setDeskCameraReady(bool ready) { m_deskCameraReady = ready; }
+    bool requireDeskCamera() const { return m_requireDeskCamera; }
+    bool allowDigitalScratchpad() const { return m_allowDigitalScratchpad; }
     QString examTitle() const { return m_examTitle; }
     int sessionId() const { return m_sessionId; }
 
@@ -72,7 +87,10 @@ signals:
     void catalogLoadFailed(const QString &message);
     void selectedExamChanged();
     void examLoadFailed(const QString &message);
+    void resumeRequired(int sessionId);
+    void resumeMessage(const QString &message);
     void sessionTerminated();
+    void answersSaving();
     void answersSaved(bool success);
     void sessionIdChanged(int sessionId);
     void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
@@ -82,12 +100,14 @@ signals:
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
 
 private:
-
-
+    Q_INVOKABLE void refreshAuthorization();
     InputBlocker m_inputBlocker;
     AuthService  m_auth;
     QTimer m_refreshTimer;
     QNetworkAccessManager m_net;
+    ListeningPlayer m_listening;
+    ExamCatalog m_catalog;
+    InterruptionClient m_interruptions;
 
     QString m_login;
     QString m_role;
@@ -95,21 +115,18 @@ private:
 
     QVariantList m_questions;
     int m_durationSeconds = 3600;
-    QString m_examTitle = "Завантаження іспиту...";
-    QVariantList m_availableExams;
-    bool m_catalogLoading = false;
-    double m_catalogServerTime = 0;
-    QElapsedTimer m_catalogClock;
+    QString m_examTitle = "Loading exam...";
     QVariantMap m_savedAnswers;
-    QVariantMap m_latestAnswers;
-    bool m_saveInFlight = false;
+    AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
     QHash<QString,double> m_lastObservation;
-    QString m_answersPath;
     QString m_attemptToken;
     QString m_evidenceToken;
     int m_examId = 0;
+    bool m_deskCameraReady = false;
+    bool m_requireDeskCamera = false;
+    bool m_allowDigitalScratchpad = false;
     int m_sessionId = 0;
     QDateTime m_examStartTime;
     QElapsedTimer m_sessionClock;

@@ -1,6 +1,6 @@
-using BusinessLayer.DTOs.Violation;
+using BusinessLogicLayer.DTOs.Violation;
 
-namespace BusinessLayer.Interfaces
+namespace BusinessLogicLayer.Interfaces
 {
     public interface IViolationAlertService
     {

@@ -5,9 +5,7 @@ title: "Launch: development & production"
 
 # Launch the system
 
-This guide starts the server stack and connects the native student client. Run commands in **PowerShell from the repository root**. For the exam workflow after startup, see [Run an exam](/guide).
-
-**On this page:** [Prerequisites](#prerequisites) · [Development](#development) · [Production](#production) · [Client](#native-client) · [Operations](#operations) · [Troubleshooting](#troubleshooting)
+For a short walkthrough, [run a first practice exam](/docs/first-run). This guide starts the server stack and connects the native student client. Run commands in **PowerShell from the repository root**. For the exam workflow after startup, see [Run an exam](/guide).
 
 ## Choose an environment
 
@@ -60,7 +58,9 @@ Open `.env.dev` locally. `APP_PORT` defaults to `8081`. `DOCS_PORT` starts at `4
 
 Development starts the database and documentation first, then builds and starts the full stack. The launcher waits for readiness and reports a failure if the stack does not become ready within its wait window. A documentation page being available does not mean the AI models are ready.
 
-Expected services: `db`, `api`, `ai_service`, `monitor`, `nginx`, and `docs`. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
+The first build downloads speech and phoneme models into the Inference image. Leave the build running while it downloads the large model files. You do not need to populate the local `Inference/models` folder with downloaded weights. In development, Compose mounts individual analyzer files for live edits. If you add a new analyzer, add its mount in `compose.dev.yml` or rebuild the image.
+
+Six services stay running in DEV. Look for `db`, `api`, `ai_service`, `monitor`, `nginx` and `docs`. The one-time `prepare_images` container exits with code 0 after preparing shared directories. See [startup diagnostics](/docs/diagnostics) if a service is missing. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
 
 | Destination | Default location |
 |---|---|
@@ -140,11 +140,12 @@ For a local production-flavor build connected to `.env.production`:
 
 ```powershell
 ./Client/build-release.ps1 -Flavor production -PublishToLanding
+./scripts/Test-ClientRelease.ps1 -Flavor production
 # Separate DEV installer, when needed:
 ./Client/build-release.ps1 -Flavor development -PublishToLanding
 ```
 
-Omit `-InnoCompiler` to create the packaged application without an installer. Defaults expect Qt at `C:/Qt/6.10.1/mingw_64` and MinGW at `C:/Qt/Tools/mingw1310_64`; pass `-QtRoot` and `-CompilerRoot` for other locations. The release script also accepts `-NinjaPath`.
+Omit both `-PublishToLanding` and `-InnoCompiler` to build only the packaged application and portable ZIP. Defaults expect Qt at `C:/Qt/6.10.1/mingw_64` and MinGW at `C:/Qt/Tools/mingw1310_64`; pass `-QtRoot` and `-CompilerRoot` for other locations. The release script also accepts `-NinjaPath`.
 
 Each release goes into a new directory under `Client/releases/` with a manifest of source state and hashes. `-PublishToLanding` discovers Inno Setup 6 (or accepts `-InnoCompiler`), builds the installer and publishes verified files to the shared `Landing/` folder. Installers are named `ExamGuardian_Setup_Dev.exe` and `ExamGuardian_Setup_Prod.exe`; portable ZIPs with Qt libraries are named `ExamGuardian_Client_Dev.zip` and `ExamGuardian_Client_Prod.zip`. The site serves the matching environment through its common download links. `Landing.dev` is no longer needed. Omit `-PublishToLanding` to build a separate release without updating the site.
 

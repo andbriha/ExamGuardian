@@ -1,4 +1,4 @@
-﻿namespace BusinessLogicLayer.Dtos.Auth;
+﻿namespace BusinessLogicLayer.DTOs.Auth;
 
 public record AuthResponseDto
 {

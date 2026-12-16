@@ -1,6 +1,6 @@
-﻿using BusinessLayer.DTOs.Exam;
+﻿using BusinessLogicLayer.DTOs.Exam;
 
-namespace BusinessLayer.Interfaces;
+namespace BusinessLogicLayer.Interfaces;
 
 public interface IExamService
 {
@@ -12,5 +12,5 @@ public interface IExamService
 
     Task<IEnumerable<ExamDto>> GetAvailableAsync();
     Task<ExamDto?> GetForStudentAsync(int id);
-    Task<int> CalculateScoreAsync(int examId, Dictionary<int, int> answers);
+
 }

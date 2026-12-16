@@ -1,75 +1,71 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "06. Angular Monitor & Dispatcher Panel"
+title: "Examiner panel"
 ---
 
 import Mermaid from '../../components/Mermaid.astro';
 
-> Design documentation retained for context. Some sections describe targets or older behavior. See the [current implementation and validation contract](/docs/11-current-contract) before using operational instructions or capability claims.
+# Examiner panel
 
+Teachers use the web panel to prepare an exam, follow a group and review individual attempts. Start with [Run an exam](/guide) for the steps a teacher takes. This page explains how the panel keeps those views up to date.
 
-# 6. Component View: Angular Monitor & Dispatcher Panel
+## What changes during an exam?
 
-The **Monitor Panel** is an Angular 19 Single Page Application (SPA) designed for exam proctors, examiners, and academic administrators. It combines real-time WebSocket telemetry, interactive multi-chunk video auditing, automated student credential provisioning, and official academic integrity reporting.
+The dashboard asks Core for active exam counts every ten seconds. Opening an exam refreshes its participant list every eight seconds. For the selected participant, the panel requests a recent camera image every two seconds. Always check the capture time. A preview can outlive the connection that delivered it.
 
----
+The roster keeps the last successful update visible during a network failure. An error tells the teacher the data may be stale. A successful empty response clears the selection. Changing students cancels outstanding preview and interruption requests.
 
-## 6.1 Architectural Breakdown
+## Reviewing paper exams
 
-The frontend leverages Angular's modern Standalone Component architecture, Signals for fine-grained reactivity, RxJS for asynchronous event streams, and Tailwind CSS for interface design:
+The exam builder can require a second camera. For these exams the monitor adds **Desk camera** beside the face and screen selectors. When switching views, the player looks up the clip at the current elapsed time. The same chunk number can represent different moments in different views. A gap warning means there is no verified clip for that time.
 
-<Mermaid source={"graph TD\n    subgraph Routing & Guards\n        Router[\"Angular App Router\\n(app.routes.ts)\"]\n        AuthGuard[\"AuthGuard (JWT Token Validation)\"]\n    end\n\n    subgraph Service Tier\n        AuthSvc[\"AuthService (Session Token Storage)\"]\n        SignalRSvc[\"SignalRService (WSS /hubs/exam-monitor)\"]\n        ExamSvc[\"ExamService (REST Endpoints)\"]\n        StudentSvc[\"StudentService (Group & Roster Logic)\"]\n        ReportSvc[\"ReportService (Protocol Generation)\"]\n    end\n\n    subgraph User & Exam Setup Modules\n        StudentsComp[\"StudentsComponent\\n(Group Filtering & Rosters)\"]\n        AddStudentComp[\"AddStudentComponent\\n(Auto Credential Generator)\"]\n        ExamsComp[\"ExamsComponent\\n(Exam List & Scheduling)\"]\n        BuilderComp[\"ExamBuilderComponent\\n(Question Constructor)\"]\n    end\n\n    subgraph Live Mission Control\n        HubComp[\"ActiveExamsHubComponent\\n(Multi-Exam Cockpit)\"]\n        MonitorComp[\"MonitorComponent\\n(3-Pane Dispatcher Cockpit)\"]\n        TimelineComp[\"Interactive Timeline Scrubber\\n(Multi-Chunk Video Player)\"]\n    end\n\n    subgraph Archive & Compliance\n        ReportsComp[\"ReportsHubComponent\\n(Printable PDF Protocols)\"]\n        ViolationDetailComp[\"ViolationDetailComponent\\n(Evidence Image Inspection)\"]\n    end\n\n    Router --> HubComp\n    Router --> MonitorComp\n    Router --> ReportsComp\n    Router --> StudentsComp\n\n    MonitorComp --> SignalRSvc\n    MonitorComp --> TimelineComp\n    MonitorComp --> ExamSvc\n    ReportsComp --> ReportSvc"} />
+Check the recorded analysis for the selected clip. Compare any possible phone interval with the surrounding footage. A downward head movement during writing needs context. A recorded interval is distinct from a live observation card.
 
----
+## How decisions work
 
-## 6.2 The Dispatcher Cockpit (`MonitorComponent`)
+An observation concerns one moment in a recording. The teacher can confirm a violation, dismiss a recognition error, record that the event was allowed or ask for more evidence. The player maps the observation time to the camera or screen clip and reports missing intervals.
 
-The core monitoring view is organized into a high-density, three-pane layout optimized for split-second situational awareness:
+The panel keeps separate drafts for each observation. After a successful save it fetches the updated version before accepting another decision. When two teachers edit the same record, a conflict requires a refresh. The draft remains available for comparison.
 
-<Mermaid source={"graph LR\n    subgraph 3-Pane Proctor Cockpit Layout\n        P1[\"Left Pane: Candidate Card\\n• Student Name & Group\\n• System OS & Hardware Status\\n• Live Latency & Heartbeat\\n• Current Score / Integrity %\"]\n        P2[\"Center Pane: Media Auditing\\n• Multi-Chunk HTML5 Player\\n• Frame-accurate timeline scrubber\\n• Clickable violation marker chips\\n• Force Disqualification action\"]\n        P3[\"Right Pane: Real-Time Stream\\n• Live SignalR violation toasts\\n• Severity badges (Critical/Warn)\\n• Evidence screenshot thumbnails\\n• Audio alert chime toggle\"]\n    end"} />
+The attempt verdict is a separate decision. Core checks evidence delivery and observation status when the examiner saves it. Neither the observation nor the verdict deducts points from the answer score.
 
-### Dynamic Multi-Chunk Timeline Player
-Because video is recorded and uploaded in discrete 60-second `.mp4` chunks, the web player implements a continuous virtual timeline:
-1. **Manifest Ingestion:** Calls `GET /api/video/{sessionId}/chunks` to retrieve all uploaded segments and compute total exam elapsed time:
-```text
-Total_Duration = SUM(chunk_duration_k)
-```
-2. **Global Scrubbing:** Dragging the scrubber to second `target_time` calculates the target chunk index `k` and local offset `t_local`:
-```text
-k = floor(target_time / 60.0)
-t_local = target_time mod 60.0
-```
-3. **Seamless Chunk Switching:** Automatically swaps the HTML5 `<video>` element source to `/api/video/{sessionId}/{k}` (which supports HTTP byte-range streaming) and sets `currentTime = t_local`.
-4. **Playback Speeds:** Supports 1×, 1.5×, and 2× playback speed controls.
-5. **Violation Overlay Markers:** Violations fetched from `GET /api/Violations/by-session/{sessionId}` are rendered as colored pins across the progress bar (Red for Critical, Yellow for Warning). Clicking any pin instantly seeks the video to the exact second of the violation.
+## Marking a written response
 
-### Live Alert Feed
-The monitor panel **polls** `GET /api/Violations/unreviewed` every **8 seconds**. When new violations arrive:
-* The proctor is notified via alert toast
-* Clicking an alert automatically selects the student, loads the correct video chunk, and seeks to the exact violation timestamp
-* The proctor can then confirm, reject (false positive), or send a warning via `ViolationDetailComponent`
+In Reports, open an attempt marked **Awaiting marks**. Read each prompt and answer together. The form allows whole numbers from zero through the question maximum. Check the values before saving. The API accepts a single complete set of marks and rejects a stale review version. If a conflict appears, reopen the attempt to see whether another authorized review has already saved the marks.
 
----
+## Reports for large groups
 
-## 6.3 Automated Credential Generation (`AddStudentComponent`)
+The panel loads a small catalog first. Selecting a group and exam requests 50 students at a time. Changing pages or filters cancels obsolete requests. A search waits 250 milliseconds after typing before sending a request.
 
-To prevent manual errors and eliminate weak passwords, the student onboarding module provides instant cryptographic credential provisioning:
-* **Structured Login Generation:** Automatically formats candidate logins using academic group codes:
-```text
-login = student_ + group_name + _ + uuid[0..4]
-```
-* **High-Entropy Passwords:** Uses `window.crypto.getRandomValues()` to construct 12-character alphanumeric passwords containing upper, lower, digits, and special characters.
-* **One-Click Clipboard Export:** Examiners can immediately copy the credentials with formatted onboarding instructions to distribute to students.
+The group totals cover the entire roster. Pending status comes from the latest attempt. A student with a newer unfinished attempt cannot appear as accepted on the strength of an older result. The internal CSV requests the full group in batches of 100. The group PDF and approved-grade export have their own eligibility rules.
 
----
+## Classes and view state
 
-## 6.4 Academic Integrity Protocol Generation (`ReportsHubComponent`)
+Start in `monitor/src/app/pages/live/monitor/`. Use `MonitorComponent` in `monitor.ts` to see when the view starts refreshing and how it cleans up. For a specific behavior, open the smaller unit below. Paths are relative to `monitor/src/app/`.
 
-At the conclusion of an exam, examiners can generate an official, tamper-evident examination protocol suitable for university accreditation and grade defense:
-* **Automated Scoring Breakdown:** Compiles final test answers, passing thresholds, and net integrity deductions.
-* **Chronological Anomaly Log:** Formats all flagged incidents with exact timestamps, AI confidence percentages, and proctor notes.
-* **Print-Optimized Layout:** Standard CSS `@media print` rules strip out web navigation, ensuring clean pagination when printed to paper or saved as a PDF document.
+| Symbol | Source | Regression check |
+| --- | --- | --- |
+| `liveRoster` | `pages/live/monitor/live-roster.ts` | Compare student IDs and timestamps after refresh in `monitor.spec.ts`. |
+| `AlertQueue` | `pages/live/monitor/alert-queue.ts` | Use `alert-queue.spec.ts` when changing which notification appears next. |
+| `AttemptDecisions` | `pages/live/monitor/attempt-decisions.ts` | Follow `showAppeal`, `decide` and `terminate` in `attempt-decisions.spec.ts`. |
+| `EvidencePlayer` | `services/evidence-player.ts` | Check `load`, `seekToEvent` and `clear` in `evidence-player.spec.ts`. |
+| `findEvidenceChunk` | `services/evidence-timeline.ts` | Check offsets at clip boundaries and gaps in `evidence-timeline.spec.ts`. |
+| `GradeExportComponent` | `pages/archive/grade-export/grade-export.ts` | Check group selection and downloadable exams in `grade-export.spec.ts`. |
 
-## 6.5 Shared examiner workflow
+A useful manual check is to open one student’s event, switch to another student, then return to the first. Verify the selected stream, timestamp and decision form each time. Follow the [server-side rules](/docs/04-core-api#classes-and-storage) if the UI and the saved state disagree.
 
-Development and production use the same panel, real accounts, examination data, monitoring and reports. There are no TEST badges, special attempt filters or development data banners. The local development menu belongs to the native client and does not alter examiner decisions or manufacture evidence.
+## Code and data flow
+
+Angular 20 loads the sign-in page immediately and the 11 examiner pages on demand. The router checks the examiner role. Core enforces access on each endpoint.
+
+<Mermaid source={"flowchart TD\n    Routes[\"Angular routes\"] --> Live[\"Live monitor\"]\n    Routes --> Archive[\"Archive and reports\"]\n    Live --> Roster[\"Participant status\"]\n    Live --> Alerts[\"Observation queue\"]\n    Live --> Decisions[\"Interruption decisions\"]\n    Archive --> Pages[\"Group results\"]\n    Archive --> Review[\"Observation review\"]\n    Live --> Player[\"Shared evidence player\"]\n    Review --> Player\n    Pages --> Catalog[\"Report archive API\"]\n    Catalog --> DB[(\"PostgreSQL\")]\n    Roster --> Core[\"Core session and evidence APIs\"]\n    Alerts --> Core\n    Decisions --> Core\n    Review --> Core\n    Player --> Core\n    Core --> DB"} />
+
+| Area | Implementation |
+|---|---|
+| Participant status and notifications | `live-roster.ts` and `alert-queue.ts` |
+| Approval after interruption and termination | `attempt-decisions.ts` |
+| Clip playback and time alignment | `evidence-player.ts` and `evidence-timeline.ts` |
+| Versioned observation decisions | `observation-review.ts` |
+| Archive queries and printing | `report-archive.service.ts` and `attempt-report.ts` |
+
+See the [current implementation and validation notes](/docs/11-current-contract) for access rules, deployment and known limits.

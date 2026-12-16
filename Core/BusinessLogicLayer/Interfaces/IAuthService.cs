@@ -1,5 +1,5 @@
 ﻿using BusinessLogicLayer.Common;
-using BusinessLogicLayer.Dtos.Auth;
+using BusinessLogicLayer.DTOs.Auth;
 
 namespace BusinessLogicLayer.Interfaces;
 

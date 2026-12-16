@@ -5,9 +5,10 @@ import QtMultimedia
 
 Page {
     id: mediaPage
+    required property var preview
     signal mediaCheckPassed()
 
-    background: Rectangle { color: "white" }
+    background: Rectangle { color: "#f3f6fa" }
 
     // Screen states
     // 0: Initialization
@@ -16,7 +17,7 @@ Page {
     // 3: Executing task
     // 5: Success
     // 6: Error state (requires retry)
-    property string audioStatus: "Мікрофон: очікування"
+    property string audioStatus: "Microphone: waiting"
     property string syllables: ""
     property bool pronunciationPlaying: false
     property int step: 0
@@ -25,7 +26,7 @@ Page {
     property string serverInstruction: ""
     property string verificationPhase: "prepare"
     property string errorMessage: ""
-    property string progressHint: "Подивіться прямо в камеру"
+    property string progressHint: "Look straight at the camera"
 
     Timer {
         id: autoProceedTimer
@@ -33,7 +34,14 @@ Page {
         repeat: false
         running: false
         onTriggered: {
-            if (mediaPage.StackView.status === StackView.Active) mediaPage.mediaCheckPassed()
+            if (mediaPage.StackView.status !== StackView.Active) return
+            if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
+                step = 6
+                errorMessage = qsTr("No live desk video. Reconnect both checked cameras before continuing.")
+                progressHint = ""
+                return
+            }
+            mediaPage.mediaCheckPassed()
         }
     }
 
@@ -51,15 +59,15 @@ Page {
             verificationPhase = "prepare"
             serverInstruction = instruction
             errorMessage = ""
-            progressHint = "Спочатку дивіться прямо та розслабте обличчя. Дочекайтеся підказки."
-            step = 3 // Режим виконання завдання
+            progressHint = "First look straight ahead and relax your face. Wait for the prompt."
+            step = 3 // Challenge mode
         }
 
         function onCheckResult(passed, message) {
             if (passed) {
-                step = 5 // Успіх
+                step = 5 // Success
                 errorMessage = ""
-                progressHint = message + " Переходимо до іспиту..."
+                progressHint = message + " Proceeding to the exam..."
                 autoProceedTimer.start()
             } else {
                 progressHint = message
@@ -74,10 +82,7 @@ Page {
     Component.onDestruction: MediaVM.stopVerificationSession()
 
     Component.onCompleted: {
-        mainWindow.turnOnCamera()
-        globalCaptureSession.videoOutput = videoOutput
-
-        let camName = globalMediaDevices.defaultVideoInput.description
+        const camName = preview.startPreview(videoOutput)
         if (MediaVM.isVirtualCamera(camName)) {
             step = 1
         } else {
@@ -92,22 +97,13 @@ Page {
         width: Math.min(640, parent.width - 40)
         spacing: 15
 
-        Label {
-            text: "Перевірка особи та живої присутності"
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: 24
-            font.bold: true
-            color: "#0277BD"
-            Layout.alignment: Qt.AlignHCenter
-        }
+        StageHeading { step: 4; title: qsTr("Identity verification"); symbol: "camera" }
 
-        // Блок з відео
+        // Video block
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(300, mediaPage.height * 0.34)
-            color: "black"
+            color: "#122f4d"
             radius: 8
             clip: true
 
@@ -115,16 +111,16 @@ Page {
                 id: videoOutput
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectCrop
-                visible: step !== 1 // Приховуємо, якщо знайдена віртуальна камера
+                visible: step !== 1 // Hide if a virtual camera is detected
             }
 
-            // Оверлей з інструкцією або статусом
+            // Instruction or status overlay
             Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
                 height: 60
-                color: "#CC000000" // Напівпрозорий чорний
+                color: "#da122f4d"
                 visible: step === 3
 
                 Label {
@@ -132,7 +128,7 @@ Page {
                     width: parent.width - 24
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
-                    text: "Крок " + actionNumber + " із " + totalActions + " · " + (verificationPhase === "prepare" ? "Калібрування: дивіться прямо" : verificationPhase === "return" ? "Завершення: поверніться прямо" : verificationPhase === "hold" ? "Рух бачимо — утримуйте ще мить" : "Виконайте завдання нижче")
+                    text: "Step " + actionNumber + " of " + totalActions + " · " + (verificationPhase === "prepare" ? "Calibration: look straight ahead" : verificationPhase === "return" ? "Finishing: face forward again" : verificationPhase === "hold" ? "Movement detected: hold for a moment longer" : "Complete the challenge below")
                     color: "#FFEB3B"
                     font.pixelSize: 16
                     font.bold: true
@@ -157,23 +153,24 @@ Page {
             color: "#164E63"
         }
 
-        Button {
+        AppButton {
+            symbol: "play"
             Layout.alignment: Qt.AlignHCenter
             visible: step === 3 && syllables.length > 0
             enabled: !pronunciationPlaying
-            text: pronunciationPlaying ? "Слухайте…" : "▶ Прослухати вимову · " + syllables
+            text: pronunciationPlaying ? "Listen…" : "Listen to pronunciation · " + syllables
             onClicked: MediaVM.playPronunciation()
         }
         Label {
             Layout.fillWidth: true
             visible: step === 3 && syllables.length > 0
-            text: "MA /ma/ · MI /mi/ · MU /mu/ — звуки, не назви літер. Повторіть за зразком та зробіть паузу."
+            text: "MA /ma/ · MI /mi/ · MU /mu/ — sounds, not letter names. Repeat after the sample and pause."
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: "#546E7A"
         }
 
-        // Банер помилки верифікації
+        // Verification error banner
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.max(76, errorDetails.implicitHeight + 24) : 0
@@ -204,38 +201,29 @@ Page {
                     wrapMode: Text.WordWrap
                 }
 
-                // Кнопка повторної спроби
-                Text {
-                    text: "Спробувати ще раз"
-                    color: "#1565C0"
-                    font.pixelSize: 14
-                    font.underline: true
-                    font.bold: true
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            step = 2
-                            actionNumber = 0
-                            errorMessage = ""
-                            MediaVM.startVerificationSession() // Запит нового челенджу від бекенду
-                        }
+                AppButton {
+                    text: qsTr("Try again")
+                    symbol: "refresh"
+                    onClicked: {
+                        step = 2
+                        actionNumber = 0
+                        errorMessage = ""
+                        MediaVM.startVerificationSession()
                     }
                 }
             }
         }
 
-        // Попередження про віртуальну камеру
+        // Virtual camera warning
         Label {
             visible: step === 1
-            text: "❌ Virtual cameras (OBS, ManyCam) are strictly prohibited!"
+            text: "Select a physical camera to continue."
             color: "#D32F2F"
             font.bold: true
             Layout.alignment: Qt.AlignHCenter
         }
 
-        // Банер підказки (progress hint)
+        // Hint banner (progress hint)
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.max(76, progressLabel.implicitHeight + 24) : 0
@@ -260,7 +248,7 @@ Page {
 
         Label {
             Layout.fillWidth: true
-            text: step === 2 ? "Підключаємо перевірку…" : "Кадри та звук аналізуються автоматично. Натискати нічого не потрібно."
+            text: step === 2 ? "Connecting verification…" : "Frames and audio are analyzed automatically. No button presses are needed."
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: "#546E7A"

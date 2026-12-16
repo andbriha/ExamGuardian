@@ -36,6 +36,7 @@ services:
       - Jwt__LifetimeMinutes=${JWT__LIFETIME_MINUTES:-15}
       - AiService__ApiKey=${AiService__ApiKey}
       - INFERENCE_IMAGES_PATH=/app/InferenceImages
+      - RECORDING_REVIEW=1
       - EXAM_VIDEO_PATH=/app/ExamVideos
       - CredentialKeysPath=/app/credential-keys
       - Bootstrap__ExaminerLogin=${BOOTSTRAP_EXAMINER_LOGIN:-}
@@ -75,10 +76,14 @@ services:
       - JWT__ISSUER=${JWT__ISSUER}
       - JWT__AUDIENCE=${JWT__AUDIENCE}
       - INFERENCE_IMAGES_PATH=/app/images
+      - RECORDING_REVIEW_PATH=/app/recordings
       - INFERENCE_QUEUE_LIMIT=${INFERENCE_QUEUE_LIMIT:-16}
       - INFERENCE_WAIT_SECONDS=${INFERENCE_WAIT_SECONDS:-5}
+      - INFERENCE_CPU_THREADS=${INFERENCE_CPU_THREADS:-}
+      - MALLOC_ARENA_MAX
     volumes:
       - shared_images:/app/images
+      - exam_videos:/app/recordings:ro
       - deepface_cache:/home/app/.deepface
       - inference_state:/app/state
     networks:

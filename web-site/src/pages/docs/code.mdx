@@ -1,0 +1,54 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Start contributing"
+---
+
+# Find the code behind a feature
+
+Start with a behavior you can reproduce. For example, a teacher sees the right score but cannot approve the attempt. The score confirms grading. You still need to check recording coverage, analysis and unresolved observations. Each belongs to a different part of the system.
+
+## Choose an entry point
+
+All paths on these pages start at the repository root unless a section names a shorter base directory. Use the symbol names with your editor’s **Go to definition** or repository search. Start with [the service diagram](/dev) if the processes are unfamiliar.
+
+| Change you want to make | Open first | Follow next |
+| --- | --- | --- |
+| Change what the student sees before admission | `Client/qml/Main.qml` and `qml/screens/` under `Client/` | [Qt objects and signals](/docs/03-qt-client#classes-and-signals) |
+| Change saving, deadlines or scoring | `Core/Core/Controllers/Sessions/ExamSessionsController.cs` | [Session and grading services](/docs/04-core-api#classes-and-storage) |
+| Investigate delayed live analysis | `Inference/api/routes/frame.py` | [Runtime and delivery](/docs/05-ai-engine#modules-and-workers) |
+| Change a teacher alert, player or review | `monitor/src/app/pages/live/monitor/monitor.ts` | [Angular components](/docs/06-angular-monitor#classes-and-view-state) |
+| Change capture, retries or recorded analysis | `Client/qml/session/RecordingStream.qml` | [Trace a clip through all four components](/docs/recording-trace) |
+| Change deployment defaults | `compose.base.yml` and the selected overlay | [Deployment boundaries](/docs/09-deployment-view) |
+
+## Walk through one answer
+
+1. In `Client/src/main.cpp`, find the registration of `ExamVM`. This is how the QML screen reaches the C++ `ExamViewModel`.
+2. Follow `saveAnswers` into `AnswerSync`. Watch which question IDs changed, which request is in flight and which answer map the server acknowledges.
+3. Find `ExamSessionsController.SaveAnswers` in Core. Follow `ExamSessionService.SaveAnswersAsync` to see which attempt can still accept edits. Compare it with `SubmitAsync` before changing submission behavior.
+4. Read the saved answers as the examiner. Check the [answer formats](/docs/04-core-api#reading-an-answer-map) for single choice, multiple choice and text. Reopen the attempt after a refresh to distinguish persisted state from a local draft.
+
+For a local search from the repository root, use Git to limit results to tracked files.
+
+```bash
+git grep -n "ExamVM" -- Client/src/main.cpp
+git grep -n "AnswerSync::" -- Client/src/network
+git grep -n "SaveAnswersAsync" -- Core
+```
+
+## Choose a test for the change
+
+Run tests against disposable data. The command examples assume a local checkout with the corresponding development dependencies. Docker alone runs the services. It does not install Qt, Python packages or Angular test tools on the host.
+
+| Area | Test or command | What to inspect |
+| --- | --- | --- |
+| Client | Configure the Qt build with `-DEXAMGUARDIAN_BUILD_TESTS=ON`, build it and run `ctest --test-dir <build-directory> --output-on-failure` | Camera selection, capture lifecycle, answer sync, playback and disk queue |
+| Core | `pwsh -NoProfile -File tests/run-core-contracts.ps1` from the root with Docker running | API responses, permissions, stored answers and evidence |
+| Inference | `python -m unittest discover -s tests -p test_recording_review.py` from `Inference/` with its environment active | Desk and face policies, incomplete footage and shutdown |
+| Monitor | `npm ci` then `npm test -- --watch=false` from `monitor/` | Component state, timeline selection and decisions |
+| Documentation | `npm ci` then `npm run check:docs` from `web-site/` | Mermaid syntax, static build and local links |
+
+## Check cross-component changes
+
+A new field may need updates to the exam builder, Core validation, the frozen attempt snapshot, Qt display and the teacher report. Compare the field in an existing attempt and a new one. Verify behavior with an older client or a missing field before relying on a new default.
+
+For a media change, test two students with different answers. Delay a clip for only one student. Keep a record of the stream, index, status and relative timestamp. Exclude student media, passwords, signed URLs and tokens from the issue report.

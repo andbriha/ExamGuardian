@@ -36,18 +36,50 @@ public sealed class SessionAccess(AppDbContext db, AttemptTokens tokens)
         var now = DateTime.UtcNow;
         return await db.Exams.Where(e => (e.AllowedGroup == null || e.AllowedGroup == "" || e.AllowedGroup == group)
             && (e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.DurationMinutes) > now
+            && !e.Sessions.Any(s => s.StudentId == id && s.IntegrityVerdict == ExamSession.Retake)
             && (e.Sessions.Any(s => s.StudentId == id && !s.IsFinished) || e.Sessions.Count(s => s.StudentId == id) < e.MaxAttempts))
             .Select(e => e.Id).ToListAsync();
     }
 
-    public async Task<string?> CommandClientIdAsync(ClaimsPrincipal user,int sessionId,string? token) {
-        var session=await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id==sessionId && s.StudentId==UserId(user));
-        return session is not null && tokens.Validate(token,session,false) ? session.ActiveClientId : null;
+    private sealed record ClientAccess(int Id, string ActiveClientId, string? EvidenceClientId, string Verdict);
+
+    private IQueryable<ClientAccess> Clients(IQueryable<ExamSession> sessions) =>
+        sessions.Select(s => new ClientAccess(s.Id, s.ActiveClientId, s.EvidenceClientId, s.IntegrityVerdict));
+
+    private bool Valid(ClaimsPrincipal user, ClientAccess session, string? token, bool evidence)
+    {
+        var login = user.FindFirst("sid")?.Value;
+        if (!evidence && (string.IsNullOrEmpty(login) || session.Verdict == ExamSession.Retake)) return false;
+        var client = evidence ? session.EvidenceClientId : session.ActiveClientId;
+        return tokens.Validate(token, UserId(user), session.Id, client, evidence, login);
     }
-    public async Task<bool> CanCommandAsync(ClaimsPrincipal user, int sessionId, string? token, bool evidence = false) {
-        var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId && s.StudentId == UserId(user));
-        return session is not null && tokens.Validate(token,session,evidence);
+
+    public async Task<(int Id, string ClientId)?> LatestAttemptAsync(
+        ClaimsPrincipal user, int examId, string? token, bool activeOnly = false)
+    {
+        var attempts = db.Sessions.Where(s => s.StudentId == UserId(user) && s.ExamId == examId);
+        if (activeOnly) attempts = attempts.Where(s => !s.IsFinished);
+        var session = await Clients(attempts.OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id))
+            .FirstOrDefaultAsync();
+        if (session is null || !Valid(user, session, token, false)) return null;
+        return (session.Id, session.ActiveClientId);
     }
+
+    private Task<ClientAccess?> ClientAsync(ClaimsPrincipal user, int sessionId) =>
+        Clients(db.Sessions.Where(s => s.Id == sessionId && s.StudentId == UserId(user))).SingleOrDefaultAsync();
+
+    public async Task<string?> CommandClientIdAsync(ClaimsPrincipal user, int sessionId, string? token)
+    {
+        var session = await ClientAsync(user, sessionId);
+        return session is not null && Valid(user, session, token, false) ? session.ActiveClientId : null;
+    }
+
+    public async Task<bool> CanCommandAsync(ClaimsPrincipal user, int sessionId, string? token, bool evidence = false)
+    {
+        var session = await ClientAsync(user, sessionId);
+        return session is not null && Valid(user, session, token, evidence);
+    }
+
     public async Task<bool> CanReadEvidenceAsync(ClaimsPrincipal user,int sessionId,string? token) =>
         user.IsInRole(SystemRoles.Examiner) ? await CanReadAsync(user,sessionId) : await CanCommandAsync(user,sessionId,token,true);
 }

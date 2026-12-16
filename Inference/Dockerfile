@@ -15,14 +15,16 @@ RUN apt-get update && apt-get install -y \
     make \
     && rm -rf /var/lib/apt/lists/*
 
-# Install PyTorch CPU first to avoid downloading 3GB of CUDA libraries
-RUN pip install --no-cache-dir torch==2.14.1+cpu torchvision==0.29.1+cpu --index-url https://download.pytorch.org/whl/cpu
-
 # Copy only the requirements file first to leverage Docker layer caching
 COPY requirements.txt requirements.lock ./
 
-# Install Python dependencies without caching to keep the image small
-RUN pip install --no-cache-dir -r requirements.lock
+# Keep the locked versions and change only the PyTorch wheel variant.
+ARG TORCH_BACKEND=cpu
+RUN case "$TORCH_BACKEND" in cpu|cu126) ;; *) echo "Unsupported TORCH_BACKEND"; exit 1 ;; esac && \
+    sed -i -E "/^(torch|torchvision)==/s/[+]cpu/+$TORCH_BACKEND/" requirements.lock && \
+    grep -E '^(torch|torchvision)==' requirements.lock > /tmp/torch.txt && \
+    pip install --no-cache-dir -r /tmp/torch.txt --index-url "https://download.pytorch.org/whl/$TORCH_BACKEND" && \
+    pip install --no-cache-dir -r requirements.lock
 
 # Copy the rest of the inference source code
 COPY . .

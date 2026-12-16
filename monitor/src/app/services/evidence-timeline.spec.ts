@@ -1,4 +1,4 @@
-import { findEvidenceChunk } from './evidence-timeline';
+import { findEvidenceChunk, timelineMarkers } from './evidence-timeline';
 import { VideoChunkDto } from './violation.service';
 
 describe('Evidence timeline', () => {
@@ -16,5 +16,24 @@ describe('Evidence timeline', () => {
   });
   it('keeps legacy evidence with unknown timing outside automatic seeks', () => {
     expect(findEvidenceChunk([{chunkIndex: 1,fileName:'old.mp4',sizeBytes:1,url:'/old'}],4)).toBeUndefined();
+  });
+
+  it('uses the start of the selected clip for labels and marker positions', () => {
+    const event = {relativeTimestampSeconds: 130};
+    const markers = timelineMarkers([event], chunks[1], 20);
+    expect(markers).toEqual([{event, offset: 6, percent: 30}]);
+  });
+
+  it('includes the first instant but excludes gaps and the end boundary', () => {
+    const events = [90, 124, 142, 143].map(relativeTimestampSeconds => ({relativeTimestampSeconds}));
+    const markers = timelineMarkers(events, chunks[1], 0);
+    expect(markers.map(m => m.offset)).toEqual([0, 18]);
+    expect(markers[1].percent).toBeCloseTo(18 / 19 * 100);
+  });
+
+  it('does not place markers without a known capture interval', () => {
+    const events = [{relativeTimestampSeconds: 7}];
+    expect(timelineMarkers(events, undefined, 10)).toEqual([]);
+    expect(timelineMarkers(events, {...chunks[0], metadata: undefined}, 10)).toEqual([]);
   });
 });

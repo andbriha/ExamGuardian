@@ -1,55 +1,55 @@
 <div class="page-wrap">
   <div class="header">
-    <h2>Створення акаунта студента</h2>
-    <p>Введіть дані студента, оберіть академічну групу та згенеруйте облікові дані для тестування</p>
+    <h2>Create a student account</h2>
+    <p>Enter student details, select an academic group and generate login credentials for testing</p>
   </div>
 
   <p role="alert" style="color:#b91c1c" *ngIf="errorMessage">{{ errorMessage }}</p>
   <div class="card p-24">
     <!-- Full Name -->
     <div class="input-group">
-      <label>ПІБ Студента <span class="req">*</span></label>
+      <label>Student full name <span class="req">*</span></label>
       <input type="text" 
              [(ngModel)]="newForm.name" 
              (input)="onNameChange()"
-             placeholder="Коваленко Андрій Олександрович">
-      <span class="hint">Логін формується автоматично на основі імені (транслітерація)</span>
+             placeholder="Andrii Oleksandrovych Kovalenko">
+      <span class="hint">The username is generated automatically from the name (transliteration)</span>
     </div>
 
     <!-- Group Selector & Quick Chips -->
     <div class="input-group">
-      <label>Академічна група <span class="req">*</span></label>
-      <select aria-label="Академічна група" [(ngModel)]="newForm.group">
-        <option value="">Оберіть групу</option>
+      <label>Academic group <span class="req">*</span></label>
+      <select aria-label="Academic group" [(ngModel)]="newForm.group">
+        <option value="">Select a group</option>
         @for (grp of availableGroups; track grp) { <option [value]="grp">{{ grp }}</option> }
       </select>
-      <a routerLink="/groups">Створити або переглянути групи</a>
+      <a routerLink="/groups">Create or view groups</a>
     </div>
 
     <!-- Credentials Generator Box -->
     <div class="credentials-card">
       <div class="cred-header">
         <div class="ch-left">
-          <strong>🔐 Автоматично згенеровані облікові дані</strong>
-          <span>Видайте ці дані студенту для входу в десктопний клієнт Online Proctoring System</span>
+          <strong>🔐 Automatically generated credentials</strong>
+          <span>Give these credentials to the student to sign in to the desktop client Online Proctoring System</span>
         </div>
         <div class="ch-actions">
-          <button type="button" class="btn-regen" (click)="generateCredentials()" title="Згенерувати новий пароль та логін">
-            🔄 Перегенерувати
+          <button type="button" class="btn-regen" (click)="generateCredentials()" title="Generate a new password and username">
+            🔄 Regenerate
           </button>
           <button type="button" class="btn-copy" (click)="copyCredentials()" [class.copied]="copySuccess">
-            {{ copySuccess ? '✅ Скопійовано!' : '📋 Скопіювати' }}
+            {{ copySuccess ? '✅ Copied!' : '📋 Copy' }}
           </button>
         </div>
       </div>
 
-      <div class="row-2" style="margin-top: 12px;">
+      <div class="form-columns" style="margin-top: 12px;">
         <div class="input-group mb-0">
-          <label>Згенерований логін</label>
+          <label>Generated username</label>
           <input type="text" [(ngModel)]="newForm.login" class="code-font font-bold">
         </div>
         <div class="input-group mb-0">
-          <label>Безпечний пароль</label>
+          <label>Secure password</label>
           <input type="text" [(ngModel)]="newForm.pass" class="code-font font-bold">
         </div>
       </div>
@@ -57,24 +57,24 @@
 
     <!-- AI Reference Photo -->
     <div class="input-group" style="margin-top: 20px;">
-      <label>AI-еталонне фото обличчя</label>
+      <label>Reference face photo for AI</label>
       <div class="drop-zone" (click)="fileIn.click()">
         <input type="file" #fileIn hidden accept="image/jpeg" (change)="onFile($event)">
         @if (previewUrl) {
           <img [src]="previewUrl" class="preview" alt="AI Reference">
-          <span class="preview-overlay">Клікніть для заміни</span>
+          <span class="preview-overlay">Click to replace</span>
         } @else {
           <div class="dz-text">
             <span class="icon">📸</span>
-            <strong>Завантажити фото студента</strong>
-            <span class="sub">Формат JPEG, до 4 МБ. Використовується для верифікації FaceID</span>
+            <strong>Upload student photo</strong>
+            <span class="sub">Format JPEG, up to 4 MB. Used for FaceID verification</span>
           </div>
         }
       </div>
     </div>
 
     <button class="btn-primary w-100" (click)="save()" [disabled]="isSaving || !newForm.group" style="margin-top: 24px;">
-      {{ isSaving ? '⏳ Збереження...' : '💾 Зберегти та активувати студента' }}
+      {{ isSaving ? '⏳ Saving...' : '💾 Save and activate student' }}
     </button>
   </div>
 </div>

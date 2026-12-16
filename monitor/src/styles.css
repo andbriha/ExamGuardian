@@ -1,1 +1,218 @@
-/* You can add global styles to this file, and also import other style files */
+@import './styles/evidence-player.css';
+
+:root {
+  --ink: #102b43;
+  --muted: #566c80;
+  --line: #dce5ed;
+  --accent: #08766d;
+  --tint: #e2f5ef;
+  --paper: #f4f7fa;
+  font:
+    14px/1.5 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  accent-color: var(--accent);
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+button,
+a,
+input,
+select,
+textarea,
+[tabindex] {
+  scroll-margin-block: 80px;
+}
+:focus-visible {
+  outline: 3px solid #38a8d9;
+  outline-offset: 2px;
+}
+a {
+  color: var(--accent);
+}
+svg[aria-hidden] {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: white;
+  font-size: 19px;
+  letter-spacing: -0.5px;
+  font-weight: 700;
+}
+.brand svg {
+  width: 29px;
+  height: 29px;
+  color: #62e1c4;
+}
+main h2 {
+  font-size: clamp(26px, 2.5vw, 34px);
+  letter-spacing: -0.9px;
+  line-height: 1.25;
+}
+main h2 + p {
+  color: var(--muted);
+  margin-top: 7px;
+}
+.action,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  text-decoration: none;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.action:hover:not(:disabled) {
+  background: #055e56;
+}
+.secondary {
+  color: var(--ink);
+  border-color: var(--line);
+  background: white;
+}
+.secondary:hover {
+  background: var(--paper);
+}
+.page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 28px;
+}
+.surface {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 3px 10px #193c5710;
+}
+.blank {
+  padding: 64px 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.blank h3 {
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.blank button {
+  margin-top: 16px;
+}
+
+.stop-attempt {
+  align-self: flex-start;
+  padding: 7px 12px;
+  background: #fff6f6;
+  border: 1px solid #f6c8c8;
+  border-radius: 7px;
+  color: #ab2639;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stop-attempt:hover:not(:disabled) {
+  background: #ffe8e8;
+}
+.review-queue > label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0;
+}
+.review-queue :is(input, select) {
+  padding: 9px;
+  border: 1px solid #cbd7e2;
+  border-radius: 7px;
+  background: white;
+  font-weight: 400;
+  width: 100%;
+}
+.review-queue > p:not([role]) {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Reusable layout for forms, review panels and roster tables. */
+.form-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.inline-items {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.decision-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.roster-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+@media (max-width: 650px) {
+  .form-columns {
+    grid-template-columns: 100%;
+  }
+}
+@media (max-width: 1080px) {
+  .responsive-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  .responsive-table,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table td {
+    display: block;
+  }
+}

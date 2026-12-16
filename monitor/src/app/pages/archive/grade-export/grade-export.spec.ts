@@ -9,12 +9,12 @@ describe('Group-based grade export',()=>{
   beforeEach(async()=>{await TestBed.configureTestingModule({imports:[GradeExportComponent],providers:[provideZonelessChangeDetection(),provideHttpClient(),provideHttpClientTesting()]}).compileComponents();http=TestBed.inject(HttpTestingController);});
   afterEach(()=>http.verify());
   function setup(){const fixture=TestBed.createComponent(GradeExportComponent);fixture.detectChanges();http.expectOne(r=>r.url.endsWith('/grade-exports')).flush([
-    {group:'A',exams:[{examId:7,title:'Math',date:'2026-10-24T09:00:00Z',eligibleCount:2,excludedCount:1}],exclusions:[{code:'unapproved',message:'Не перевірено',count:1}]},
-    {group:'B',exams:[],exclusions:[{code:'unfinished',message:'Спроба ще не завершена',count:1}]}]);return {fixture,component:fixture.componentInstance};}
+    {group:'A',exams:[{examId:7,title:'Math',date:'2026-10-24T09:00:00Z',eligibleCount:2,excludedCount:1}],exclusions:[{code:'unapproved',message:'Not reviewed',count:1}]},
+    {group:'B',exams:[],exclusions:[{code:'unfinished',message:'The attempt has not finished yet',count:1}]}]);return {fixture,component:fixture.componentInstance};}
   it('requires choosing a group and explains an empty group without offering downloads',()=>{
     const {fixture,component}=setup();fixture.detectChanges();expect(fixture.nativeElement.textContent).not.toContain('Math');
-    component.selectedGroup='B';fixture.changeDetectorRef.markForCheck();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Спроба ще не завершена');expect(fixture.nativeElement.textContent).not.toContain('Завантажити CSV');
-    component.selectedGroup='A';fixture.changeDetectorRef.markForCheck();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Math');expect(fixture.nativeElement.textContent).toContain('2 оцінок готові');
+    component.selectedGroup='B';fixture.changeDetectorRef.markForCheck();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('The attempt has not finished yet');expect(fixture.nativeElement.textContent).not.toContain('Download CSV');
+    component.selectedGroup='A';fixture.changeDetectorRef.markForCheck();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Math');expect(fixture.nativeElement.textContent).toContain('2 grades ready');
   });
   it('downloads a real CSV blob with the selected group and prevents duplicate requests',()=>{
     const {component}=setup();component.selectedGroup='A';

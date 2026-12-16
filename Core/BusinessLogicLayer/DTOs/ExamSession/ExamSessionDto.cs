@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace BusinessLogicLayer.DTOs.ExamSession;
 
@@ -12,6 +13,7 @@ public class ExamSessionDto
     public bool IdentityVerificationSkipped { get; set; }
     public Guid StudentId { get; set; }
     public string StudentName { get; set; } = null!;
+    public bool RequireDeskCamera { get; set; }
     public int ExamId { get; set; }
     public string ExamTitle { get; set; } = null!;
     public DateTime StartTime { get; set; }
@@ -35,6 +37,6 @@ public class ExamSessionDto
     public DateTime? IntegrityReviewedAt { get; set; }
     public string? IntegrityHistoryJson { get; set; }
     public string EvidenceStatus { get; set; } = "Pending";
-    public Dictionary<int, int> SavedAnswers { get; set; } = new();
+    public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 
 }

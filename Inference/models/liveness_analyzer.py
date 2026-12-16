@@ -41,14 +41,15 @@ class LivenessAnalyzer:
             urllib.request.urlretrieve(self.MODEL_URL, self.MODEL_PATH)
             logger.info("[LivenessAnalyzer] Model downloaded.")
 
-    def analyze_continuous(self, image_bytes: bytes) -> dict:
+    def analyze_continuous(self, image_bytes: bytes | np.ndarray) -> dict:
         """
         Аналіз кадру під час реального іспиту:
         - Детекція відсутності обличчя (face_missing)
         - Позначення повороту голови (looking_away_left, looking_away_right)
         - Позначення нахилу голови (looking_down)
         """
-        img_np = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+        img_np = image_bytes if isinstance(image_bytes, np.ndarray) else cv2.imdecode(
+            np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img_np is None:
             return {"has_face": False, "violations": [{"type": "face_missing", "confidence": 1.0}]}
 

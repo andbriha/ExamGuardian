@@ -21,14 +21,14 @@ bool MediaValidator::isVirtualCamera(const QString &cameraName) {
 }
 
 QString MediaValidator::translateTask(const QString &task) {
-    if (task == "turn_left")  return "Поверніть голову до ВАШОГО лівого плеча й затримайте на мить";
-    if (task == "turn_right") return "Поверніть голову до ВАШОГО правого плеча й затримайте на мить";
-    if (task == "nod")        return "Повільно опустіть підборіддя й затримайте на мить — не махайте головою";
-    if (task == "look_up") return "Повільно підніміть підборіддя ВГОРУ";
-    if (task == "smile") return "Усміхніться та утримайте усмішку";
-    if (task == "open_mouth") return "Відкрийте рот та утримайте положення";
-    if (task == "close_eyes") return "Заплющте очі на дві секунди, потім відкрийте";
-    if (task.startsWith("say_phrase:")) return "Повторіть склади за зразком, у вказаному порядку: «" + task.mid(11) + "»";
+    if (task == "turn_left")  return "Turn your head toward YOUR left shoulder and hold briefly";
+    if (task == "turn_right") return "Turn your head toward YOUR right shoulder and hold briefly";
+    if (task == "nod")        return "Slowly lower your chin and hold briefly; do not nod";
+    if (task == "look_up") return "Slowly raise your chin UP";
+    if (task == "smile") return "Smile and hold the smile";
+    if (task == "open_mouth") return "Open your mouth and hold the position";
+    if (task == "close_eyes") return "Close your eyes for two seconds, then open them";
+    if (task.startsWith("say_phrase:")) return "Repeat the syllables after the sample in the specified order: «" + task.mid(11) + "»";
     return task;
 }
 
@@ -52,13 +52,13 @@ void MediaValidator::onChallengeReceived(const QString &task) {
 
 void MediaValidator::captureVerificationFrame() {
     if (!m_videoSink || !m_frameClock.isValid() || m_frameClock.elapsed() > 3000) {
-        emit checkResult(false, "Камера не підключена");
+        emit checkResult(false, "Camera not connected");
         return;
     }
 
     QVideoFrame frame = m_videoSink->videoFrame();
     if (!frame.isValid()) {
-        emit checkResult(false, "Не вдалося захопити кадр");
+        emit checkResult(false, "Could not capture a frame");
         return;
     }
 
@@ -69,14 +69,14 @@ void MediaValidator::onVerificationFinished(bool verified, const QString &stage,
     if (verified) {
         stopVerificationSession();
         qDebug() << "[VALIDATOR] Verification passed successfully!";
-        emit progressUpdated("✅ Верифікацію успішно пройдено!");
+        emit progressUpdated("✅ Verification completed successfully!");
 #ifdef EXAMGUARDIAN_DEVELOPMENT
         if (stage == "development" && reason == "identity_skipped") {
-            emit checkResult(true, "DEV: перевірку особи пропущено. Це непідтверджена тестова спроба.");
+            emit checkResult(true, "DEV: identity verification skipped. This is an unverified test attempt.");
             return;
         }
 #endif
-        emit checkResult(true, "Верифікацію пройдено");
+        emit checkResult(true, "Verification passed");
         return;
     }
 
@@ -88,54 +88,54 @@ void MediaValidator::onVerificationFinished(bool verified, const QString &stage,
     else if(reason=="perform_action" || reason=="wrong_pose" || reason=="opposite_direction" || reason=="say_phrase") emit verificationPhaseChanged("perform");
     QString hint;
     if (stage == "quality") {
-        if (reason == "too_dark") hint = "Додайте світло перед обличчям, а не позаду.";
-        else if (reason == "too_bright") hint = "Зменште яскраве світло перед обличчям.";
-        else if (reason == "too_blurry") hint = "Протріть камеру та зачекайте фокусування.";
-        else if (reason == "multiple_faces") hint = "У кадрі має бути лише одна людина.";
-        else if (reason == "face_too_small") hint = "Підсуньтесь ближче до камери.";
-        else hint = "Розташуйте обличчя в центрі кадру.";
+        if (reason == "too_dark") hint = "Add lighting in front of your face, rather than behind you.";
+        else if (reason == "too_bright") hint = "Reduce the bright light in front of your face.";
+        else if (reason == "too_blurry") hint = "Clean the camera and wait for it to focus.";
+        else if (reason == "multiple_faces") hint = "Only one person should be in the frame.";
+        else if (reason == "face_too_small") hint = "Move closer to the camera.";
+        else hint = "Position your face in the center of the frame.";
     } else if (stage == "identity") {
         if (reason == "spoof_suspected") {
-            hint = "Кадр не пройшов перевірку захисту від фото/відеопідміни. Дивіться прямо в камеру та дочекайтеся повторної перевірки.";
+            hint = "The frame failed the photo/video spoofing check. Look straight at the camera and wait for another check.";
         } else if (reason == "no_photo_on_server") {
-            hint = "Еталонне фото відсутнє на сервері";
+            hint = "Reference photo is missing on the server";
         } else if (reason == "no_face_in_frame" || reason == "no_face_detected") {
-            hint = "Обличчя не видно. Будь ласка, подивіться прямо в камеру";
+            hint = "Your face is not visible. Please look straight at the camera";
         } else {
-            hint = "Подивіться прямо в камеру для підтвердження особи";
+            hint = "Look straight at the camera to confirm your identity";
         }
     } else if (stage == "liveness") {
         if (reason == "quality_paused") {
-            hint = "Кадр нечіткий або змінилося освітлення. Зачекайте мить — прогрес дії збережено.";
+            hint = "The frame is blurry or the lighting has changed. Wait a moment; your action progress has been saved.";
         } else if (reason == "confirm_live_face") {
-            hint = "Завдання виконано. Залишайтеся обличчям до камери для завершення кроку; повторювати дію не потрібно.";
+            hint = "Challenge completed. Keep facing the camera to finish this step; you do not need to repeat the action.";
         } else if (reason == "refresh_identity") {
-            hint = "Прогрес дії збережено. На мить подивіться прямо, щоб оновити підтвердження особи.";
+            hint = "Action progress saved. Look straight ahead briefly to refresh identity confirmation.";
         } else if (reason == "opposite_direction") {
-            hint = "Рух бачимо, але в інший бік. " + translateTask(m_currentTask);
+            hint = "Movement detected, but in the opposite direction. " + translateTask(m_currentTask);
         } else if (reason == "server_busy") {
-            hint = "Сервер зайнятий. Автоматично повторюємо перевірку…";
+            hint = "The server is busy. Retrying verification automatically…";
         } else if (reason == "return_neutral") {
-            hint = "Поверніться до вихідного положення: дивіться прямо, відкрийте очі та розслабте обличчя.";
+            hint = "Return to the starting position: look straight ahead, open your eyes and relax your face.";
         } else if (reason == "fresh_frame_required") {
-            hint = "Очікуємо новий кадр камери.";
+            hint = "Waiting for a new camera frame.";
         } else if (reason == "next_action") {
-            hint = "Дію зараховано! Наступне завдання…";
+            hint = "Action accepted! Next challenge…";
         } else if (reason == "look_forward_first") {
-            hint = "Калібрування: дивіться прямо, відкрийте очі та потримайте голову нерухомо одну секунду.";
+            hint = "Calibration: look straight ahead, open your eyes and hold your head still for one second.";
         } else if (reason == "hold_pose") {
-            hint = "Утримайте дію ще мить, потім дочекайтеся підказки.";
+            hint = "Hold the action for a moment longer, then wait for the prompt.";
         } else if (reason == "wrong_pose" || reason == "perform_action" || reason == "say_phrase") {
-            hint = "Особу підтверджено! Тепер виконайте завдання: " + translateTask(m_currentTask);
+            hint = "Identity confirmed! Now complete the challenge: " + translateTask(m_currentTask);
         } else if (reason == "face_too_small") {
-            hint = "Підсуньтесь трохи ближче до камери";
+            hint = "Move a little closer to the camera";
         } else if (reason == "no_face") {
-            hint = "Обличчя не знайдено. Перевірте освітлення";
+            hint = "Face not found. Check the lighting";
         } else {
-            hint = "Виконайте завдання: " + translateTask(m_currentTask);
+            hint = "Complete the challenge: " + translateTask(m_currentTask);
         }
     } else {
-        hint = "Спробуйте ще раз";
+        hint = "Try again";
     }
 
     emit progressUpdated(hint);
@@ -162,7 +162,7 @@ void MediaValidator::stopContinuousProctoring() {
 }
 
 void MediaValidator::grabAndSendFrame() {
-    if (!m_videoSink || !m_frameClock.isValid() || m_frameClock.elapsed() > 3000) { emit cameraAvailabilityChanged(false); emit analysisUnavailable("Свіжий кадр камери не отримано. Перевірте пристрій."); return; }
+    if (!m_videoSink || !m_frameClock.isValid() || m_frameClock.elapsed() > 3000) { emit cameraAvailabilityChanged(false); emit analysisUnavailable("No fresh camera frame received. Check the device."); return; }
     QVideoFrame frame = m_videoSink->videoFrame();
     emit cameraAvailabilityChanged(frame.isValid());
     if (frame.isValid()) {
@@ -170,6 +170,6 @@ void MediaValidator::grabAndSendFrame() {
         if (m_sessionStartTime.isValid()) {
             relSec = m_startOffset + m_sessionClock.elapsed()/1000;
         }
-        emit frameCaptured(frame.toImage(), relSec);
+        emit frameCaptured(frame, relSec);
     }
 }
