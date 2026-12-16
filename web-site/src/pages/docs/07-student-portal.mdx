@@ -7,12 +7,16 @@ title: "Getting the student app"
 
 Students take the exam in the desktop client. The school provides an application address and credentials. The browser landing page distributes the client. The examiner sign-in page serves teachers.
 
+## Where do I download the app?
+
+Use the **student portal link from your teacher**. If you received the school’s server address, open its `/landing/` page. The public documentation site does not know which server issued your login. Choose **Download installer** for a normal Windows installation or **Download ZIP** if you need the portable package. If a download is missing, contact the institution before exam day.
+
 ## Before exam day
 
-1. Open the institution's application address and go to `/landing/`. Use the release provided by that institution.
+1. Check that the school address matches the one your teacher gave you.
 2. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
 3. Launch the client and connect to the application origin supplied by the school. Use the same deployment that issued your account.
-4. Check the schedule, time zone and rules. For a paper exam select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start.
+4. Check the schedule, time zone and rules. For a paper exam select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
 5. Check microphone permissions and audio output. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
 
 ## At the start
@@ -31,6 +35,24 @@ Select the exam when it becomes available. Read the agreement, complete the equi
 ## Publishing a release
 
 Operators build the Qt client separately from the server stack. The Windows release process creates a versioned directory and a manifest under `Client/releases/`. Development and production use separate application identities, settings, queues and installers. Follow [Native client](/start#native-client) for the exact build and publication commands.
+
+Before distributing the link, compare the published package with the intended client revision. A server update can leave an older installer on the portal. From the repository root, check the production manifest against the Windows packages and the two-camera preview source.
+
+```powershell
+$manifest = Get-Content Landing/release-manifest_Prod.json -Raw | ConvertFrom-Json
+foreach ($name in 'ExamGuardian_Setup_Prod.exe', 'ExamGuardian_Client_Prod.zip') {
+    $entry = $manifest.files | Where-Object path -eq $name
+    if ((Get-FileHash "Landing/$name").Hash -ne $entry.sha256) {
+        throw "Package does not match the manifest: $name"
+    }
+}
+$preview = 'qml/screens/CameraCheckDialog.qml'
+if ((Get-FileHash "Client/$preview").Hash -ne $manifest.sources.$preview) {
+    throw "Rebuild the production client before distributing it for two-camera exams."
+}
+```
+
+This checks one feature and the file hashes. Verify the rest of the release against the intended revision as well.
 
 After publication, test a download from the same address students will use. Check the release manifest, launch on a clean device, sign into a disposable account and rehearse the actual exam formats. Validate the installer and portable package separately. A healthy API does not verify Qt multimedia plugins or camera drivers.
 

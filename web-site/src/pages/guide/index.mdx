@@ -20,7 +20,7 @@ For examiners and organizers. This guide follows one exam from participant prepa
   <a href="/guides/group-members.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Groups page with a group selected and a searchable class list in a new tab">
     <img src="/guides/group-members.png" width="1366" height="900" loading="lazy" alt="the Groups page with a group selected and a searchable class list" />
   </a>
-  <figcaption>Example with test data. Searching for a name narrows the list on screen. Student credentials still applies to the entire selected group. <a href="/guides/group-members.png">View full size</a></figcaption>
+  <figcaption>Example with test data. Searching for a name narrows the list on screen. The credentials action applies to the entire selected group. <a href="/guides/group-members.png">View full size</a></figcaption>
 </figure>
 
 ## 2. Configure the exam
@@ -217,7 +217,6 @@ QTI 1.2/3.0, multiple-response questions, partial credit, custom scoring, adapti
 
 True/false is stored and scored through the existing two-option answer contract, so both the native Qt client and server use the same grading path. The builder locks the two answer labels; the teacher selects the correct one. QTI fixtures: `tests/fixtures/qti-single-choice.xml` and `tests/fixtures/qti-true-false.xml`.
 
-Implementation is separated into a package reader, an `IQtiItemParser` interface and a choice-item parser. New interactions can add a parser without embedding archive handling in controllers. Export eligibility and CSV serialization live in a service shared by catalog and download; the group-driven export UI has its own Angular component.
 
 
 ## 8. Import a class and download its access sheet
@@ -238,4 +237,4 @@ In **Reports**, select a group and an exam, then choose **Student results → Pr
 
 Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the LMS grade import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 
-Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Future question graders can supply awarded marks without changes to the PDF layout. Attach a recording to create a listening question. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
+Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Attach a recording to create a listening question. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
