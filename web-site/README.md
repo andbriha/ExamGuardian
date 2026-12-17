@@ -9,6 +9,21 @@ Astro/MDX documentation for the actual system, with task-oriented entry points:
 - `/dev`: service responsibilities and data flow.
 - `/docs`: documentation map, component reference, and validation boundaries.
 
+## GitHub Pages
+
+The [public site](https://andbriha.github.io/ExamGuardian/) is built by the documentation job in `.github/workflows/verify.yml`. Every push to `main` (including a merged pull request) publishes only `web-site/dist/` after the documentation checks pass. Other branches and pull requests run checks without deploying. In the repository settings, keep **Pages → Build and deployment → Source** set to **GitHub Actions**.
+
+To test the project URL locally, run these commands in `web-site/` with Node.js 24 and PowerShell.
+
+```powershell
+npm ci
+$env:DOCS_BASE = '/ExamGuardian'
+npm run check:docs
+npm run preview
+```
+
+Open the preview under `/ExamGuardian/`. Unset `DOCS_BASE` for the usual root URL. Write internal links from the site root, such as `/docs/first-run`. Astro prefixes generated bundles and the build script adjusts authored URLs and redirects. Use `npm run build` for distributable output.
+
 ## Supporting references
 
 The [code map](reference/code-map.md), [performance measurements](reference/performance.md), [desk camera tests](reference/desk-camera.md) and [GPU deployment notes](reference/gpu-hosting.md) use GitHub Markdown so their source links follow the checked-out revision. Published guide pages live in `src/pages/`.

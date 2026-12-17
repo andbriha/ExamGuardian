@@ -2,7 +2,7 @@
 
 **ExamGuardian is an open-source platform for running and supervising online exams.** A teacher sets up an exam in a browser. Students take it in a desktop app. The school or university hosts the system and keeps the recordings on its own servers.
 
-[Try a practice exam](web-site/src/pages/docs/first-run.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Install the system](web-site/src/pages/start/index.mdx)
+[**Visit website**](https://andbriha.github.io/ExamGuardian/) · [Try a practice exam](web-site/src/pages/docs/first-run.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Install the system](web-site/src/pages/start/index.mdx)
 
 ## What does an exam look like?
 

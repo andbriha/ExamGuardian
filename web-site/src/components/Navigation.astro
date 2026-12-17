@@ -1,6 +1,6 @@
 ---
-import { sections, sectionFor } from '../data/navigation'
-const pathname = Astro.url.pathname.replace(/\/$/, '') || '/'
+import { sections, sectionFor, pagePath } from '../data/navigation'
+const pathname = pagePath(Astro.url)
 const docs = pathname === '/docs' || !!sectionFor(pathname)
 ---
 <header class="site-header">

@@ -3,6 +3,10 @@ on: [push, pull_request]
 jobs:
   documentation:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DOCS_BASE: /${{ github.event.repository.name }}
     defaults:
       run:
         working-directory: web-site
@@ -15,8 +19,30 @@ jobs:
           cache-dependency-path: web-site/package-lock.json
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
-      - run: npm run check:diagrams
-      - run: npm run build
+      - run: npm run check:docs
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: web-site/dist
+
+  deploy-pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: documentation
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Publish documentation
+        id: deployment
+        uses: actions/deploy-pages@v4
+
   core:
     runs-on: ubuntu-latest
     steps:
