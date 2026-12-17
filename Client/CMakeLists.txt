@@ -22,6 +22,13 @@ qt_add_executable(appClient
     src/main.cpp
 )
 
+qt_add_resources(appClient brand PREFIX "/brand" BASE "assets/brand"
+    FILES assets/brand/favicon.png assets/brand/logo-dark.png)
+if(WIN32)
+    target_sources(appClient PRIVATE assets/brand/app.rc)
+    set_source_files_properties(assets/brand/app.rc PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/assets/brand")
+endif()
+
 set(client_main_qml "qml/Main.qml")
 set(client_process_qml "qml/screens/ProcessCheckScreen.qml")
 if(EXAMGUARDIAN_FLAVOR STREQUAL "production")
@@ -195,6 +202,8 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     set_tests_properties(listening_playback PROPERTIES ENVIRONMENT "QT_MEDIA_BACKEND=ffmpeg")
 
     qt_add_executable(quiet_exam_test tests/quiet_exam_test.cpp)
+    qt_add_resources(quiet_exam_test test_brand PREFIX "/brand" BASE "assets/brand"
+        FILES assets/brand/favicon.png assets/brand/logo-dark.png)
     target_compile_definitions(quiet_exam_test PRIVATE QUIET_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml/screens")
     target_link_libraries(quiet_exam_test PRIVATE Qt6::Test Qt6::Quick)
     add_test(NAME quiet_exam_screens COMMAND quiet_exam_test)

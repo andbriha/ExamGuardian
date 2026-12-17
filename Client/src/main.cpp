@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QFile>
@@ -18,6 +19,7 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    app.setWindowIcon(QIcon(":/brand/favicon.png"));
     QCoreApplication::setOrganizationName("ExamGuardian");
     #ifdef EXAMGUARDIAN_DEVELOPMENT
     QCoreApplication::setApplicationName("Client.Dev");

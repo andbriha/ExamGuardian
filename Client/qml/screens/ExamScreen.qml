@@ -262,7 +262,7 @@ Page {
                 anchors.margins: 15
                 spacing: 15
 
-                AppIcon { symbol: "shield"; size: 26; tint: "#80e3cc"; visible: parent.width > 650 }
+                Image { source: "qrc:/brand/logo-dark.png"; Layout.preferredWidth: 26; Layout.preferredHeight: 26; mipmap: true; visible: parent.width > 650 }
                 Label {
                     text: ExamVM.examTitle
                     textFormat: Text.PlainText

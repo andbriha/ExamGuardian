@@ -34,6 +34,8 @@ OutputBaseFilename={#MyInstallerName}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=assets\brand\ExamGuardian.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 
