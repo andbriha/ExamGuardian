@@ -10,7 +10,7 @@ The project grants no trademark rights through the MIT License. For versions pub
 
 ## Uses that need no separate permission
 
-- **Running an exam.** Schools and other operators may keep the name and logo in a self-hosted installation, including one configured for local needs. Identify the operator and tell students where to get support.
+- **Running an exam.** Schools, universities and other operators may keep the ExamGuardian name and logo when hosting their own exams, making internal changes and sharing the client with their students and staff. Identify the operator and provide a support contact. If you change the client, label it as a local build, for example, “ExamGuardian — customized by North College.”
 - **Sharing the original software.** You may distribute unmodified releases with their original branding, including through a school download portal. Make clear who provides the download. Only call a package official if it comes from the project unchanged.
 - **Contributing.** You may keep the branding in source forks, development builds and screenshots used for testing, collaboration and pull requests.
 - **Writing about the project.** You may use the name, screenshots and unaltered logo in documentation, tutorials, reviews and presentations about ExamGuardian. You may resize the logo proportionally and choose the light or dark version.
@@ -20,7 +20,7 @@ In each case, avoid implying that the project sponsors, certifies or operates so
 
 ## Publishing a separate product
 
-Use a distinct name and logo for a modified distribution or independently branded service. For example, a fork may say “Based on ExamGuardian” in its credits. Give its application, installer, download page and public listings their own branding so users can tell who maintains it.
+If you offer a modified version to others as a separate product or market your own service, use a distinct name and logo so users can tell who maintains it. For example, a school may keep the original branding for its own exams. If it packages its fork as a product for other schools, give that product its own branding. Its credits may say “Based on ExamGuardian.”
 
 Ask for written permission before using the ExamGuardian name or logo as your own product identity, adapting the logo for your brand, or using a confusingly similar domain, account name or icon. Do not present a fork as an official release or claim endorsement without authorization.
 
