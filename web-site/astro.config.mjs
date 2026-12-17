@@ -7,6 +7,7 @@ import mdx from '@astrojs/mdx';
 
 // https://astro.build/config
 export default defineConfig({
+  base: process.env.DOCS_BASE || '/',
   vite: {
     plugins: [tailwindcss()]
   },

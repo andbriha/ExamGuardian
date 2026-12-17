@@ -1,9 +1,9 @@
 ---
 import '../styles/global.css'
 import Navigation from '../components/Navigation.astro'
-import { sections, sectionFor } from '../data/navigation'
+import { sections, sectionFor, pagePath } from '../data/navigation'
 const title = Astro.props.title ?? Astro.props.frontmatter?.title ?? 'Documentation'
-const pathname = Astro.url.pathname.replace(/\/$/, '')
+const pathname = pagePath(Astro.url)
 const active = sectionFor(pathname)
 const index = active?.items.findIndex(item => item.href === pathname) ?? -1
 const previous = active?.items[index - 1]
