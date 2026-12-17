@@ -95,6 +95,12 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 | AI service | Checks identity and analyses camera frames and audio samples for moments worth reviewing. |
 | Database and file storage | Keep accounts, attempts and decisions in PostgreSQL, with photos and recordings in file storage. |
 
+## License and branding
+
+The source code is available under the [MIT License](LICENSE). You can use, modify, distribute and sell it, including in commercial products. Third-party components keep their own licenses.
+
+The **ExamGuardian** name and logo identify the original project. The [trademark policy](TRADEMARK.md) explains how to use them when hosting an exam, sharing an installer or publishing a fork.
+
 ## Repository map
 
 | Directory | What lives here |
