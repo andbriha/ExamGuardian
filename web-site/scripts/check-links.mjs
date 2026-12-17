@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 
 const root = new URL('../dist/', import.meta.url);
+const base = (process.env.DOCS_BASE || '/').replace(/\/$/, '');
 const origin = 'https://docs.invalid';
 const files = new Set((await readdir(root, { recursive: true })).map(path => path.replaceAll('\\', '/')));
 const anchors = new Map();
@@ -12,11 +13,11 @@ const navigationErrors = [];
 
 for (const file of files) {
   if (!file.endsWith('index.html')) continue;
-  const path = '/' + file.slice(0, -'index.html'.length);
+  const path = base + '/' + file.slice(0, -'index.html'.length);
   const { window } = new JSDOM(await readFile(new URL(file, root), 'utf8'));
   const document = window.document;
   const article = document.querySelector('.documentation-article');
-  if (article && path === '/docs/') {
+  if (article && path === base + '/docs/') {
     for (const link of article.querySelectorAll('section ol a')) {
       const target = new URL(link.href, origin).pathname.replace(/\/?$/, '/');
       if (listed.has(target)) navigationErrors.push('Duplicate chapter in guide index: ' + target);
@@ -35,8 +36,9 @@ for (const file of files) {
     }
   }
   anchors.set(path, new Set([...document.querySelectorAll('[id]')].map(node => node.id)));
-  for (const node of document.querySelectorAll('a[href]')) {
-    const url = new URL(node.getAttribute('href'), origin + path);
+  for (const node of document.querySelectorAll('a[href], link[href], img[src], script[src], meta[http-equiv="refresh"]')) {
+    const target = node.getAttribute('href') ?? node.getAttribute('src') ?? node.content.split('url=')[1];
+    const url = new URL(target, origin + path);
     if (url.origin === origin) links.push({ path, url });
   }
   for (const image of document.querySelectorAll('.guide-example img, .tour img, .lesson img')) {
@@ -45,7 +47,7 @@ for (const file of files) {
       navigationErrors.push('Guide image needs alt text and a matching full-size link: ' + path);
     }
   }
-  if (path === '/') {
+  if (path === base + '/') {
     const slides = document.querySelectorAll('.tour figure');
     const buttons = document.querySelectorAll('.switches button');
     if (!slides.length || slides.length !== buttons.length ||
@@ -53,7 +55,7 @@ for (const file of files) {
       navigationErrors.push('The homepage needs one visible preview and a button for each slide.');
     }
   }
-  if (path === '/tutorials/') {
+  if (path === base + '/tutorials/') {
     const lessons = document.querySelectorAll('.lesson');
     if (!lessons.length) navigationErrors.push('No tutorials found.');
     for (const lesson of lessons) {
@@ -72,8 +74,12 @@ for (const path of chapters) {
 for (const error of navigationErrors) console.error(error);
 console.log(`Checked navigation for ${chapters.size} chapters. Found ${navigationErrors.length} errors.`);
 for (const { path, url } of links) {
+  if (!url.pathname.startsWith(base + '/')) {
+    failures.add(path + ' escapes the site root -> ' + url.pathname);
+    continue;
+  }
   const target = anchors.get(url.pathname.replace(/\/?$/, '/'));
-  if (!target && files.has(url.pathname.slice(1))) continue;
+  if (!target && files.has(url.pathname.slice(base.length + 1))) continue;
   if (!target || (url.hash && !target.has(decodeURIComponent(url.hash.slice(1))))) {
     failures.add(path + ' -> ' + url.pathname + url.hash);
   }

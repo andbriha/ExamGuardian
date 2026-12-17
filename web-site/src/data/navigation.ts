@@ -37,6 +37,11 @@ export const sections = [
   }
 ]
 
+export function pagePath(url: URL) {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+  return url.pathname.slice(base.length).replace(/\/$/, '') || '/'
+}
+
 export function sectionFor(path: string) {
   return sections.find(section => section.items.some(item => item.href === path))
 }
