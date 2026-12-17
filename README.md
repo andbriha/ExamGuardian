@@ -1,4 +1,4 @@
-# ExamGuardian
+# <picture><source media="(prefers-color-scheme: dark)" srcset="monitor/public/logo-dark.svg"><img src="web-site/public/favicon.svg" width="34" height="34" alt=""></picture> ExamGuardian
 
 **ExamGuardian is an open-source platform for running and supervising online exams.** A teacher sets up an exam in a browser. Students take it in a desktop app. The school or university hosts the system and keeps the recordings on its own servers.
 
