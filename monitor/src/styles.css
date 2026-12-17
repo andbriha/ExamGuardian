@@ -76,11 +76,6 @@ svg[aria-hidden] {
   letter-spacing: -0.5px;
   font-weight: 700;
 }
-.brand svg {
-  width: 29px;
-  height: 29px;
-  color: #62e1c4;
-}
 main h2 {
   font-size: clamp(26px, 2.5vw, 34px);
   letter-spacing: -0.9px;

@@ -86,7 +86,7 @@ Page {
                     spacing: 16
                     RowLayout {
                         spacing: 11
-                        AppIcon { symbol: "shield"; size: 32; tint: "#6fe1c6" }
+                        Image { source: "qrc:/brand/logo-dark.png"; Layout.preferredWidth: 32; Layout.preferredHeight: 32; mipmap: true }
                         Text { text: "ExamGuardian"; color: "white"; font.bold: true; font.pixelSize: 22 }
                     }
                     Item { Layout.fillHeight: true }
@@ -135,12 +135,22 @@ Page {
                 anchors.margins: loginPage.wide ? 50 : 24
                 spacing: 12
 
-                Text {
-                    text: loginPage.wide ? qsTr("STUDENT ACCESS") : "ExamGuardian"
-                    font.letterSpacing: 1.2
-                    color: "#08766d"
-                    font.bold: true
-                    font.pixelSize: loginPage.wide ? 12 : 18
+                RowLayout {
+                    spacing: 9
+                    Image {
+                        visible: !loginPage.wide
+                        source: "qrc:/brand/favicon.png"
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        mipmap: true
+                    }
+                    Text {
+                        text: loginPage.wide ? qsTr("STUDENT ACCESS") : "ExamGuardian"
+                        font.letterSpacing: loginPage.wide ? 1.2 : 0
+                        color: loginPage.wide ? "#08766d" : "#102c44"
+                        font.bold: true
+                        font.pixelSize: loginPage.wide ? 12 : 18
+                    }
                 }
                 Text {
                     text: qsTr("Sign in")
