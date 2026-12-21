@@ -2,6 +2,8 @@
 
 :root {
   --ink: #102b43;
+  --danger: #a52d40;
+  --danger-tint: #fff0f2;
   --muted: #566c80;
   --line: #dce5ed;
   --accent: #08766d;
@@ -211,3 +213,5 @@ main h2 + p {
     display: block;
   }
 }
+
+[role=alert] { color: var(--danger); }

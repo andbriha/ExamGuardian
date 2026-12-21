@@ -238,7 +238,11 @@ Page {
         width: Math.min(540, parent.width - 32)
         height: Math.min(330, parent.height - 32)
         title: "Terms and Conditions"
-        standardButtons: Dialog.Ok
+        footer: AppButton {
+            text: qsTr("Close")
+            highlighted: true
+            onClicked: rulesDialog.close()
+        }
         modal: true
         contentItem: ScrollView {
             contentWidth: width
@@ -247,7 +251,7 @@ Page {
                 wrapMode: Text.Wrap
                 text: "<b>1. Process Analysis:</b> SHA-256 hashes of all running programs will be collected.<br>" +
                       "<b>2. Blocking:</b> System keys Alt+Tab and Win will be disabled.<br>" +
-                      "<b>3. Monitoring:</b> Camera, microphone and screen recording will be active throughout the exam. Video may remain on this PC until delivery is confirmed."
+                      "<b>3. Monitoring:</b> Camera and microphone monitoring will be active. Screen recording depends on the exam settings. Video may remain on this PC until delivery is confirmed."
             }
         }
     }

@@ -36,7 +36,7 @@ public class ExamsController : ControllerBase
     [Authorize(Roles = $"{SystemRoles.Examiner},{SystemRoles.Student}")]
     public async Task<IActionResult> GetAll()
     {
-        var exams = await _examService.GetAvailableAsync();
+        var exams = await _examService.GetAvailableAsync(User.IsInRole(SystemRoles.Student) ? SessionAccess.UserId(User) : null);
         if (User.IsInRole(SystemRoles.Examiner)) return Ok(exams.Where(e => e.CreatorId == SessionAccess.UserId(User)));
         var available = await _access.AvailableExamsAsync(User);
         return Ok(exams.Where(e => available.Contains(e.Id)));
@@ -67,6 +67,9 @@ public class ExamsController : ControllerBase
     {
         dto.CreatorId = SessionAccess.UserId(User);
         if (!await _roster.CanGroup(dto.CreatorId, dto.AllowedGroup?.Trim())) return Forbid();
+        if (dto.GlassesStudentIds is null || dto.GlassesStudentIds.Length > 500 ||
+            !await _roster.CanSelectStudents(dto.CreatorId, dto.AllowedGroup?.Trim(), dto.GlassesStudentIds))
+            return BadRequest(new { message = "Select up to 500 students from the permitted exam roster." });
 
         try
         {
@@ -91,7 +94,7 @@ public class ExamsController : ControllerBase
             return NoContent();
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException) {
-            return Conflict(new { message = "Історія спроб зберігається. Запис із пов'язаними спробами не можна видалити." });
+            return Conflict(new { message = "Exams with existing attempts cannot be deleted." });
         }
         catch (KeyNotFoundException ex)
         {
@@ -111,7 +114,7 @@ public class ExamsController : ControllerBase
             dto.ClientId=await _access.CommandClientIdAsync(User,dto.SessionId,Request.Headers["X-Session-Token"]);
             if (dto.ClientId is null) return Forbid();
             var session = await _sessionService.SubmitAsync(SessionAccess.UserId(User), id, dto);
-            double? score = session.Status is "PendingGrading" or "TimedOutPendingGrading" ? null : session.Score;
+            double? score = !session.IsFinished || session.Status is "PendingGrading" or "TimedOutPendingGrading" ? null : session.Score;
             return Ok(new { score, session });
         }
         catch (KeyNotFoundException ex)

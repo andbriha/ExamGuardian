@@ -11,6 +11,9 @@
   <div class="page-heading">
     <div>
       <h2>Observation #{{ violationId }}</h2>
+      @if (correctiveGlassesAllowed != null) {
+        <div><small>{{ correctiveGlassesAllowed ? 'Corrective glasses approved' : 'No glasses approved' }} · No smart glasses · Mirrors must be removed or covered</small></div>
+      }
       <p>{{ studentInfo.name }} · {{ studentInfo.examName }}</p>
     </div>
     @if (currentViolation) {
@@ -30,183 +33,16 @@
           }}</span>
         </div>
         <div class="card-body evidence-player">
-          <div class="stream-selector">
-            @if (requireDeskCamera) {
-              <button
-                [disabled]="review.busy"
-                [attr.aria-pressed]="player.stream === 'desk'"
-                (click)="changeStream('desk')"
-              >
-                Desk camera
-              </button>
-            }
-            <button
-              [disabled]="review.busy"
-              [attr.aria-pressed]="player.stream === 'camera'"
-              (click)="changeStream('camera')"
-            >
-              Camera
-            </button>
-            <button
-              [disabled]="review.busy"
-              [attr.aria-pressed]="player.stream === 'screen'"
-              (click)="changeStream('screen')"
-            >
-              Screen
-            </button>
-          </div>
-          <!-- Chunk Selector (if multiple chunks exist) -->
-          <div class="chunk-selector" *ngIf="player.chunks.length > 1">
-            <span class="cs-label">Recorded segments:</span>
-            <div class="cs-list">
-              @for (chunk of player.chunks; track chunk.chunkIndex) {
-                <button
-                  class="cs-btn"
-                  [attr.aria-pressed]="player.index === chunk.chunkIndex"
-                  [class.active]="player.index === chunk.chunkIndex"
-                  (click)="selectChunk(chunk.chunkIndex)"
-                >
-                  Segment {{ chunk.chunkIndex }} ·
-                  {{
-                    chunk.metadata?.startOffsetSeconds != null
-                      ? formatTime(chunk.metadata!.startOffsetSeconds!)
-                      : 'Time unknown'
-                  }}
-                </button>
-              }
-            </div>
-          </div>
-
-          <!-- Real HTML5 Video Player Container -->
-          <div class="video-player-wrap">
-            <div class="video-container" *ngIf="player.hasVideo">
-              <video
-                #videoPlayer
-                [src]="player.url"
-                (loadedmetadata)="player.onMetadataLoaded()"
-                (error)="player.onVideoError()"
-                (timeupdate)="player.onTimeUpdate()"
-                (play)="player.isPlaying = true"
-                (pause)="player.isPlaying = false"
-                playsinline
-                class="main-video"
-              ></video>
-
-              <!-- Active Violation Overlay on Video -->
-              <div class="video-overlay" *ngIf="activeMarker">
-                <div class="video-overlay-dot"></div>
-                <span
-                  >{{ getViolationLabel(activeMarker.violationType) }} &bull;
-                  {{ confidenceLabel(activeMarker) }}</span
-                >
-              </div>
-
-              <div class="video-timestamp">
-                {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
-              </div>
-            </div>
-
-            <!-- Video Empty / Loading Placeholder -->
-            <div class="video-placeholder" *ngIf="!player.hasVideo">
-              <div class="vp-box">
-                <svg aria-hidden="true"><use href="ui.svg#live" /></svg>
-                <p style="margin: 8px 0; font-weight: 600; color: white">
-                  {{
-                    player.loading
-                      ? 'Loading video recording...'
-                      : 'The recording for this session is still processing or is missing on the server'
-                  }}
-                </p>
-                <span style="font-size: 13px; color: #94a3b8">
-                  The file is saved automatically every minute during the exam
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Video Controls & Custom Timeline with Violation Markers -->
-          <div class="controls-panel" *ngIf="player.hasVideo">
-            <div class="timeline-container">
-              <div class="timeline-track" (click)="player.onTimelineClick($event)">
-                <!-- Filled playback progress -->
-                <div
-                  class="timeline-progress"
-                  [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"
-                ></div>
-                <!-- Playhead handle -->
-                <div
-                  class="timeline-thumb"
-                  [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"
-                ></div>
-
-                <!-- Violation Marker Pins on Timeline -->
-                @for (
-                  marker of sessionViolations
-                    | evidenceMarkers: player.chunks : player.index : player.duration;
-                  track marker.event.id
-                ) {
-                  @let v = marker.event;
-                  <div
-                    class="timeline-pin"
-                    role="button"
-                    tabindex="0"
-                    (keydown.enter)="seekToViolation(v)"
-                    (keydown.space)="$event.preventDefault(); seekToViolation(v)"
-                    [class.active]="activeMarker?.id === v.id"
-                    [style.left.%]="marker.percent"
-                    (click)="$event.stopPropagation(); seekToViolation(v)"
-                    [title]="formatTime(marker.offset) + ' - ' + getViolationLabel(v.violationType)"
-                  >
-                    <div class="pin-popup">
-                      {{ formatTime(marker.offset) }} {{ getViolationLabel(v.violationType) }}
-                    </div>
-                  </div>
-                }
-              </div>
-            </div>
-
-            <!-- Controls bar -->
-            <div class="controls-bar">
-              <div class="cb-left">
-                <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
-                  {{ player.isPlaying ? '⏸ Pause' : '▶ Play' }}
-                </button>
-                <span class="ctrl-time">
-                  {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
-                </span>
-              </div>
-
-              <div class="cb-right">
-                <span class="speed-label">Speed:</span>
-                <button
-                  class="speed-btn"
-                  [class.active]="player.playbackRate === 1.0"
-                  (click)="player.setSpeed(1.0)"
-                >
-                  1x
-                </button>
-                <button
-                  class="speed-btn"
-                  [class.active]="player.playbackRate === 1.5"
-                  (click)="player.setSpeed(1.5)"
-                >
-                  1.5x
-                </button>
-                <button
-                  class="speed-btn"
-                  [class.active]="player.playbackRate === 2.0"
-                  (click)="player.setSpeed(2.0)"
-                >
-                  2x
-                </button>
-              </div>
-            </div>
-          </div>
+          <app-recording-context [player]="player" [sessionId]="currentViolation?.examSessionId"
+            [screen]="recordScreen" [gaze]="estimateGaze" [desk]="requireDeskCamera"
+            [logging]="logging" [expired]="expired" [live]="live" [duration]="duration"
+            [marker]="activeMarker" [observation]="(activeMarker ?? currentViolation)?.violationType"
+            [observations]="sessionViolations" (review)="seekToViolation($event)" (navigated)="activeMarker = null" />
 
           <!-- Violations Timeline List / Keyframes -->
-          <div style="margin-top: 24px">
-            <p style="font-size: 13px; color: #475569; margin-bottom: 10px; font-weight: 600">
-              Session timeline ({{ sessionViolations.length }})
+          <div class="timeline-section">
+            <p class="timeline-heading">
+              Observations ({{ sessionViolations.length }})
             </p>
 
             <div class="violations-table-wrap">
@@ -231,7 +67,7 @@
                       <td>
                         <strong>{{ getViolationLabel(v.violationType) }}</strong>
                         @if (getViolationDetail(v)) {
-                          <div style="font-size: 0.8rem; color: #64748b; margin-top: 2px">
+                          <div class="observation-detail">
                             {{ getViolationDetail(v) }}
                           </div>
                         }
@@ -254,7 +90,7 @@
                   }
                   @if (sessionViolations.length === 0) {
                     <tr>
-                      <td colspan="4" style="text-align: center; color: #10b981; padding: 20px">
+                      <td colspan="4" class="empty-row">
                         There are no observations in this session. This does not replace checking
                         recording availability.
                       </td>
@@ -330,7 +166,7 @@
             *ngIf="evidenceImageUrl"
             [src]="evidenceImageUrl"
             alt="Frame that triggered the signal"
-            style="max-width: 100%"
+            class="attachment"
           />
           <p *ngIf="player.error || evidenceError" role="alert">
             {{ player.error || evidenceError }}

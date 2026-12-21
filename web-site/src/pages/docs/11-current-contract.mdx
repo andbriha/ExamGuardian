@@ -11,13 +11,13 @@ ExamGuardian supports a self-hosted examination and a reasoned examiner decision
 
 The examiner panel has a persistent group catalog, creation, and student assignment. Legacy group names remain selectable. Student and exam forms share the server catalog. Moving a student with an unfinished attempt is rejected.
 
-The native exam catalog includes upcoming exams for the student’s group and currently open exams with attempts remaining. It refreshes every five seconds while visible, shows start/end times in the device timezone, and uses server time for availability. Future exams expose metadata, not questions; Core still rejects early starts. Unchanged cards retain focus across polling.
+The native exam catalog includes upcoming exams for the student’s group and currently open exams with attempts remaining. It refreshes every five seconds while visible, shows start/end times in the device timezone, and uses server time for availability. The catalog exposes only metadata. The optional waiting room opens verification up to 60 minutes early. Core still rejects early attempts and withholds questions until admission. Unchanged cards retain focus across polling.
 
 ## Attempt contract
 
 The student chooses an assigned exam, passes a bound and expiring identity/pose challenge, and obtains a signed admission. Core controls the deadline, attempt limit and frozen exam definition. Resume keeps the original deadline and restores saved answers. A dedicated attempt token protects answers, submission and analysis; it rotates after a verified resume. Evidence delivery has a separate seven-day capability to support recovery.
 
-The client saves pending answers and queues recordings/events on disk. Core verifies readable MP4 tracks, actual durations, index immutability and SHA-256 retries. Face, screen and optional desk streams have separate time ranges. Their final manifest distinguishes complete file coverage from partial or unknown delivery. It does not prove camera picture quality.
+The client saves pending answers and queues recordings/events on disk. Core verifies readable MP4 tracks, actual durations, index immutability and SHA-256 retries. The face recording and each enabled stream (screen or desk) have separate time ranges. Their final manifest distinguishes complete file coverage from partial or unknown delivery. It does not prove camera picture quality.
 
 ## Questions and marks
 
@@ -29,11 +29,11 @@ The client saves pending answers and queues recordings/events on disk. Core veri
 | Matching | Core | Two to ten pairs. The right side stays in the same shuffled order after reconnecting. |
 | Written response | Examiner | Up to 4,000 characters. Save all marks together once. |
 
-Listening is an attachment to a question. Students can replay it while answering. A scratchpad is temporary and visible on the screen recording. The QTI importer supports a narrower set of questions than the builder. See [question setup](/guide#2-configure-the-exam) and [grading contracts](/docs/04-core-api).
+Listening is an attachment to a question. Students can replay it while answering. A scratchpad is temporary and visible when screen recording is enabled. The QTI importer supports a narrower set of questions than the builder. See [question setup](/guide#2-configure-the-exam) and [grading contracts](/docs/04-core-api).
 
 ## Monitoring and decisions
 
-The panel uses REST polling every eight seconds and authorized preview frames every two seconds. It shows connection, camera analysis, audio analysis and evidence delivery separately. Playback seeks using recorded offsets/durations; gaps are visible. Expired video links are renewed once while keeping the playback position.
+The monitor refreshes the roster every eight seconds via REST. It shows connection, camera analysis, audio analysis and evidence delivery separately. Playback seeks using recorded offsets/durations; gaps are visible. Expired video links are renewed once while keeping the playback position.
 
 The examiner confirms or dismisses each observation with an audit history. Acceptance requires completed grading, delivered evidence and resolution of observations. Review flagged recordings and authorized interruptions when prompted. Rejection requires a confirmed observation. Inconclusive records insufficient evidence. Late observations or newly received media return an attempt to review, while the academic score stays fixed. The report is browser-printable HTML, not a signed immutable PDF.
 
@@ -75,7 +75,13 @@ Windows and Linux builds, headless QML startup and disk-queue tests pass. A nati
 
 Development and production have separate settings, secrets, databases, credentials and local queues. Use the [launch guide](/start) to identify the correct environment and ports. The DEV client offers local controls and an optional server-authorized identity bypass. Core marks any attempt that used that bypass, including after later verification. The examiner cannot approve or export its grade.
 
-The desktop can verify that two inputs produce frames. It cannot tell whether the second input actually shows the paper. The [desk recording test](/docs/performance#paper-exams) covered transport and recorded analysis with prepared media. The [phone comparison](/docs/performance#phone-detection) used photographs. Neither establishes a safe class size for dual-camera exams.
+The desktop checks both video feeds. During desk setup it looks for a bright quadrilateral with four contrasting edges, checks exposure and uses the [OpenCV Zoo MediaPipe palm detector](https://huggingface.co/opencv/palm_detection_mediapipe) on supported ONNX builds. The page and both palms can be shown in separate frames. White desks, steep angles, shadows, sleeves, closed hands and glare can affect the estimates. Another bright rectangle could resemble paper. A live feed and student confirmation are still required.
+
+The client samples at most twice per second during setup and about once every three seconds while recording. A busy worker skips frames. Slow devices sample less often and can skip palm inference. The exposure and edge checks use a grayscale image up to 224 × 168. No additional desk images leave the client for these checks. They do not change recording quality or the server's separate phone review.
+
+Three consecutive nearly uniform, dark or saturated samples trigger a local visibility reminder. After seeing paper and a hand together, five consecutive samples with neither a detected page nor a detected palm can trigger a framing reminder. These checks can miss partial obstructions. They do not produce misconduct decisions. The separate server worker reuses the sampled desk frames for paper comparisons. The examiner-only chunk response can include `cameraReview.paper` with `visibleSamples`, `comparisons` and `changes`. Each change has `before` and `after` in seconds relative to the clip. The viewer adds the desk clip’s capture offset. The worker stores no page images or recognized text. It discards the comparison reference at clip boundaries and after prolonged loss of visibility. Existing review files are not reprocessed automatically. When local ONNX support is disabled, the student checks hands manually.
+
+The [desk recording test](/docs/performance#paper-exams) covered transport and recorded analysis with prepared media. The [phone comparison](/docs/performance#phone-detection) used photographs. Neither establishes a safe class size for dual-camera exams.
 
 ## Teacher decisions and interchange
 
@@ -93,3 +99,25 @@ Examiner-only student import separates parsing, protected preview and serializab
 `GET /api/group-results?examId=...&group=...&format=json|pdf` enforces exam ownership and uses the current roster and latest attempt. Only finished Accepted non-DEV attempts expose scores; other rows contain status only. Questions carry a report category in the frozen attempt snapshot; `QuestionScoresJson` stores awarded points independently of question type. Legacy choice attempts use their frozen answers and correct indices when marks are absent. PDF generation, font resolution, credential export and result aggregation are separate services. Embedded Noto Sans fonts support Cyrillic and Latin in Linux containers.
 
 The printable PDF is distinct from LMS CSV. Listening and matching questions contribute their awarded marks to their assigned categories. Automated workflow checks cover duplicate/conflicting rosters, retries, credential recovery, authorization, frozen categories and non-public marks. The Python workflow suite requires `pypdf`; run `dotnet run --project tests/WorkflowChecks -- output/pdf` for dummy multi-page PDF samples and parser/aggregation checks.
+
+## Recording options and experimental gaze
+
+Apply the RecordingOptions migration and deploy Core, Inference, the desktop client and the monitor together. Old snapshots require screen coverage and have no gaze samples. Core refuses clients without recording-option support for a camera-only attempt. Qt targets 5 fps, 500 kbit/s and a bounding box of 1280 × 720 for the screen. The encoder determines actual output.
+
+Calibration runs after entry to the exam window or waiting room and before identity verification. The authenticated calibration endpoint checks eligibility and the exam setting with Core. It uses the existing MediaPipe landmark worker. Qt fits ridge regression on up to 12 targets and checks five held-out targets. The client also fits a separate mapping from MobileGaze yaw and pitch to screen coordinates. Each mapping has to pass validation independently. If the local fit fails, Qt can still use MediaPipe and its coarse blendshape check. Neither model authenticates intent or prevents a deliberate calibration offset. Calibration coefficients stay in memory.
+
+The existing camera analysis returns features about once per second, less under load. On supported x64 clients, Qt runs [MobileGaze INT8](https://huggingface.co/Arm/mobilegaze-mobilenet-v2-int8-onnx) locally on the same face crop and compares both predictions. If they agree, a single worker can analyze fresh crops between server frames at 250–1000 ms intervals. It skips busy ticks, rejects stale regions after 1.35 seconds and stops extra work if the smoothed cost exceeds 100 ms. No extra exam frames are sent to the server. A Kalman filter smooths usable positions.
+
+On Windows and Linux x64, CMake fetches the pinned ONNX Runtime 1.22.0 archive and verifies its SHA-256. Package the adjacent gaze directory with the executable. The model is embedded in the Qt resources. Use `-DEXAMGUARDIAN_MOBILEGAZE=OFF` for a build without the runtime download. Missing runtime support leaves server estimates available.
+
+Before calibration, Qt checks three consecutive preview readings. A median below 40 on an 8-bit grayscale scale or more than 45% of pixels above 245 triggers guidance. A brighter background can also trigger a warning. These are camera exposure heuristics. They do not measure room illuminance in lux. For gaze-enabled exams the service also checks the face region using the existing quality rules.
+
+**Question activity** is optional and defaults to off. The attempt snapshot stores `ActivityPolicyVersion` and `RecordQuestionActivity`. A missing flag means off. Qt shows the setting before entry. Enabling the journal or requiring a desk camera records the open question at entry, on navigation and every five seconds. The client also reports edits (at most twice per second per current question), audio requests and scratchpad openings. The independent journal includes scratchpad closures. No answer text, note contents or keystrokes are in these events.
+
+Screen capture alone does not enable the journal. Desk recordings retain their question context and calibrated gaze retains its playback events when the journal is off. Without gaze permission Core accepts only activity rows with neutral layout values and no coordinates. The desk panel carries context forward for up to six seconds.
+
+The owning examiner can request `GET /api/video/{sessionId}/timeline/questions` for one unexpired attempt. It returns snapshot prompts in exam order, saved state and final responses after submission or timeout. When logging was enabled it also returns activity events and the last changed save time per stored answer, in seconds from entry. The endpoint omits gaze samples and answer keys. An unchanged retry preserves the receipt time. Retention removes the receipt times and event files while preserving academic records.
+
+With gaze enabled the timeline can also store normalized positions, calibration error, validity, activity type, question number, layout and time. It cannot reconstruct what was read. Offline intervals have no fresh gaze estimates. Batches wait behind required recordings in the local queue. A crash can lose the unflushed batch.
+
+Core accepts batches with a session evidence token at `POST /api/video/{sessionId}/timeline`. Only the owning examiner can read them via GET. Media retention removes these files. They are client-reported context and are excluded from coverage, grading and automated decisions. Performance figures from earlier versions do not validate gaze accuracy or capacity.

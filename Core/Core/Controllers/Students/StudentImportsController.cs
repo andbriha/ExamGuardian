@@ -18,8 +18,8 @@ public class StudentImportsController(RosterImportService service) : ControllerB
         catch (UnauthorizedAccessException) { return Forbid(); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateException) { return Conflict(new { message = "Дані змінилися. Оновіть попередній перегляд; уже створені акаунти не дублюються." }); }
-        catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001") { return Conflict(new { message = "Паралельна зміна списку. Повторіть попередній перегляд." }); }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException) { return Conflict(new { message = "The roster changed. Refresh the preview. Existing accounts will not be duplicated." }); }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == "40001") { return Conflict(new { message = "Another user changed the list. Refresh the preview." }); }
     }
 }
 public record ImportCommit(string Token);

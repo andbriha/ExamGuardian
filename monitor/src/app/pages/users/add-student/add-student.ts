@@ -12,7 +12,7 @@ import { StudentService } from '../../../services/student.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './add-student.html',
-  styleUrl: './add-student.css'
+  styleUrls: ['../editor.css', '../../../../styles/fields.css', './add-student.css']
 })
 export class AddStudentComponent implements OnInit {
   previewUrl: string | ArrayBuffer | null = null;
@@ -27,6 +27,7 @@ export class AddStudentComponent implements OnInit {
     pass: ''
   };
 
+  createdId = '';
   isSaving = false;
   copySuccess = false;
   errorMessage = '';
@@ -42,11 +43,11 @@ export class AddStudentComponent implements OnInit {
     this.generateCredentials();
     this.groupService.getAll().subscribe({
       next: groups => { this.availableGroups = groups; this.cdr.markForCheck(); },
-      error: () => { this.errorMessage = 'Не вдалося завантажити групи. Оновіть сторінку.'; this.cdr.markForCheck(); }
+      error: () => { this.errorMessage = 'Could not load groups. Refresh the page.'; this.cdr.markForCheck(); }
     });
   }
 
-  // Українська транслітерація (паспортний стандарт КМУ)
+  // Transliterate Cyrillic names for username suggestions.
   transliterate(text: string): string {
     const map: Record<string, string> = {
       'а': 'a', 'б': 'b', 'в': 'v', 'г': 'h', 'ґ': 'g', 'д': 'd', 'е': 'e', 'є': 'ye', 'ж': 'zh',
@@ -69,7 +70,7 @@ export class AddStudentComponent implements OnInit {
     if (cleanName) {
       const parts = cleanName.split(/\s+/).filter(Boolean);
       if (parts.length >= 2) {
-        // e.g. "Андрій Коваленко" -> a.kovalenko
+        // e.g. "Alex King" -> a.king
         const first = this.transliterate(parts[0]);
         const last = this.transliterate(parts[parts.length - 1]);
         loginBase = `${first[0] || 's'}.${last}`;
@@ -100,8 +101,8 @@ export class AddStudentComponent implements OnInit {
   }
 
   copyCredentials() {
-    const text = `Студент: ${this.newForm.name || 'Студент'}\nГрупа: ${this.newForm.group}\nЛогін: ${this.newForm.login}\nПароль: ${this.newForm.pass}`;
-    navigator.clipboard.writeText(text).then(() => {
+    const text = `Student: ${this.newForm.name || 'Student'}\nGroup: ${this.newForm.group}\nUsername: ${this.newForm.login}\nPassword: ${this.newForm.pass}`;
+    Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => {
       this.copySuccess = true;
       setTimeout(() => {
         this.copySuccess = false;
@@ -109,7 +110,8 @@ export class AddStudentComponent implements OnInit {
       }, 3000);
       this.cdr.detectChanges();
     }).catch(() => {
-      alert(`Облікові дані:\n${text}`);
+      this.errorMessage = 'Clipboard unavailable. Copy the username and password manually.';
+      this.cdr.markForCheck();
     });
   }
 
@@ -117,7 +119,7 @@ export class AddStudentComponent implements OnInit {
     const file = e.target.files[0];
     if (!file) return;
     if (file.type !== 'image/jpeg' || file.size > 4 * 1024 * 1024) {
-      this.errorMessage = 'Оберіть фото JPEG розміром до 4 МБ.'; e.target.value = ''; return;
+      this.errorMessage = 'Choose a JPEG photo up to 4 MB.'; e.target.value = ''; return;
     }
     this.errorMessage = '';
     this.selectedFile = file;
@@ -131,8 +133,9 @@ export class AddStudentComponent implements OnInit {
   };
 
   save = () => {
+    if (this.isSaving || this.createdId) return;
     if (!this.newForm.name.trim() || !this.newForm.login.trim() || !this.newForm.pass || !this.newForm.group) {
-      alert('Будь ласка, заповніть усі обов\'язкові поля');
+      this.errorMessage = 'Complete all required fields.';
       return;
     }
 
@@ -145,31 +148,26 @@ export class AddStudentComponent implements OnInit {
       role: 'Student'
     }).subscribe({
       next: (created) => {
-        if (this.selectedFile && created?.id) {
-          this.studentService.uploadPhoto(created.id, this.selectedFile).subscribe({
-            next: () => {
-              alert(`Студента ${this.newForm.name} (${this.newForm.group}) та AI-фото успішно додано!`);
-              this.router.navigate(['/students']);
-            },
-            error: () => {
-              alert('Студента додано, але виникла помилка під час збереження фото');
-              this.router.navigate(['/students']);
-            }
-          });
-        } else {
-          alert(`Студента ${this.newForm.name} (${this.newForm.group}) успішно додано!`);
+        if (!this.selectedFile || !created?.id) {
           this.router.navigate(['/students']);
+          return;
         }
+        this.studentService.uploadPhoto(created.id, this.selectedFile).subscribe({
+          next: () => this.router.navigate(['/students']),
+          error: () => {
+            this.createdId = created.id;
+            this.isSaving = false;
+            this.errorMessage = 'Account created, but the photo upload failed. Open the profile to retry.';
+            this.cdr.markForCheck();
+          }
+        });
       },
       error: (err) => {
         this.isSaving = false;
-        if (err.status === 401 || err.status === 403) {
-          if (confirm('Для додавання студентів потрібні права викладача (Ви не авторизовані).\n\nПерейти на сторінку входу? ')) {
-            this.router.navigate(['/login']);
-          }
-        } else {
-          alert('Помилка додавання студента: ' + (err.error?.message ?? err.message));
-        }
+        this.errorMessage = err.status === 401 || err.status === 403
+          ? 'Sign in as a teacher to add students.'
+          : err.error?.message ?? 'Could not create the student account.';
+        this.cdr.markForCheck();
       }
     });
   };

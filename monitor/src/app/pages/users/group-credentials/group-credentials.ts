@@ -9,16 +9,16 @@ import { environment } from '../../../../environments/environment';
   template: `
     <section aria-label="Group credentials">
       <h4>Student credentials</h4>
-      <p>PDF contains credentials for the entire group for the teacher. Downloading does not change passwords. If a password was not saved or has been changed, the document will show Not saved.</p>
-      <button (click)="download(false, 'pdf')" [disabled]="busy || !members.length">Download group credentials PDF</button>
-      <button (click)="download(false)" [disabled]="busy || !members.length">Download usernames CSV</button>
-      <button (click)="prepare()" [disabled]="busy || !members.length">Issue passwords…</button>
+      <p>PDF contains credentials for the entire group for the teacher. Downloading does not change passwords. If a password was not saved or has been changed, the document will show Unavailable.</p>
+      <button class="secondary" (click)="download(false, 'pdf')" [disabled]="busy || !members.length">Download group credentials PDF</button>
+      <button class="secondary" (click)="download(false)" [disabled]="busy || !members.length">Download usernames CSV</button>
+      <button class="secondary" (click)="prepare()" [disabled]="busy || !members.length">Issue passwords…</button>
       @if (confirmation && confirmedGroup === group) {
         <div class="confirmation">
           <strong>New passwords for {{ confirmed.length }} students in group «{{ group }}»</strong>
           <p>Previous passwords will stop working. System-issued passwords are stored encrypted and can be retrieved again in the PDF. Save it and give each student only their own credentials.</p>
-          <button (click)="download(true, 'pdf')" [disabled]="busy">{{ busy ? 'Generating…' : 'Replace passwords and download PDF' }}</button>
-          <button (click)="confirmation = false" [disabled]="busy">Cancel</button>
+          <button class="secondary" (click)="download(true, 'pdf')" [disabled]="busy">{{ busy ? 'Generating…' : 'Replace passwords and download PDF' }}</button>
+          <button class="secondary" (click)="confirmation = false" [disabled]="busy">Cancel</button>
         </div>
       }
       @if (error) { <p role="alert">{{ error }}</p> }
@@ -26,7 +26,13 @@ import { environment } from '../../../../environments/environment';
         <p role="status">{{ message }} <a [href]="result" [download]="filename">Download file again</a></p>
       }
     </section>`,
-  styles: [`section{padding:16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;margin:16px 0}button{padding:10px;margin:4px;border:1px solid #0f766e;border-radius:6px;background:white;color:#115e59;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.confirmation{padding:14px;margin-top:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px}p{line-height:1.5}a{color:#0f766e}`]
+  styles: [`
+    section { padding: 18px; background: var(--paper); border-radius: 12px; margin: 16px 0; }
+    button { margin: 8px 8px 0 0; }
+    .confirmation { padding: 14px; margin-top: 12px; background: var(--danger-tint); border-radius: 8px; }
+    [role=alert] { color: var(--danger); }
+    h4 { margin: 0 0 6px; }
+  `]
 })
 export class GroupCredentialsComponent {
   @Input() group = '';

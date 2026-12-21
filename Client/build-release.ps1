@@ -28,6 +28,7 @@ $deploy = Join-Path $output 'client'
 New-Item -ItemType Directory -Path $deploy -Force | Out-Null
 $exe = Join-Path $deploy 'Online_Proctoring_System_Client.exe'
 Copy-Item -LiteralPath (Join-Path $build 'appClient.exe') -Destination $exe
+if (Test-Path (Join-Path $build 'gaze/onnxruntime.dll')) { Copy-Item -LiteralPath (Join-Path $build 'gaze') -Destination $deploy -Recurse }
 & "$QtRoot/bin/windeployqt.exe" --verbose 0 --release --qmldir (Join-Path $source 'qml') $exe
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed.' }
 # The headless startup check needs this platform plugin, which windeployqt omits by default.

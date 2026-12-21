@@ -1,4 +1,5 @@
 using Core.Services.Recordings;
+using BusinessLogicLayer.Services.Sessions;
 using System.Text.Json;
 using BusinessLogicLayer.Constants;
 using Core.Security;
@@ -48,6 +49,24 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
         Response.Headers.CacheControl = "no-store";
         var photo = System.IO.File.Exists(storage.Photo(id)) ? await System.IO.File.ReadAllBytesAsync(storage.Photo(id)) : null;
         return Ok(new { reason = last.GetProperty("notes"), at = last.GetProperty("at"), photo });
+    }
+
+    public sealed record Extension(int? Minutes, string? Reason);
+
+    [HttpPost("extra-time"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> ExtraTimeDecision(int id, Extension decision)
+    {
+        if (decision.Minutes is null or < 0 or > 15 || string.IsNullOrWhiteSpace(decision.Reason)
+            || decision.Reason.Length > 1000) return BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{id})");
+        var session = await access.VisibleSessions(User).SingleOrDefaultAsync(s => s.Id == id);
+        if (session == null) return NotFound();
+        if (!ExtraTime.Decide(session, SessionAccess.UserId(User), decision.Minutes.Value, decision.Reason.Trim()))
+            return Conflict();
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return NoContent();
     }
 
     [HttpPost("decision"), Authorize(Roles = SystemRoles.Examiner)]

@@ -2,8 +2,8 @@ import { ExamSessionDto } from '../../../services/session.service';
 
 export function verdictLabel(verdict?: string): string { return ({WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Awaiting verdict',Accepted:'Reviewed: accepted',Rejected:'Integrity not confirmed',Inconclusive:'Insufficient evidence'} as Record<string,string>)[verdict || 'UnderReview'] || 'Awaiting verdict'; }
 
-export function printAttempt(s: ExamSessionDto): void {
-  if (!s.isFinished) return;
+export function printAttempt(s: ExamSessionDto): boolean {
+  if (!s.isFinished) return false;
   const id = s.id;
   let durationSec = 0;
   if (s.startTime && s.endTime) {
@@ -47,10 +47,6 @@ export function printAttempt(s: ExamSessionDto): void {
 
   const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const title = escapeHtml(report.title);
-  const student = report.studentName ? `Participant: ${report.studentName}\n` : '';
-  const scoreText = `Score: ${report.avgScore}/100\n`;
-  const violations = `AI violations recorded: ${report.violationsCount}\n`;
-
   // Generate a printable window
   const printWindow = window.open('', '_blank');
   if (printWindow) {
@@ -60,26 +56,26 @@ export function printAttempt(s: ExamSessionDto): void {
 
     printWindow.document.write(`
       <!DOCTYPE html>
-      <html>
+      <html lang="en">
       <head>
         <title>ExamGuardian attempt report - ${title}</title>
         <style>
-          body { font-family: 'Segoe UI', Arial, sans-serif; padding: 40px; color: #1e293b; }
-          h1 { color: #1a56db; margin-bottom: 8px; }
-          .meta { color: #64748b; margin-bottom: 24px; font-size: 14px; }
-          .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-          .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; }
-          .row:last-child { border-bottom: none; }
-          .label { font-weight: 600; color: #475569; }
-          .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-          .badge-ok { background: #dcfce7; color: #166534; }
-          .badge-warn { background: #fee2e2; color: #991b1b; }
-          .badge-abort { background: #f1f5f9; color: #475569; }
+          body { max-width: 760px; margin: auto; padding: 5vw; color: #102b43; font: 14px/1.5 "Segoe UI", sans-serif; overflow-wrap: anywhere; }
+          h1 { margin: 8px 0; font-size: 26px; }
+          .brand { color: #08766d; font-weight: bold; }
+          .meta { color: #566c80; margin-bottom: 24px; }
+          .card { border: 1px solid #dce5ed; border-radius: 14px; margin-bottom: 20px; }
+          .row { display: grid; grid-template-columns: 38% 1fr; gap: 12px; padding: 12px 16px; break-inside: avoid; }
+          .row:nth-child(even) { background: #f4f7fa; }
+          .label { font-weight: 600; }
+          .badge-ok { color: #08766d; }
+          .badge-warn { color: #92400e; }
+          button { padding: 12px 18px; background: #08766d; color: white; border: none; border-radius: 8px; cursor: pointer; font: inherit; }
           @media print { button { display: none; } }
         </style>
       </head>
       <body>
-        <h1>🛡️ Online Proctoring System &mdash; Exam session record</h1>
+        <div class="brand">ExamGuardian</div><h1>Exam session record</h1>
         <div class="meta">Generated: ${new Date().toLocaleString('en-GB')} &bull; Automated monitoring system</div>
         <div class="card">
           <div class="row"><span class="label">Subject / exam title:</span><span>${title}</span></div>
@@ -106,12 +102,12 @@ export function printAttempt(s: ExamSessionDto): void {
             <span>${isAborted ? 'Not credited (session interrupted or not passed)' : (report.violationsCount ?? 0) === 0 ? 'No automated signals. Monitoring completeness and verdict require review' : 'Requires another examiner review'}</span>
           </div>
         </div>
-        <button onclick="window.print()" style="padding: 10px 20px; background: #1a56db; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px;">🖨️ Print / Save as PDF</button>
+        <button onclick="window.print()">Print or save as PDF</button>
       </body>
       </html>
     `);
     printWindow.document.close();
-  } else {
-    alert(`Report for ${title}:\n${student}${scoreText}${violations}Status: ${report.statusText}`);
+    return true;
   }
+  return false;
 }

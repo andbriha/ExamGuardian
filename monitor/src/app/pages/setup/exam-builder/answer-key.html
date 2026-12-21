@@ -1,0 +1,59 @@
+@let q = question();
+@if (q.kind === 'written') {
+  <strong>Manual grading</strong>
+  <p>Students can write up to 4,000 characters. Award points in Reports before accepting the attempt.</p>
+} @else if (q.interaction; as task) {
+  @let pairs = task.kind === 'matching';
+  <strong>{{ pairs ? 'Answer pairs' : task.kind === 'gaps' ? 'Answers in reading order' : 'Answer key' }}</strong>
+  @if (pairs) {
+    <p>Enter the correct pairs. Students see the right column in a random order.</p>
+  } @else {
+    <p>@if (task.kind === 'gaps') { Use <code>___</code> for each blank. }
+      Separate alternatives with <code>|</code>. Case and extra spaces are ignored.</p>
+  }
+  @for (row of task.rows; track row; let i = $index) {
+    <div class="entry" [class.pair]="pairs">
+      @if (pairs) {
+        <label>Left item {{ i + 1 }}
+          <input type="text" [(ngModel)]="row.prompt" maxlength="160" placeholder="Term">
+        </label>
+      }
+      <label>{{ pairs ? 'Right item ' + (i + 1) : task.kind === 'gaps' ? 'Blank ' + (i + 1) : 'Accepted answers' }}
+        <input type="text" [(ngModel)]="row.solution" [maxlength]="pairs ? 160 : 1287"
+               [placeholder]="pairs ? 'Match' : 'Example: colour | color'">
+      </label>
+      @if (task.rows.length > (pairs ? 2 : 1)) {
+        <button class="remove" type="button" (click)="task.rows.splice(i, 1)" [attr.aria-label]="'Remove row ' + (i + 1)">×</button>
+      }
+    </div>
+  }
+  <footer>
+    @if (task.kind !== 'short' && task.rows.length < 10) {
+      <button type="button" class="secondary" (click)="task.rows.push({prompt:'', solution:''})">
+        {{ pairs ? '+ Add pair' : '+ Add blank' }}
+      </button>
+    }
+    @if (q.text.trim() || task.rows[0].solution) {
+      <small aria-live="polite">{{ interactionError(q) || (pairs ? 'All pairs must match for full points.' : task.kind === 'gaps' ? 'All blanks must be correct for full points.' : 'Any one accepted answer earns full points.') }}</small>
+    }
+  </footer>
+} @else {
+  <strong>Answer key</strong>
+  <p>{{ q.correctIndices ? 'Mark at least two correct options. Students must select the exact set.' : 'Mark one correct option.' }}</p>
+  @for (opt of q.options; track opt; let i = $index) {
+    <div class="option-row" [class.correct]="q.correctIndices ? q.correctIndices.includes(i) : q.correctIndex === i">
+      @if (q.correctIndices; as selected) {
+        <input type="checkbox" [checked]="selected.includes(i)" (change)="toggleOption.emit(i)" [attr.aria-label]="'Correct option ' + (i + 1)">
+      } @else {
+        <input type="radio" [name]="'correct_' + index()" [value]="i" [(ngModel)]="q.correctIndex" [attr.aria-label]="'Correct option ' + (i + 1)">
+      }
+      <input type="text" [(ngModel)]="opt.text" [readonly]="q.kind === 'trueFalse'" [placeholder]="'Option ' + (i + 1)" [attr.aria-label]="'Option ' + (i + 1)">
+      @if (q.kind !== 'trueFalse' && q.options.length > 2) {
+        <button type="button" class="remove" (click)="removeOption.emit(i)" [attr.aria-label]="'Remove option ' + (i + 1)">×</button>
+      }
+    </div>
+  }
+  @if (q.kind !== 'trueFalse' && q.options.length < 10) {
+    <button type="button" class="secondary" (click)="addOption.emit()">+ Add option</button>
+  }
+}

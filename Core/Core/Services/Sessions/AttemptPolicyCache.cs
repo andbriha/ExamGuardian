@@ -5,7 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Core.Services.Sessions;
 
-public sealed record AttemptPolicy(bool AllowSpeech, bool FlagHeadMovement, string[]? AllowedObjects);
+public sealed record AttemptPolicy(bool AllowSpeech, bool FlagHeadMovement, string[]? AllowedObjects, bool EstimateGaze = false);
 
 // Only the immutable policy is reusable. A resumed attempt gets a new client ID.
 public sealed class AttemptPolicyCache : IDisposable
@@ -35,7 +35,8 @@ public sealed class AttemptPolicyCache : IDisposable
         var policy = new AttemptPolicy(
             speech.ValueKind == missing ? source.AllowSpeech : speech.GetBoolean(),
             movement.ValueKind == missing ? source.FlagHeadMovement : movement.GetBoolean(),
-            objects.ValueKind == missing ? JsonSerializer.Deserialize<string[]>(source.AllowedObjectsJson) : objects.Deserialize<string[]>());
+            objects.ValueKind == missing ? JsonSerializer.Deserialize<string[]>(source.AllowedObjectsJson) : objects.Deserialize<string[]>(),
+            Field("EstimateGaze").ValueKind == JsonValueKind.True);
         // Older snapshots may depend on current exam settings. Never cache those fallbacks.
         if (speech.ValueKind != missing && movement.ValueKind != missing && objects.ValueKind != missing)
             cache.Set(key, policy, new MemoryCacheEntryOptions

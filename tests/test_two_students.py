@@ -11,6 +11,7 @@ import threading
 import subprocess
 import time
 import unittest
+from uuid import uuid4
 from urllib.parse import urlsplit
 
 from exam_fixture import ExamFixture
@@ -145,6 +146,9 @@ class ConcurrentStudents(unittest.TestCase):
         fixture.question_count = int(os.environ.get("EXAMGUARDIAN_TEST_QUESTIONS", "1"))
         self.assertIn(fixture.question_count, range(1, 501))
         fixture.require_desk_camera = os.environ.get("EXAMGUARDIAN_TEST_DESK_CAMERA") == "1"
+        paper = os.environ.get("EXAMGUARDIAN_TEST_PAPER_ACTIVITY") == "1"
+        if paper:
+            self.assertTrue(fixture.require_desk_camera and count == 2 and fixture.question_count >= 3)
         fixture.setUp()
         streams = ("camera", "screen", "desk") if fixture.require_desk_camera else ("camera", "screen")
         delayed_stream = streams[-1]
@@ -162,6 +166,8 @@ class ConcurrentStudents(unittest.TestCase):
         else:
             final = expected
         duration = int(os.environ.get("EXAMGUARDIAN_TEST_CHUNK_SECONDS", "15"))
+        if paper:
+            self.assertGreaterEqual(duration, 9)
         clips = {}
         for i in range(count):
             for stream in streams:
@@ -173,6 +179,12 @@ class ConcurrentStudents(unittest.TestCase):
                         x = 100 + (2 * i + n) * 10 + index * 2
                         source = (f"color=c=gray:s=1280x720:r=10:d={duration},"
                                   f"drawbox=x={x}:y=60:w=450:h=600:color=white:t=fill")
+                        if paper:
+                            # Three dark strokes appear at a different time in each attempt.
+                            second = 4 + i * 2
+                            for y in (180, 210, 240):
+                                source += (f",drawbox=x={x+65}:y={y}:w=180:h=6:color=black:"
+                                           f"t=fill:enable='gte(t,{second})'")
                     clips[i, stream, n] = media(
                         source,
                         "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
@@ -394,6 +406,26 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(status, 200)
             return data
 
+        if paper:
+            print("paper exam", fixture.exam["id"], "sessions", ids, flush=True)
+            for i, sid in enumerate(ids):
+                change = 4 + i * 2
+                events = [(change - 2, i + 1, "context"), (change - .5, i + 1, "answer"),
+                          (duration + change - 2, i + 1, "context"),
+                          (duration + change - .5, i + 2, "question"),
+                          (duration + change - .25, i + 2, "answer")]
+                rows = [dict(time=t, question=q, activity=action, state="activity",
+                             aspect=1, promptTop=0, promptBottom=0, scroll=0, calibration=0)
+                        for t, q, action in events]
+                path = f"/api/video/{sid}/timeline"
+                body = {"eventId": str(uuid4()), "rows": rows}
+                self.assertEqual(core.request(path, "POST", body, tokens[1-i])[0], 403)
+                self.assertEqual(core.request(path, "POST", body, tokens[i])[0], 200)
+                self.assertEqual([(r["time"], r["question"], r["activity"]) for r in read(path)], events)
+                self.assertEqual(core.request(path, token=tokens[i])[0], 403)
+                gaze = dict(rows[0], state="tracked", x=.5, y=.5, error=.1)
+                self.assertEqual(core.request(path, "POST", {"eventId": str(uuid4()), "rows": [gaze]}, tokens[i])[0], 403)
+
         def submit(i):
             status, result = core.request(f"/api/Exams/{fixture.exam['id']}/submit", "POST",
                                           {"sessionId": ids[i], "answers": answers[i]}, tokens[i])
@@ -467,6 +499,8 @@ class ConcurrentStudents(unittest.TestCase):
                         chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
                     for chunk in chunks:
                         review = chunk["cameraReview"]
+                        if paper and stream == "desk":
+                            self.assertEqual(review["paper"]["changes"], [{"before": 3 + i * 2, "after": 4 + i * 2}])
                         self.assertEqual(review["status"], "review" if stream == "camera" else "clear", review)
                         self.assertGreaterEqual(review["samples"], duration)
                         self.assertEqual(bool(review["intervals"]), stream == "camera")

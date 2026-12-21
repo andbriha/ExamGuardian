@@ -95,7 +95,7 @@ small {
   color: #9c3317;
 }
 button.danger {
-  background: #ab2337;
+  background: var(--danger);
 }
 button.danger:hover:not(:disabled) {
   background: #8a192a;

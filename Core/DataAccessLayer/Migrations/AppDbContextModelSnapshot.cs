@@ -59,9 +59,6 @@ namespace DataAccessLayer.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<bool>("RequireDeskCamera")
-                        .HasColumnType("boolean");
-
                     b.Property<bool>("AllowDigitalScratchpad")
                         .HasColumnType("boolean");
 
@@ -89,8 +86,18 @@ namespace DataAccessLayer.Migrations
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("EstimateGaze")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("FlagHeadMovement")
                         .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<Guid[]>("GlassesStudentIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int>("LobbyMinutes")
+                        .HasColumnType("integer");
 
                     b.Property<int>("MaxAttempts")
                         .HasColumnType("integer");
@@ -101,6 +108,19 @@ namespace DataAccessLayer.Migrations
                     b.Property<string>("RawContent")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("DisconnectPolicy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("RecordQuestionActivity")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RecordScreen")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RequireDeskCamera")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime?>("ScheduledStartTime")
                         .HasColumnType("timestamp with time zone");
@@ -131,6 +151,15 @@ namespace DataAccessLayer.Migrations
 
                     b.Property<string>("AdmissionId")
                         .HasColumnType("text");
+
+                    b.Property<string>("LateAnswersJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AnswerReceiptsJson")
+                        .HasColumnType("text");
+
+                    b.Property<bool?>("CorrectiveGlassesAllowed")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime?>("DeadlineUtc")
                         .HasColumnType("timestamp with time zone");
@@ -248,20 +277,20 @@ namespace DataAccessLayer.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("InteractionJson")
-                        .HasColumnType("text");
-
                     b.Property<string>("AudioHash")
                         .HasColumnType("text");
-
-                    b.Property<bool>("MultipleAnswers")
-                        .HasColumnType("boolean");
 
                     b.Property<int>("CorrectIndex")
                         .HasColumnType("integer");
 
                     b.Property<int>("ExamId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("InteractionJson")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("MultipleAnswers")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("OrderIndex")
                         .HasColumnType("integer");

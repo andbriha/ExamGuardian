@@ -1,0 +1,79 @@
+---
+const views = [
+  {
+    id: 'paper', label: 'Pencil and paper', src: 'paper',
+    alt: 'Beside a sketch of ABC, Maya calculates AC² and BC² as 25 and underlines AC = BC = 5.',
+    title: 'Maya is working out the two lengths.',
+    text: 'She has calculated AC and BC on her permitted sheet. Both lengths are 5. She still needs to type her reasoning into Question 4.',
+  },
+  {
+    id: 'phone', label: 'Phone in hand', src: 'phone',
+    alt: 'In this alternative scene, a phone above the same calculations shows a message reading AC = BC = 5.',
+    title: 'A phone is visible beside the proof.',
+    text: 'The message shows the same result as the notes. Daniel checks the surrounding footage against the no-phone rule. This frame alone cannot tell him who sent the message or when Maya worked out the answer.',
+  },
+  {
+    id: 'gap', label: 'Missing footage',
+    title: 'There is a question the video cannot answer.',
+    text: 'The desk clip has yet to arrive. Check for a delayed upload and return to this moment later. If the gap remains, say what is missing. Neither a glance nor a screen recording can tell us what was in Maya’s hand.',
+  },
+]
+---
+<fieldset class="moment">
+  <legend>Teacher’s browser · Same glance, three possible desk views</legend>
+  {views.map(({id, label}, i) => <>
+    <input type="radio" id={'moment-' + id} name="scene" value={id} checked={i === 0} />
+    <label for={'moment-' + id}>{label}</label>
+  </>)}
+  <div class="shots">
+    <figure>
+      <img src="/story/face.webp" width="900" height="600" loading="lazy" alt="Maya looks down. Her hands and the desk are out of view." />
+      <figcaption>Face camera</figcaption>
+    </figure>
+    {views.map(view => <figure class={view.id}>
+      {view.src
+        ? <img src={'/story/' + view.src + '.webp'} width="900" height="600" loading="lazy" alt={view.alt} />
+        : <div class="absent">
+            <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3l18 18M9 5h5q2 0 2 2v5l6-4v9l-2-1M3 7v10q0 2 2 2h10" />
+            </svg>
+            Desk clip missing
+          </div>}
+      <figcaption>Desk camera</figcaption>
+    </figure>)}
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    {views.map(view => <div class={'reading ' + view.id}>
+      <strong>{view.title}</strong>
+      {view.text}
+    </div>)}
+  </div>
+</fieldset>
+<style>
+  .moment { margin: 1.5rem 0; min-width: 0; color: #163448; }
+  legend { font-weight: 650; font-size: .9rem; margin-bottom: .55rem; }
+  input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  label { display: inline-block; font-weight: 600; padding: .62rem .95rem; margin: 0 .45rem .6rem 0; font-size: .9rem; border: 1px solid #afc8ca; border-radius: 2rem; cursor: pointer; }
+  label:hover { background: #e3f1ed; }
+  input:checked + label { background: #12334a; color: white; border-color: #12334a; }
+  input:focus-visible + label { outline: 3px solid #078a7e; outline-offset: 3px; }
+  .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; margin: .45rem 0 1.1rem; }
+  figure { position: relative; margin: 0; border-radius: 12px; overflow: hidden; }
+  .shots img { display: block; width: 100%; height: auto; }
+  figcaption { position: absolute; top: .72rem; left: .72rem; color: white; font-size: .78rem; font-weight: 600; line-height: 1.45; background: #0b233be6; padding: .28rem .6rem; border-radius: 5px; }
+  .absent { height: 100%; background: #e8eef0; display: grid; place-content: center; justify-items: center; font-weight: 600; gap: .6rem; }
+  .reading { border-left: 3px solid #148174; padding-left: 1rem; line-height: 1.6; }
+  .reading strong { display: block; margin-bottom: .3rem; font-size: 1.12rem; }
+  #moment-paper:not(:checked) ~ * .paper,
+  #moment-phone:not(:checked) ~ * .phone,
+  #moment-gap:not(:checked) ~ * .gap { display: none; }
+  @media (max-width: 560px) {
+    label { font-size: .81rem; padding: .62rem .72rem; }
+    .shots { grid-template-columns: 1fr; gap: .6rem; }
+    .shots figure:first-child { display: grid; grid-template-columns: 32% 1fr; background: #12334a; align-items: center; }
+    .shots figure:first-child figcaption { font-size: .87rem; }
+    .shots figure:first-child figcaption::after { content: " · Looking down"; font-weight: 400; }
+    figcaption { position: static; background: #12334a; border-radius: 0; text-align: center; font-size: .73rem; }
+    .absent { font-size: .78rem; height: auto; aspect-ratio: 3/2; gap: .25rem; }
+  }
+</style>

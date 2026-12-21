@@ -56,6 +56,88 @@ class CoreContracts(ExamFixture):
             self.assertTrue(data["allowSpeech"])
             self.assertEqual(data["flagHeadMovement"], movement)
 
+    def test_question_journal_permissions_delivery_and_save_receipts(self):
+        def row(t, q, action="question"):
+            return dict(time=t, question=q, activity=action, state="activity",
+                        aspect=1, promptTop=0, promptBottom=0, scroll=0, calibration=0)
+
+        def batch(*events):
+            return {"eventId": str(uuid4()), "rows": list(events)}
+
+        tokens = [s[1] for s in self.students]
+        _, original = self.start()
+        path = f"/api/video/{original['id']}/timeline"
+        self.assertEqual(request(path, "POST", batch(row(0, 1)), tokens[0])[0], 403)
+        self.assertFalse(request(path + "/questions", token=self.teacher)[1]["enabled"])
+
+        body = {"title": "Journal", "durationMinutes": 60, "recordQuestionActivity": True,
+                "recordScreen": False, "questions": [
+                    {"text": "Choose", "options": ["A", "B"]},
+                    {"text": "Explain", "written": True, "options": []}]}
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        exam = self.exam["id"]
+        sessions = []
+        for i, token in enumerate(tokens):
+            code, attempt = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(code, 200, attempt)
+            sessions.append(attempt["id"])
+            self.assertTrue(request(f"/api/Exams/{exam}", token=token)[1]["recordQuestionActivity"])
+
+        path = f"/api/video/{sessions[0]}/timeline"
+        def review(i=0):
+            code, data = request(f"/api/video/{sessions[i]}/timeline/questions", token=self.teacher)
+            self.assertEqual(code, 200, data)
+            return data
+
+        first = batch(row(0, 1), row(.1, 2), row(.2, 2, "answer"))
+        last = batch(row(.3, 1))
+        self.assertEqual(request(path + "/questions", token=tokens[0])[0], 403)
+        self.assertEqual(request(path, "POST", first, tokens[1])[0], 403)
+        self.assertEqual(request(path, "POST", batch(row(0, 3)), tokens[0])[0], 400)
+        self.assertEqual(request(path, "POST", batch(dict(row(0, 1), text="private")), tokens[0])[0], 400)
+        tracked = dict(row(0, 1), state="tracked", x=.5, y=.5, error=.1)
+        self.assertEqual(request(path, "POST", batch(tracked), tokens[0])[0], 403)
+        for packet in [last, first, first]:
+            self.assertEqual(request(path, "POST", packet, tokens[0])[0], 200)
+        self.assertEqual(request(path, "POST", dict(first, rows=last["rows"]), tokens[0])[0], 409)
+        data = review()
+        self.assertEqual([e["question"] for e in data["events"]], [1, 2, 2, 1])
+        self.assertEqual(set(data["events"][0]), {"question", "time", "activity"})
+        self.assertFalse(data["questions"][1]["saved"])
+        self.assertNotIn("correctIndex", str(data))
+        a, b = [str(q["id"]) for q in self.exam["questions"]]
+        for sid, token, answers in zip(sessions, tokens, [{b: "private draft"}, {a: 0}]):
+            save = f"/api/ExamSessions/{sid}/answers"
+            self.assertEqual(request(save, "PUT", answers, token)[0], 200)
+        written = review()["questions"][1]
+        self.assertEqual((written["id"], written["number"], written["prompt"]), (int(b), 2, "Explain"))
+        self.assertTrue(written["saved"])
+        self.assertIsNotNone(written["savedAt"])
+        self.assertNotIn("private draft", str(review()))
+        self.assertEqual(review(1)["events"], [])
+        self.assertEqual([q["saved"] for q in review(1)["questions"]], [True, False])
+        self.assertEqual(request(f"/api/Exams/{exam}/submit", "POST",
+            {"sessionId": sessions[0], "answers": {a: 1, b: "private draft"}}, tokens[0])[0], 200)
+        final = review()
+        code, roster = request(f"/api/Exams/{exam}/live-attempts", token=self.teacher)
+        self.assertEqual(code, 200, roster)
+        attempts = {item["id"]: item for item in roster}
+        self.assertTrue(attempts[sessions[0]]["startTime"])
+        self.assertTrue(attempts[sessions[0]]["endTime"])
+        self.assertIsNone(attempts[sessions[1]].get("endTime"))
+        self.assertTrue(final["isFinished"])
+        self.assertIsNone(written.get("finalAnswer"))
+        self.assertEqual(final["questions"][1]["savedAt"], written["savedAt"])
+        self.assertEqual(final["questions"][1]["finalAnswer"], ["private draft"])
+        self.assertEqual(final["questions"][0]["finalAnswer"], ["B"])
+        self.assertEqual(final["questions"][0]["options"], ["A", "B"])
+        late = batch(row(.15, 2, "context"))
+        self.assertEqual(request(path, "POST", late, tokens[0])[0], 200)
+        self.assertEqual([e["time"] for e in review()["events"]], [0, .1, .15, .2, .3])
+        self.assertEqual(review(1)["events"], [])
+        self.assertIsNotNone(final["questions"][0]["savedAt"])
+
     def test_parallel_paper_attempts_keep_all_streams_separate(self):
         body = {"title": "Paper cohort", "durationMinutes": 60, "requireDeskCamera": True,
                 "questions": [{"text": "Choose", "options": ["A", "B"]}]}
@@ -851,6 +933,139 @@ class CoreContracts(ExamFixture):
         self.assertEqual(changed["score"],100)
 
     @unittest.skipUnless(os.environ.get("EXAMGUARDIAN_TEST_DB_CONTAINER", "").startswith("examguardian-"),"Requires disposable database")
+    def test_denied_and_expired_extensions_grade_only_server_answers(self):
+        body = dict(title="No extension", durationMinutes=10, disconnectPolicy="Lenient",
+                    questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201)
+        qid = str(self.exam["questions"][0]["id"])
+        for i in range(2):
+            status, session = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(status, 200)
+            token = self.students[i][1]
+            sid = session["id"]
+            self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {qid: 0}, token)[0], 200)
+            self.execute_fixture_sql(f"""
+                UPDATE "Sessions" SET "DeadlineUtc"=NOW(), "StartTime"=NOW()-INTERVAL '8 minutes',
+                    "LastSeenAt"=NOW()-INTERVAL '20 seconds' WHERE "Id"={int(sid)}
+            """)
+            submit = f"/api/Exams/{self.exam['id']}/submit"
+            ask = dict(sessionId=sid, answers={qid: 1}, requestExtraTime=True)
+            self.assertEqual(request(submit, "POST", ask, token)[1]["session"]["status"], "ExtraTimeRequested")
+            path = f"/api/ExamSessions/{sid}/interruption/extra-time"
+            if i:
+                self.execute_fixture_sql(f"""
+                    UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '301 seconds' WHERE "Id"={int(sid)}
+                """)
+                self.assertEqual(request(path, "POST", dict(minutes=1, reason="Too late"), self.teacher)[0], 409)
+            else:
+                self.assertEqual(request(path, "POST", dict(minutes=0, reason="No exception"), self.teacher)[0], 204)
+            result = request(submit, "POST", ask, token)[1]
+            self.assertEqual((result["session"]["status"], result["score"]), ("TimedOut", 100))
+
+    def test_extra_time_is_personal_single_use_and_requires_a_gap(self):
+        body = dict(title="Extension", durationMinutes=10, disconnectPolicy="Lenient",
+                    questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])
+        for invalid in ("Other", "Balanced"):
+            self.assertEqual(request("/api/Exams", "POST", dict(body, disconnectPolicy=invalid), self.teacher)[0], 400)
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.exam["disconnectPolicy"], "Lenient")
+        qid = str(self.exam["questions"][0]["id"])
+        for i in range(2):
+            status, session = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(status, 200)
+            token = self.students[i][1]
+            sid = session["id"]
+            save = f"/api/ExamSessions/{sid}/answers"
+            self.assertEqual(request(save, "PUT", {qid: 0}, token)[0], 200)
+            self.execute_fixture_sql(f"""
+                UPDATE "Sessions" SET "DeadlineUtc"=NOW(), "StartTime"=NOW()-INTERVAL '1 minute',
+                    "LastSeenAt"=NOW()-INTERVAL '{20 if i==0 else 0} seconds' WHERE "Id"={int(sid)}
+            """)
+            post = f"/api/Exams/{self.exam['id']}/submit"
+            ask = dict(sessionId=sid, answers={qid: 1}, requestExtraTime=True)
+            status, result = request(post, "POST", ask, token)
+            self.assertEqual(status, 200)
+            decision = f"/api/ExamSessions/{sid}/interruption/extra-time"
+            grant = dict(minutes=2, reason="Observed interruption")
+            if i == 1:
+                self.assertEqual((result["session"]["status"], result["score"]), ("TimedOut", 100))
+                self.assertEqual(request(decision, "POST", grant, self.teacher)[0], 409)
+                continue
+            self.assertEqual(result["session"]["status"], "ExtraTimeRequested")
+            self.assertIsNone(result["score"])
+            self.assertNotEqual(request(save, "PUT", {qid: 1}, token)[0], 200)
+            self.assertEqual(request(decision, "POST", grant, token)[0], 403)
+            self.assertEqual(request(decision, "POST", dict(grant, minutes=16), self.teacher)[0], 400)
+            self.assertEqual(request(decision, "POST", grant, self.teacher)[0], 204)
+            self.assertEqual(request(decision, "POST", grant, self.teacher)[0], 409)
+            self.assertEqual(request(post, "POST", ask, token)[1]["session"]["status"], "Extended")
+            self.assertEqual(request(save, "PUT", {qid: 1}, token)[0], 200)
+            self.assertEqual(request(post, "POST", dict(ask, requestExtraTime=False), token)[1]["score"], 0)
+
+    def test_late_answer_cannot_be_added_after_score_or_review_window(self):
+        body = dict(title="Late answer limits", durationMinutes=10, recordQuestionActivity=True,
+                    questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201)
+        qid = str(self.exam["questions"][0]["id"])
+        for i, age in enumerate([0, 301]):
+            token = self.students[i][1]
+            status, session = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(status, 200)
+            sid = session["id"]
+            self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {qid: 0}, token)[0], 200)
+            query = (f'UPDATE "Sessions" SET "StartTime"=NOW()-INTERVAL \'10 minutes\', '
+                     f'"DeadlineUtc"=NOW()-INTERVAL \'{age} seconds\' WHERE "Id"={int(sid)}')
+            subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"], "psql",
+                            "-U", "tester", "-d", "examguardian_test", "-c", query], check=True, capture_output=True)
+            post = f"/api/Exams/{self.exam['id']}/submit"
+            if age == 0:
+                self.assertEqual(request(post, "POST", dict(sessionId=sid, answers={qid: 0}), token)[0], 200)
+            late = dict(sessionId=sid, answers={qid: 1}, editTimes={qid: 1})
+            status, result = request(post, "POST", late, token)
+            self.assertEqual((status, result["score"]), (200, 100))
+            journal = request(f"/api/video/{sid}/timeline/questions", token=self.teacher)[1]
+            self.assertEqual(journal["lateAnswers"], [])
+
+    def test_late_answer_requires_a_single_teacher_decision(self):
+        body = dict(title="Late answer", durationMinutes=10, recordQuestionActivity=True,
+                    questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201)
+        qid = str(self.exam["questions"][0]["id"])
+        for i, accept in enumerate([True, False]):
+            token = self.students[i][1]
+            status, session = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(status, 200)
+            sid = session["id"]
+            self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {qid: 0}, token)[0], 200)
+            query = f'UPDATE "Sessions" SET "DeadlineUtc"=NOW() WHERE "Id"={int(sid)}'
+            subprocess.run(["docker", "exec", os.environ["EXAMGUARDIAN_TEST_DB_CONTAINER"], "psql",
+                            "-U", "tester", "-d", "examguardian_test", "-c", query], check=True, capture_output=True)
+            post = f"/api/Exams/{self.exam['id']}/submit"
+            late = dict(sessionId=sid, answers={qid: 1}, editTimes={qid: 0})
+            for _ in range(2):
+                status, result = request(post, "POST", late, token)
+                self.assertEqual(status, 200)
+                self.assertEqual(result["score"], 100)
+            path = f"/api/video/{sid}/timeline/questions"
+            decision = path + f"/{qid}/decision"
+            review = dict(accept=accept, reason="Checked the recording", acknowledgeUnverifiedTime=accept)
+            unconfirmed = dict(accept=True, reason="Trust the device clock")
+            self.assertEqual(request(decision, "POST", unconfirmed, self.teacher)[0], 400)
+            self.assertEqual(request(decision, "POST", review, token)[0], 403)
+            self.assertEqual(request(decision, "POST", dict(accept=True, reason=" "), self.teacher)[0], 400)
+            self.assertEqual(request(decision, "POST", review, self.teacher)[0], 204)
+            self.assertEqual(request(decision, "POST", review, self.teacher)[0], 409)
+            journal = request(path, token=self.teacher)[1]
+            change, = journal["lateAnswers"]
+            self.assertTrue(change["deadlineUtc"])
+            self.assertEqual((change["original"], change["proposed"], change["accepted"]), (["A"], ["B"], accept))
+            self.assertEqual(journal["questions"][0]["finalAnswer"], ["B" if accept else "A"])
+            self.assertEqual(request(post, "POST", late, token)[1]["score"], 0 if accept else 100)
+
     def test_deadline_grades_previously_saved_answers(self):
         _,session=self.start(); sid=session["id"]; token=self.students[0][1]
         correct={str(self.exam["questions"][0]["id"]):0}

@@ -33,6 +33,7 @@ TestCase {
             property var events: []
             property int durationSeconds: 90
             property bool requireDeskCamera: false
+            property bool recordScreen: true
             signal recordingReady(int cameraIndex, int screenIndex, int deskIndex)
             deskRecorder: Recorder {}
             cameraRecorder: Recorder {}
@@ -64,6 +65,17 @@ TestCase {
         attempt.prepare()
         compare(attempt.requests, 1)
         return attempt
+    }
+
+    function test_cameraOnlyNeverOpensScreen() {
+        const attempt = createTemporaryObject(fixture, this, {recordScreen:false})
+        attempt.prepare()
+        attempt.recordingReady(1, 1, 0)
+        attempt.rotation.triggered()
+        attempt.stop()
+        compare(attempt.cameraRecorder.starts, 2)
+        compare(attempt.screenRecorder.starts, 0)
+        compare(attempt.events[2], ["final", 2, 0])
     }
 
     function test_deskRotationAndDelayedStop() {

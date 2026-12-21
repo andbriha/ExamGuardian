@@ -9,11 +9,11 @@ describe('Observation presentation', () => {
   });
   it('distinguishes an innocent real event from a model error', () => {
     expect(decisionLabel('NoViolation')).not.toBe(decisionLabel('Dismissed'));
-    expect(decisionLabel('InsufficientEvidence')).toBe('Недостатньо даних');
+    expect(decisionLabel('InsufficientEvidence')).toBe('Insufficient evidence');
   });
   it('describes coverage gaps without claiming continuous visibility', () => {
     const metadata=JSON.stringify({episode:{start:1,last_observed:9,samples:3,status:'coverage_gap'}});
-    expect(episodeLabel({metadata} as ViolationAlertDto)).toContain('пропуск даних');
+    expect(episodeLabel({metadata} as ViolationAlertDto)).toContain('coverage gap');
     expect(episodeLabel({metadata:'bad json'} as ViolationAlertDto)).toBe('');
   });
 });

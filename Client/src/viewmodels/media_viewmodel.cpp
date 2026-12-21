@@ -1,5 +1,9 @@
+#include "desk_analysis.h"
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QUrl>
 #include "media_viewmodel.h"
+#include "mobile_gaze.h"
 #include <QStandardPaths>
 #include <QDir>
 #include <QUuid>
@@ -15,6 +19,21 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     connect(&m_audio, &ExamAudioSession::microphoneAvailabilityChanged, this, &MediaViewModel::microphoneAvailabilityChanged);
     connect(&m_mlApi, &MlApiClient::verificationAudioStatus, this, &MediaViewModel::verificationAudioStatus);
     connect(&m_mlApi, &MlApiClient::verificationProgress, this, &MediaViewModel::verificationProgress);
+    connect(&m_mlApi, &MlApiClient::calibrationSample, this,
+            [this](int ticket, const QVariantList &features, const QString &quality) {
+                if (ticket == 0) emit lightingChecked(quality);
+                else m_gaze.finishCalibration(ticket, features);
+            });
+    connect(&m_gaze, &GazeWorker::calibrated, this, &MediaViewModel::calibrationSample);
+    connect(&m_gaze, &GazeWorker::captured, this, &MediaViewModel::localGazeFrame);
+    connect(&m_gaze, &GazeWorker::compared, this, &MediaViewModel::gazeComparison);
+    connect(&m_gaze, &GazeWorker::estimated, this, &MediaViewModel::localGazeSample);
+    connect(&m_mlApi, &MlApiClient::gazeSample, this, [this](int second, const QVariantList &features) {
+        m_gaze.updateRegion(second, features);
+        emit gazeSample(second, features.mid(0, 9));
+        // The QML handler accepts or declines the matching frame synchronously.
+        m_gaze.releaseReference(second);
+    });
     connect(&m_mlApi, &MlApiClient::continuousAnalysisFinished, this, [this](bool, const QString &message) { emit analysisStatusChanged(message); });
     connect(&m_media, &MediaValidator::analysisUnavailable, this, &MediaViewModel::analysisStatusChanged);
     connect(&m_media, &MediaValidator::cameraAvailabilityChanged, this, &MediaViewModel::cameraAvailabilityChanged);
@@ -30,6 +49,10 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     // 2. Validator -> ML API
     connect(&m_media, &MediaValidator::requestChallenge, &m_mlApi, &MlApiClient::fetchChallenge);
     connect(&m_media, &MediaValidator::verifyIdentityAndLiveness, &m_mlApi, &MlApiClient::sendVerificationFrame);
+    connect(&m_mlApi, &MlApiClient::gazeReference, this, [this](int seconds, const QImage &frame) {
+        m_gaze.markCapture(seconds,frame);
+        emit gazeFrame(seconds);
+    });
     connect(&m_media, &MediaValidator::frameCaptured, &m_mlApi, &MlApiClient::sendFrameForContinuousAnalysis);
 
     // 3. ML API -> Validator
@@ -50,6 +73,56 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     connect(&m_coreApi, &CoreApiClient::recordingReady, this, &MediaViewModel::recordingReady);
     // 4. Core API -> Video uploads
     connect(&m_coreApi, &CoreApiClient::videoUploadedSuccessfully, this, &MediaViewModel::videoUploadFinished);
+}
+
+void MediaViewModel::calibrate(int ticket) {
+    const auto image = m_media.calibrationImage();
+    m_gaze.beginCalibration(ticket, image);
+    m_mlApi.calibrationFrame(image, m_examId, ticket);
+}
+
+QString MediaViewModel::lightingStatus() const {
+    return MobileGaze::lighting(m_media.calibrationImage());
+}
+
+void MediaViewModel::resetDeskSample() {
+    ++m_deskEpoch;
+    m_lastDeskFrame.invalidate();
+    m_deskCostMs = 0;
+}
+
+void MediaViewModel::sampleDesk(QVideoSink *sink, bool setup) {
+    if (!sink || m_deskBusy) return;
+    // Budget roughly 5% of one core during setup and 1% during the exam.
+    const int gap = setup ? qMax(450, m_deskCostMs*20) : qMax(3000, m_deskCostMs*100);
+    if (m_lastDeskFrame.isValid() && m_lastDeskFrame.elapsed() < gap) return;
+    const auto frame = sink->videoFrame();
+    if (!frame.isValid()) return;
+    m_lastDeskFrame.start();
+    m_deskBusy = true;
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this,
+            [this, watcher, epoch=m_deskEpoch] {
+        watcher->deleteLater();
+        m_deskBusy = false;
+        if (epoch != m_deskEpoch) return;
+        const int elapsed = qMin<qint64>(250, m_lastDeskFrame.elapsed());
+        m_deskCostMs = (3*m_deskCostMs + elapsed)/4;
+        emit deskAnalyzed(watcher->result());
+    });
+    const bool checkHands = setup || m_deskCostMs < 30;
+    watcher->setFuture(QtConcurrent::run([frame, checkHands] {
+        return DeskAnalysis::analyze(frame.toImage(), checkHands);
+    }));
+}
+
+void MediaViewModel::checkFaceLighting() {
+    m_mlApi.calibrationFrame(m_media.calibrationImage(), m_examId, 0);
+}
+
+void MediaViewModel::enableGaze(bool enabled, bool local) {
+    m_mlApi.enableGaze(enabled);
+    m_gaze.monitor(enabled && local ? &m_media : nullptr);
 }
 
 void MediaViewModel::startVerificationSession() {
@@ -88,6 +161,7 @@ void MediaViewModel::startContinuousProctoring(int elapsedSeconds) {
 }
 
 void MediaViewModel::stopContinuousProctoring() {
+    enableGaze(false);
     m_mlApi.stopContinuousAnalysis();
     m_media.stopContinuousProctoring();
     m_audio.stopMonitoring();

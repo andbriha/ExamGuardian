@@ -6,7 +6,7 @@ public class CreateQuestionDto
     public InteractionKey? Interaction { get; set; }
     public bool Written { get; set; }
     public int Points { get; set; } = 1;
-    public string ReportCategory { get; set; } = "Тестові завдання";
+    public string ReportCategory { get; set; } = "General";
     public int[]? CorrectIndices { get; set; }
     public byte[]? AudioWav { get; set; }
     public int CorrectIndex { get; set; }

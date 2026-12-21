@@ -25,6 +25,11 @@ export interface ViolationAlertDto {
 export interface VideoChunkDto {
   cameraReview?: {
     status: 'pending' | 'clear' | 'review' | 'unavailable';
+    paper?: {
+      visibleSamples: number;
+      comparisons: number;
+      changes: {before: number; after: number}[];
+    };
     intervals: {start: number; end: number; reason: 'no_face' | 'multiple_faces' | 'cell_phone' | 'unclear'}[];
   };
   chunkIndex: number;

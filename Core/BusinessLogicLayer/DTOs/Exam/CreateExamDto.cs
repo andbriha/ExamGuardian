@@ -11,7 +11,13 @@ public class CreateExamDto
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int LobbyMinutes { get; set; }
+    public bool RecordScreen { get; set; } = true;
+    public bool EstimateGaze { get; set; }
+    public string? DisconnectPolicy { get; set; }
+    public bool RecordQuestionActivity { get; set; }
     public bool RequireDeskCamera { get; set; }
+    public Guid[] GlassesStudentIds { get; set; } = [];
     public bool AllowDigitalScratchpad { get; set; }
     public bool AllowSpeech { get; set; }
     public bool FlagHeadMovement { get; set; } = true;

@@ -5,6 +5,7 @@ from core.episodes import observe, face_observations, VIDEO_TYPES
 from core.challenges import frontal
 from core.observation_policy import apply_policy
 from core.video.storage import FrameStorage
+from models.gaze import gaze_features
 
 
 class InvalidFrame(ValueError):
@@ -48,7 +49,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         violations.append({
             "type": v_type,
             "confidence": obj_v.get("confidence", 1.0),
-            "metadata": {"desc": f"Виявлено об'єкт: {obj_v['type']}; потрібна перевірка контексту",
+            "metadata": {"desc": f"Object detected: {obj_v['type']}. Review the context.",
                          "bbox": obj_v.get('bbox'), "source": "object_detector",
                          "rule": "object_not_allowed" if v_type in ('cell_phone', 'book', 'laptop') else "review_context"}
         })
@@ -74,6 +75,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     return {
         "violation":    len(episodes) > 0,
         "violations":   episodes,
+        "eyes": gaze_features(face_analysis) if session.get("estimateGaze") else None,
         "person_count": objects.get("person_count", 0),
         "has_face":     face_analysis.get("has_face", False),
         "yaw":          face_analysis.get("yaw", 0.0),

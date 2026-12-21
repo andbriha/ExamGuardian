@@ -1,0 +1,16 @@
+<section class="extension">
+  <strong>Extra time requested by {{ student.name }}</strong>
+  <small>Decide by {{ student.extensionUntil | date:'mediumTime' }}. A connection gap cannot prove why contact stopped.
+    Without approval only previously saved answers count.</small>
+  <label>Reason for your decision
+    <textarea maxlength="1000" [(ngModel)]="reason"></textarea>
+  </label>
+  <label>Extra minutes <input type="number" min="1" max="15" step="1" [(ngModel)]="extraMinutes"></label>
+  <div>
+    <button class="secondary" [disabled]="saving() || unavailable || !reason.trim() || !(extraMinutes >= 1 && extraMinutes <= 15) || !!(extraMinutes % 1)"
+      (click)="decide(extraMinutes)">Grant extra time</button>
+    <button class="secondary" [disabled]="saving() || unavailable || !reason.trim()"
+      (click)="decide(0)">Keep saved answers</button>
+  </div>
+  @if (error()) { <small role="alert">{{ error() }}</small> }
+</section>

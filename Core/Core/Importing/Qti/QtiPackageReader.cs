@@ -18,37 +18,37 @@ public sealed class QtiPackageReader(IEnumerable<IQtiItemParser> parsers)
             {
                 using var zip = new ZipArchive(input, ZipArchiveMode.Read);
                 if (zip.Entries.Count > 1000 || zip.Entries.Sum(e => e.Length) > 25L * 1024 * 1024)
-                    throw new InvalidDataException("Пакет перевищує ліміт: 1000 файлів / 25 МБ після розпакування.");
+                    throw new InvalidDataException("Packages are limited to 1,000 files and 25 MB after extraction.");
                 if (zip.Entries.Any(e => !SafePath(e.FullName)) || zip.Entries.Select(e => e.FullName).Distinct().Count() != zip.Entries.Count)
-                    throw new InvalidDataException("Пакет містить небезпечні або повторні шляхи.");
-                var manifest = zip.GetEntry("imsmanifest.xml") ?? throw new InvalidDataException("У ZIP немає imsmanifest.xml.");
+                    throw new InvalidDataException("The package contains unsafe or duplicate paths.");
+                var manifest = zip.GetEntry("imsmanifest.xml") ?? throw new InvalidDataException("The ZIP file is missing imsmanifest.xml.");
                 using var manifestStream = manifest.Open();
                 var doc = ReadXml(manifestStream);
                 XNamespace cp = "http://www.imsglobal.org/xsd/imscp_v1p1";
                 if (doc.Root?.Name != cp + "manifest" || doc.Descendants().Attributes(XNamespace.Xml + "base").Any())
-                    throw new InvalidDataException("Непідтримуваний manifest або xml:base.");
+                    throw new InvalidDataException("Unsupported manifest or xml:base.");
                 var resources = doc.Descendants(cp + "resource").Where(e => ((string?)e.Attribute("type"))?.StartsWith("imsqti_item_xmlv2p", StringComparison.Ordinal) == true).ToList();
-                if (resources.Count is 0 or > 500) throw new InvalidDataException("Пакет має містити від 1 до 500 ресурсів QTI 2.x assessmentItem.");
+                if (resources.Count is 0 or > 500) throw new InvalidDataException("Provide 1–500 QTI 2.x assessmentItem resources.");
                 foreach (var resource in resources)
                 {
                     var href = (string?)resource.Attribute("href") ?? "";
-                    if (!SafePath(href)) throw new InvalidDataException("Неприпустиме посилання у manifest.");
+                    if (!SafePath(href)) throw new InvalidDataException("Invalid manifest reference.");
                     var entry = zip.GetEntry(href);
-                    if (entry is null) { issues.Add(new(href, "Файл із manifest відсутній.")); continue; }
+                    if (entry is null) { issues.Add(new(href, "A file listed in the manifest is missing.")); continue; }
                     using var itemStream = entry.Open();
                     try { AddItem(ReadXml(itemStream), href); }
-                    catch (XmlException) { issues.Add(new(href, "Некоректний або небезпечний XML.")); }
+                    catch (XmlException) { issues.Add(new(href, "Invalid or unsafe XML.")); }
                 }
             }
-            else throw new InvalidDataException("Підтримуються лише .xml та .zip.");
+            else throw new InvalidDataException("Choose an XML or ZIP file.");
             return new { questions, issues, canImport = questions.Count > 0 && issues.Count == 0,
-                notice = "QTI 2.1/2.2: текстові завдання, одна правильна відповідь, match_correct, 1 бал. Імпортується банк завдань у порядку manifest; розклад, секції та правила тесту задайте у конструкторі. Форматування спрощується до тексту, порядок варіантів зберігається." };
+                notice = "QTI 2.1/2.2 imports plain text questions in manifest order with one correct answer and one point using match_correct. Option order is preserved. Configure scheduling and exam rules in the builder." };
         }
-        catch (XmlException ex) { throw new InvalidDataException("Некоректний або небезпечний XML.", ex); }
+        catch (XmlException ex) { throw new InvalidDataException("Invalid or unsafe XML.", ex); }
 
         void AddItem(XDocument doc, string name)
         {
-            try { questions.Add((parsers.FirstOrDefault(p => p.CanParse(doc)) ?? throw new InvalidDataException("Непідтримуваний тип завдання QTI.")).Parse(doc)); }
+            try { questions.Add((parsers.FirstOrDefault(p => p.CanParse(doc)) ?? throw new InvalidDataException("Unsupported QTI question type.")).Parse(doc)); }
             catch (InvalidDataException ex) { issues.Add(new(name, ex.Message)); }
         }
     }

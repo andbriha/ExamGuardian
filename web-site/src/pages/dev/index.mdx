@@ -7,7 +7,11 @@ import Mermaid from '../../components/Mermaid.astro';
 
 # Architecture overview
 
-ExamGuardian separates exam authority, media analysis, and human review. Nginx provides one application origin; the native client runs on the student's machine. Use [the launch guide](/start) for commands and [the current contract](/docs/11-current-contract) for implementation limits.
+In [the geometry exam](/docs/one-exam), Maya can still have a local draft while Daniel sees an earlier answer. A video can arrive after she submits. That explains why the desktop app, the school server and the reviewer have different responsibilities.
+
+**The app captures the work.** It can hold drafts and clips through a network interruption. **The server decides what was received in time.** It keeps a copy of the exam rules for this attempt. **The analysis service suggests moments to inspect.** The teacher checks those moments and records a decision separately from the grade.
+
+Nginx provides one application origin. The native client runs on the student's machine. Use [the launch guide](/start) for commands and [the current contract](/docs/11-current-contract) for implementation limits.
 
 ## Choose a diagram
 
@@ -37,7 +41,7 @@ Core is the authority for attempts. AI validates active attempts with Core; it d
 
 1. The examiner creates accounts, reference photos, an exam, and its policy.
 2. The client requests an identity/pose challenge. Successful verification allows signed admission.
-3. Core freezes the exam definition and controls timing. The client saves answers and records the face, screen and optional desk view. AI receives live samples through Nginx.
+3. Core freezes the exam definition and controls timing. The client saves answers and records the face and microphone, plus the screen and desk views when enabled. AI receives live samples through Nginx.
 4. AI observations reach Core through a durable outbox. The examiner panel polls Core and loads authorized previews and recordings.
 5. Submission freezes the answers. Core scores objective questions immediately. Written work awaits examiner marks. Evidence can continue arriving and is reviewed separately.
 

@@ -153,7 +153,7 @@ public class ExamSessionsController(
                 return Conflict(new { code = "check_recording", message =
                     $"Review clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
         }
-        if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Оновіть спробу перед рішенням."});
+        if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Refresh the attempt before making a decision."});
         try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }

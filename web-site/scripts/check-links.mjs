@@ -55,6 +55,22 @@ for (const file of files) {
       navigationErrors.push('The homepage needs one visible preview and a button for each slide.');
     }
   }
+  if (path === base + '/docs/one-exam/') {
+    const options = document.querySelectorAll('.moment input[type="radio"]');
+    if (options.length !== 3 || document.querySelectorAll('.moment input:checked').length !== 1) {
+      navigationErrors.push('The illustrated example needs three choices and one initial view.');
+    }
+    for (const option of options) {
+      const scene = option.value;
+      if (!option.labels.length || !document.querySelector('.shots figure.' + scene) ||
+          !document.querySelector('.reading.' + scene)) {
+        navigationErrors.push('Incomplete camera comparison: ' + scene);
+      }
+    }
+  }
+  for (const image of document.querySelectorAll('.cover img, .story-lead img, .story-task img, .story-answer img, .story-ending img, .shots img')) {
+    if (!image.alt.trim() || !image.getAttribute('src')) navigationErrors.push('Missing illustration or alt text: ' + path);
+  }
   if (path === base + '/tutorials/') {
     const lessons = document.querySelectorAll('.lesson');
     if (!lessons.length) navigationErrors.push('No tutorials found.');

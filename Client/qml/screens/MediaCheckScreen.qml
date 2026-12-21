@@ -17,6 +17,72 @@ Page {
     // 3: Executing task
     // 5: Success
     // 6: Error state (requires retry)
+    // 7: Verified, waiting for a fresh server-approved face check at opening
+    // 8: Camera exposure preflight, before verification or optional gaze calibration
+    // 9: Local desk preview and framing check for paper exams only
+    property string light: "waiting"
+    property bool checkingLight: false
+    Timer {
+        interval: 4000
+        running: mediaPage.checkingLight
+        onTriggered: {
+            mediaPage.checkingLight = false
+            mediaPage.overrideLight = true
+            mediaPage.light = "unavailable"
+        }
+    }
+    property bool overrideLight: false
+    property bool cameraTimeout: false
+    Timer { interval: 6000; running: mediaPage.step === 8; onTriggered: mediaPage.cameraTimeout = true }
+    property int stableFrames: 0
+    property string previousLight: ""
+    readonly property bool usesGaze: ExamVM.selectedExam.estimateGaze === true
+    readonly property var lightingHints: ({
+        waiting: "Waiting for a fresh camera frame…",
+        too_dark: "Too dark. Turn on a lamp in front of you and make sure both eyes are visible.",
+        too_bright: "Too bright. Move the lamp farther away or reduce glare on your glasses.",
+        backlit: "Strong backlight. Face the window or close the blinds behind you.",
+        too_blurry: "The image is blurred. Clean the lens and let the camera focus.",
+        face_too_small: "Move closer so your face fills the centre of the preview.",
+        no_face: "Centre your face in the preview. Check that your eyes are visible.",
+        multiple_faces: "Only one person should be in the camera view.",
+        ready: "Lighting looks suitable. Keep your face evenly lit.",
+        unavailable: "Could not check the face image. Retry or proceed to identity verification."
+    })
+
+    function beginVerification() {
+        step = 2
+        checkingLight = false
+        if (usesGaze) {
+            mainWindow.showFullScreen()
+            calibration.active = true
+        } else MediaVM.startVerificationSession()
+    }
+    function checkLighting() {
+        if (usesGaze) {
+            checkingLight = true
+            MediaVM.checkFaceLighting()
+        } else beginVerification()
+    }
+    Timer {
+        interval: 400
+        repeat: true
+        running: mediaPage.step === 8 && !mediaPage.checkingLight && !mediaPage.overrideLight
+        onTriggered: {
+            const reading = MediaVM.lightingStatus()
+            mediaPage.stableFrames = reading === mediaPage.previousLight ? mediaPage.stableFrames+1 : 1
+            mediaPage.previousLight = reading
+            if (mediaPage.stableFrames < 3) return
+            mediaPage.light = reading
+            if (reading === "ready") mediaPage.checkLighting()
+        }
+    }
+
+    property double remaining: 0
+    function updateCountdown() {
+        remaining = Math.max(0, Math.ceil((Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs()) / 1000))
+    }
+    Timer { running: step === 7; interval: 1000; repeat: true; onTriggered: mediaPage.updateCountdown() }
     property string audioStatus: "Microphone: waiting"
     property string syllables: ""
     property bool pronunciationPlaying: false
@@ -48,13 +114,26 @@ Page {
     Connections {
         enabled: mediaPage.StackView.status === StackView.Active || mediaPage.StackView.status === StackView.Activating
         target: MediaVM
+        function onLightingChecked(quality) {
+            if (step !== 8 || !checkingLight) return
+            checkingLight = false
+            if (quality === "ready") { mediaPage.beginVerification(); return }
+            light = quality === "waiting" ? "unavailable" : quality
+            overrideLight = true
+        }
         function onSyllablesChanged(value) { syllables = value }
         function onPronunciationPlayingChanged(value) { pronunciationPlaying = value }
         function onVerificationAudioStatus(message) { audioStatus = message }
         function onVerificationProgress(current, total) { actionNumber = current; totalActions = total }
 
-        function onVerificationError(message) { step = 6; errorMessage = message; progressHint = "" }
-        function onVerificationPhaseChanged(phase) { verificationPhase = phase }
+        function onVerificationError(message) { autoProceedTimer.stop(); step = 6; errorMessage = message; progressHint = "" }
+        function onVerificationPhaseChanged(phase) {
+            verificationPhase = phase
+            if (phase === "lobby") {
+                updateCountdown()
+                step = 7
+            }
+        }
         function onInstructionReceived(instruction) {
             verificationPhase = "prepare"
             serverInstruction = instruction
@@ -86,18 +165,62 @@ Page {
         if (MediaVM.isVirtualCamera(camName)) {
             step = 1
         } else {
-            step = 2
             MediaVM.setVideoSink(videoOutput.videoSink)
-            MediaVM.startVerificationSession()
+            mainWindow.gazeModel = null
+            step = ExamVM.selectedExam.requireDeskCamera ? 9 : 8
+        }
+    }
+
+    Loader {
+        id: calibration
+        anchors.fill: parent
+        z: 100
+        active: false
+        sourceComponent: GazeCalibration {
+            onCompleted: model => {
+                mainWindow.gazeModel = model
+                calibration.active = false
+                mainWindow.showNormal()
+                MediaVM.startVerificationSession()
+            }
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: mediaPage.step === 9
+        sourceComponent: DeskCheck {
+            capture: mediaPage.preview
+            onConfirmed: mediaPage.step = 8
         }
     }
 
     ColumnLayout {
         anchors.centerIn: parent
+        visible: mediaPage.step !== 9
         width: Math.min(640, parent.width - 40)
         spacing: 15
 
-        StageHeading { step: 4; title: qsTr("Identity verification"); symbol: "camera" }
+        StageHeading { step: 4; title: mediaPage.step === 8 ? "Camera lighting" : mediaPage.step === 7 ? qsTr("Waiting room") : qsTr("Identity verification"); symbol: "camera" }
+
+        Label {
+            visible: mediaPage.step === 7
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: 22
+            font.bold: true
+            color: "#102b43"
+            text: remaining > 0 ? qsTr("Exam starts in %1:%2")
+                  .arg(Math.floor(remaining / 60)).arg(String(remaining % 60).padStart(2, "0"))
+                  : qsTr("Final identity check · Look at the camera")
+        }
+        Label {
+            visible: mediaPage.step === 7
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: qsTr("The camera checks your presence periodically. Questions will open automatically after the final check. Closing the app requires verification again.")
+        }
 
         // Video block
         Rectangle {
@@ -110,7 +233,7 @@ Page {
             VideoOutput {
                 id: videoOutput
                 anchors.fill: parent
-                fillMode: VideoOutput.PreserveAspectCrop
+                fillMode: VideoOutput.PreserveAspectFit
                 visible: step !== 1 // Hide if a virtual camera is detected
             }
 
@@ -136,6 +259,38 @@ Page {
             }
         }
 
+        ColumnLayout {
+            visible: step === 8
+            Layout.fillWidth: true
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Use soft light from the front. Both eyes and the outline of your face should be clear, without glare or deep shadows."
+                color: "#334e68"
+                font.pixelSize: 15
+            }
+            Label {
+                Layout.fillWidth: true
+                padding: 12
+                wrapMode: Text.WordWrap
+                text: checkingLight ? "Checking exposure on your face…" : lightingHints[light] || lightingHints.unavailable
+                color: light === "waiting" || checkingLight ? "#234460" : "#89430b"
+                background: Rectangle { radius: 10; color: light === "waiting" || checkingLight ? "#e4eff7" : "#fff1dc" }
+            }
+            RowLayout {
+                visible: !checkingLight && (light !== "waiting" || cameraTimeout)
+                AppButton {
+                    highlighted: true
+                    text: "Check again"
+                    onClicked: { if (overrideLight) mediaPage.checkLighting(); else { stableFrames = 0; light = "waiting" } }
+                }
+                AppButton {
+                    text: "Continue anyway"
+                    onClicked: mediaPage.beginVerification()
+                }
+            }
+        }
         ProgressBar {
             Layout.fillWidth: true
             from: 0; to: totalActions
@@ -205,7 +360,12 @@ Page {
                     text: qsTr("Try again")
                     symbol: "refresh"
                     onClicked: {
+                        if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
+                            step = 9
+                            return
+                        }
                         step = 2
+                        progressHint = ""
                         actionNumber = 0
                         errorMessage = ""
                         MediaVM.startVerificationSession()
@@ -227,9 +387,9 @@ Page {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.max(76, progressLabel.implicitHeight + 24) : 0
-            visible: progressHint.length > 0 && step !== 1
-            color: step === 5 ? "#E8F5E9" : "#FFF8E1"
-            border.color: step === 5 ? "#81C784" : "#FFD54F"
+            visible: progressHint.length > 0 && step !== 1 && step !== 6 && step !== 8
+            color: (step === 5 || step === 7) ? "#E8F5E9" : "#FFF8E1"
+            border.color: (step === 5 || step === 7) ? "#81C784" : "#FFD54F"
             radius: 8
             clip: true
 
@@ -240,7 +400,7 @@ Page {
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 text: (step === 5 ? "" : "💡 ") + progressHint
-                color: step === 5 ? "#2E7D32" : "#F57F17"
+                color: (step === 5 || step === 7) ? "#2E7D32" : "#F57F17"
                 font.pixelSize: 14
                 font.bold: true
             }

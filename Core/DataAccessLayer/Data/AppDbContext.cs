@@ -19,6 +19,7 @@ namespace DataAccessLayer.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<ExamSession>().HasIndex(s => s.ExamId);
             modelBuilder.Entity<QuestionAudio>().HasKey(a => a.QuestionId);
             modelBuilder.Entity<AuthSession>().HasKey(s => s.Id);
             modelBuilder.Entity<AuthSession>().HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);

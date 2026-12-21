@@ -5,7 +5,9 @@ title: "Run an exam"
 
 # Run an exam
 
-For examiners and organizers. This guide follows one exam from participant preparation to a reviewed result. If the server is not running yet, complete [Launch: dev & production](/start) first.
+This guide takes teachers and organizers from a class list to reviewed results. If your school has an installation, use the address it gave you. If you are setting one up yourself, [start with a practice exam](/docs/first-run) or open [installation and configuration](/start).
+
+Before choosing exam settings, [compare recording options and walk through a sample answer](/docs/review-evidence). The guide shows how to review a student who looks down to write, and what remains visible when screen recording is off.
 
 ## 1. Prepare participants
 
@@ -25,20 +27,34 @@ For examiners and organizers. This guide follows one exam from participant prepa
 
 ## 2. Configure the exam
 
+### Eyewear and mirrors
+
+Ask students about corrective glasses before scheduling. Select the participant group, choose **Approve corrective glasses** under **Exam rules**, and add each student by name and login. Changing the group clears selections. Confirm the list before creating the exam. Approvals apply only to that exam. There is no approval editor after creation.
+
+Smart glasses are prohibited even with prescription lenses. Students must remove or cover mirrors in the exam area. The desktop client shows the individual rule and asks students to confirm before verification. If approval is missing, resolve it before starting the attempt.
+
+Live monitoring and observation review show the permission saved when the attempt started. Check the visible setup manually. The camera cannot reliably identify hidden electronics or mirrors outside the frame. Glare or an unreliable gaze estimate alone does not establish misconduct.
+
+### Other exam settings
+
 Open **Exams → Create exam**. Enter the subject and choose the participant group. Check these settings before you add questions.
 
 | Setting | Why it matters |
 |---|---|
-| Scheduled start | Determines when the assigned exam is available; check the displayed timezone. |
+| Scheduled start | Questions become available after this time and successful admission. Check the displayed time zone. |
+| Waiting room | Choose how many minutes early students can begin checks (1–60). The form suggests 15. Enter 0 to open checks at the scheduled start. |
 | Duration | Core enforces the attempt deadline. Reopening a client does not reset it. |
 | Attempt limit | Limits how many attempts the participant can start. |
 | Passing score | Determines the academic outcome from answers. |
+| Record the screen | On by default. Turn it off to save bandwidth and disk space. Face recording remains required. |
+| Log question activity | Off by default. Review question visits, edits and save times even with just the face camera. Students see the setting before entry. |
+| Estimate gaze direction | Off by default. Offers optional calibration and a synchronized question activity view. |
 | Built-in text scratchpad | Lets students type temporary notes and calculations during the attempt. Off by default. |
 | Speech, objects, and head-movement policy | Determines which observations are relevant to this exam. |
 
 If you allow the scratchpad, ask students to check their exam listing for the notice before the exam. They can select **Notes** during the exam, hide the panel and reopen it while switching questions. The panel holds up to 8,000 characters. Students must enter their answers separately.
 
-Notes are visible in the screen recording. They stay in memory and disappear when the attempt ends or the app closes, even if the teacher later approves a restart. The scratchpad does not change the rules for paper, phones or head movements. A student may look down because they are tired. Review the surrounding recording before deciding what happened.
+Notes are visible when screen recording is enabled. They stay in memory and disappear when the attempt ends or the app closes, even if the teacher later approves a restart. The scratchpad does not change the rules for paper, phones or head movements. A student may look down because they are tired. Review the surrounding recording before deciding what happened.
 
 The attempt captures the exam definition and policy at start. Do not expect later edits to rewrite an already running attempt.
 
@@ -88,15 +104,21 @@ The desktop client saves text as the student writes. If the local draft and serv
 
 ### Paper and a second camera
 
-In the exam builder, enable **Allow paper and require a second camera to record the desk** for exams that allow handwritten work. Leave it off for a standard face and screen recording. Apply the **DeskCameraPolicy** migration and deploy the updated client, API, monitor and inference worker together.
+In the exam builder, enable **Allow paper and require a second camera to record the desk** for exams that allow handwritten work. Screen recording is a separate setting. Apply the **DeskCameraPolicy** migration and deploy the updated client, API, monitor and inference worker together.
 
 Before the start time, open **Check two cameras** in the desktop app. Use the default camera for your face and a different camera for the whole sheet and both hands. Move private items and phones out of the picture. Start the preview and select **Use these cameras for paper exams** when both images are live. The local preview does not save or upload video and does not consume an attempt. If either device changes, repeat the check.
 
 During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. A desk camera failure interrupts recording. Contact the instructor if this happens.
 
-In the monitor, select **Desk camera** to compare the same moment with the face and screen views. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other two streams arrived.
+In the monitor, select **Desk** to compare the desk and face views. If screen recording was enabled, switch to **Screen** to check the display at the same moment. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other required recordings arrived.
 
 With recording review enabled, the worker checks roughly one frame per second of uploaded desk video for possible phones. It uses the existing object detector. The desk view does not require a face. Check flagged intervals and the surrounding footage before deciding. A brief or obscured phone can be missed, and other objects can be mistaken for a phone. Neither a detection nor a downward glance establishes misconduct. The system does not verify what is written on the sheet.
+
+### Open a waiting room
+
+For a 10:00 exam, enter **15** to let students start checks at 09:45. Ask them to sign in during that window. Opening the room does not change the exam deadline or consume an attempt.
+
+In **Live monitoring**, expand **Verified and present** to see students who completed verification and recently passed a camera check. The list refreshes every ten seconds. A missing name may mean the student is still verifying, has lost connectivity or has moved out of view. Once the exam opens, use **Monitor sessions** for actual attempts.
 
 ### Start the exam
 
@@ -104,22 +126,54 @@ With recording review enabled, the worker checks roughly one frame per second of
 2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
 3. Close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
 4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. Begin the attempt after admission. Core controls the deadline; the client saves answers and records the required views.
+5. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
+6. At the scheduled start, face the camera for a fresh identity check. The exam opens automatically after admission. Restarting the app in the waiting room or losing confirmed presence for more than 35 seconds requires verification again. The deadline stays fixed.
 
 **If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
-**If the app closes**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If an approved attempt has not resumed by the deadline, access closes. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers.
+**If the app closes during an attempt**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If an approved attempt has not resumed by the deadline, access closes. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers.
 
 ## 4. Monitor the attempt
 
-Open **Live monitoring → Monitor sessions**. Search for a student or session ID. Check the timestamp on the latest camera image. The panel refreshes periodically, so a preview can be older than the current moment.
+For paper exams, open **Desk** to see the face and desk at the same time. The main camera checks for faces and objects including phones during the exam. When `RECORDING_REVIEW=1`, desk analysis samples uploaded clips for possible phones about once per second of video. It can lag behind the attempt. Select a **Possible phone** time range to compare both recordings. Missing timing or unavailable analysis leaves gaps. No marker does not rule out a phone.
+
+Under **Desk → Paper changes**, select **Before** and **After** to pause both recordings at the two comparison points. Check whether the student was writing, turning a page or moving a hand. The server looks for new dark strokes on a light sheet. It does not transcribe answers or assign points. A marker has no effect on the attempt verdict.
+
+The worker checks whether a new mark persists in a second sample. It filters broad shadow edges and restarts the comparison when the visible proportions of the page change substantially. Faint pencil marks and small additions can be missed. If a page turns between samples, existing writing on the next sheet may look new. Play the surrounding video to check what happened.
+
+**Read the question context.** A label such as **Q2 → Q3** means the student changed questions between the two desk samples. The app cannot tell which question the writing belongs to. Select an answer edit, audio request or scratchpad opening to replay that moment. Typing events are grouped, and a request to play audio does not confirm playback. The activity log contains no answer or note text.
+
+**Question unknown** means no recent question was recorded. **Partial timeline** means part of the interval lacks recent context. Missing actions can also reflect delayed uploads. Reopen the desk view after synchronization. Paper exams record this context even when screen recording and gaze estimation are off or the student skips calibration.
+
+Only newly processed desk clips include these comparisons. The server needs a clear page and a second view to confirm new marks. Each clip starts with a fresh reference. Changes across clip boundaries, pale pencil, glare and covered pages may be missed. No markers does not mean the student did not write.
+
+Phone and downward-looking observations open the paired desk view when available. Check whether the student is writing before interpreting a downward glance. Identity observations open the face view. Check eyewear against the permission manually. Neither view can reliably identify hidden electronics.
+
+
+Open **Live monitoring → Monitor sessions**. Start with **Resume requests** if a student is waiting for permission. **Check delivery** lists partial or unknown recordings and finished attempts still awaiting upload. **Pending review** counts sessions with open observations. A single session can appear in several filters. The roster refreshes every eight seconds.
+
+Search by student or session ID. Confirm the name and session number above the player. Expand **Device status** for camera and microphone analysis. Select **Review by question** to see the actual prompt and whether the server has a saved answer. Select a time to replay the recording. Use **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
+
+**Compare the same moment across recordings.** Open **Attempt timeline** and pick a time. If the face video has a gap, check whether **Desk** or **Screen** covers the same point. Use **Play from 3s earlier** to see what led up to it. [Read the tracks and their limits](/docs/review-evidence#read-the-attempt-timeline).
 
 <figure class="guide-example">
-  <a href="/guides/live-monitor.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the session list, recording player and observation queue in a new tab">
-    <img src="/guides/live-monitor.png" width="1366" height="850" loading="lazy" alt="the session list, recording player and observation queue" />
+  <a href="/guides/attempt-timeline.png" target="_blank" rel="noopener" aria-label="Open the question review example in a new tab">
+    <img src="/guides/attempt-timeline.png" width="806" height="904" loading="lazy" alt="Maya returned to question 1, edited the answer at 0:17 and the server saved a change at 0:18" />
   </a>
-  <figcaption>Example with test data. Waiting for a recording can be normal during the first minute. Check camera analysis, audio analysis and recording delivery separately. <a href="/guides/live-monitor.png">View full size</a></figcaption>
+  <figcaption>Practice exam with fictional students. Maya returned to Q1. The two edit markers show what her app reported. The saved time comes from the server. <a href="/guides/attempt-timeline.png">View full size</a></figcaption>
 </figure>
+
+Use **Device checks** to inspect focus changes, background programs or virtualization signals. Open **Technical details** if support needs the original report. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
+
+### Review gaze estimates
+
+Before verification, sit facing a diffuse light source. The preview should show both eyes and the outline of your face without glare. If the app warns about lighting, move a lamp in front of you or close the blinds behind you. Select **Check again** after adjusting the light. **Continue anyway** skips the lighting advice only. Identity verification still applies.
+
+Enable **Estimate gaze direction** in the builder before the exam. After checking the camera, students can follow a dot in full screen or skip calibration and proceed to identity verification. A failed check does not block access. The optional three-point alignment check during an exam does not pause the clock.
+
+All views use time since the attempt began. If the face recording has a gap, the selected desk or screen recording can keep playing. Choose **Screen** for the synchronized recording and optional gaze overlay, **Gaze** for a schematic question and response area, or **Desk** for the second camera. **Face only** expands the face video. The schematic shows approximate layout and actions, without question text, answers or keystrokes. Select a question activity event to move to that time. The heatmap counts samples for the attempt, current video segment or selected question.
+
+The circle is an estimate. Its size reflects calibration error, not an exact confidence interval. Missing or stale measurements hide it. The usable percentage counts returned samples, not exam time. Glasses, posture, lighting, camera placement and deliberate offset can all affect the result. Never infer use of a phone, intent or cheating from gaze alone. Review available recordings and apply the exam rules.
 
 AI analyzes submitted frames and audio samples. An observation is a prompt to inspect context, not an automatic integrity verdict. Speech activity does not identify a speaker, and objects outside the camera image cannot be detected.
 
@@ -233,8 +287,10 @@ Older accounts and passwords changed independently appear as **Not saved**. If n
 
 ## 9. Share a group results PDF
 
-In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. Each row shows the total earned/maximum points, grade out of 100, status and earned/maximum points for each task category.
+In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. The summary shows the number of students, accepted grades and the average of those grades out of 100. A confirmed zero counts toward the average. A dash means no mark is available.
+
+Each row shows the latest attempt status, earned and possible points, and the grade out of 100. With one category, the points column already covers the entire exam. With more than four categories, the PDF splits the breakdown into numbered parts. Each part repeats the overall points and grade. Do not add these totals together.
 
 Only confirmed, finished, non-DEV results publish grades. Other students retain a status without a grade; a newer unconfirmed attempt hides an older confirmed grade. At least one confirmed grade is required by the download UI. This document contains no passwords, questions, answers or observation evidence. It is a group handout, separate from the LMS grade import CSV and not a digitally signed certificate. Regenerate it after changes to review decisions.
 
-Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Attach a recording to create a listening question. Legacy snapshots without category labels use **Test questions**; missing snapshots cannot provide a breakdown.
+Set each question’s **report category** in the exam builder. Categories group raw awarded points, not percentages: two questions worth 2 and 3 points in the same category produce a maximum of 5. The attempt preserves its question categories and marks, so later exam edits do not rewrite results. Attach a recording to create a listening question. Missing category labels use **General**. Missing snapshots cannot provide a breakdown.

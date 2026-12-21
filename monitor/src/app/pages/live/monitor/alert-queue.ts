@@ -1,6 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { Observable, takeUntil } from 'rxjs';
-import { observationPriority } from '../../../services/observation-presentation';
+import { deviceContext, observationPriority } from '../../../services/observation-presentation';
 import { ViolationService, ViolationAlertDto } from '../../../services/violation.service';
 import { StudentSessionView } from './live-roster';
 
@@ -24,6 +24,7 @@ export class AlertQueue {
   error = '';
   updatedAt: Date | null = null;
   loading = false;
+  readonly deviceCount = computed(() => this.alerts().filter(a => deviceContext(a.raw.violationType)).length);
   readonly filter = signal('new');
   readonly search = signal('');
   readonly visible = computed(() => {
@@ -32,7 +33,9 @@ export class AlertQueue {
     return this.alerts().filter(alert => {
       const waiting = alert.raw.reviewDecision === 'InsufficientEvidence';
       if (filter === 'waiting' && !waiting) return false;
-      if (filter === 'new' && waiting) return false;
+      const device = !!deviceContext(alert.raw.violationType);
+      if (filter === 'device' && !device) return false;
+      if (filter === 'new' && (waiting || device)) return false;
       return !search || [alert.studentName, alert.type].join(' ').toLocaleLowerCase().includes(search);
     });
   });
@@ -61,7 +64,7 @@ export class AlertQueue {
         this.changed();
       },
       error: () => {
-        this.error = "Не вдалося оновити чергу. Показано останні отримані дані.";
+        this.error = "Could not refresh the queue. Showing the last available data.";
         this.loading = false;
         this.changed();
       }
@@ -76,9 +79,9 @@ export class AlertQueue {
       .map(u => ({
         id: u.id.toString(),
         sessionId: u.examSessionId,
-        time: new Date(u.timestamp).toLocaleTimeString(),
+        time: new Date(u.timestamp).toLocaleTimeString('en-GB'),
         type: this.label(u.violationType),
-        studentName: this.names.get(u.examSessionId) || `Сесія #${u.examSessionId}`,
+        studentName: this.names.get(u.examSessionId) || `Session #${u.examSessionId}`,
         conf: Math.round(u.confidence * 100),
         relativeSec: u.relativeTimestampSeconds,
         raw: u

@@ -11,13 +11,13 @@
     </div>
   </div>
 
-  <div *ngIf="isLoading" style="padding: 24px; text-align: center; color: #64748b;">
+  <div *ngIf="isLoading" class="blank" role="status">
     <p>Loading student database...</p>
   </div>
 
-  <div *ngIf="!isLoading && errorMessage" style="padding: 20px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; margin-bottom: 20px; color: #b91c1c;">
+  <div class="surface blank" role="alert" *ngIf="!isLoading && errorMessage">
     <p>{{ errorMessage }}</p>
-    <a routerLink="/login" style="display: inline-block; margin-top: 10px; color: #1a56db; font-weight: 600;">Go to sign-in page &rarr;</a>
+    <a routerLink="/login">Go to sign-in page &rarr;</a>
   </div>
 
   <!-- Filter & Groups Toolbar -->
@@ -39,7 +39,7 @@
       <input 
         type="text" 
         [(ngModel)]="searchText" 
-        placeholder="Search by full name, group or username..."
+        aria-label="Search students" placeholder="Name, group or username"
         class="search-input">
       
       <div class="view-switch">
@@ -80,7 +80,7 @@
 
               <div class="sic-meta">
                 <div class="sic-tag">
-                  <span>AI FaceID:</span>
+                  <span>Reference photo</span>
                   @if (s.hasPhoto) {
                     <span class="text-green fw-600">Available</span>
                   } @else {
@@ -96,7 +96,7 @@
               </div>
 
               <div class="sic-actions">
-                <a [routerLink]="['/student', s.id]" class="btn-card-action">Profile ➔</a>
+                <a [routerLink]="['/student', s.id]" class="btn-card-action">Open profile →</a>
               </div>
             </div>
           }
@@ -120,16 +120,15 @@
           <th>Full name</th>
           <th>Group</th>
           <th>Username</th>
-          <th>AI Photo</th>
+          <th>Photo</th>
           <th>Status</th>
-          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
         @for (s of filteredStudents; track s.id) {
           <tr>
             <td class="fw-600">
-              <a [routerLink]="['/student', s.id]" style="color: #1a56db; text-decoration: none; font-weight: 600;">
+              <a [routerLink]="['/student', s.id]">
                 {{ s.fullName }}
               </a>
             </td>
@@ -143,13 +142,11 @@
               <span class="status-dot" [class.active]="s.isActive"></span>
               {{ s.isActive ? 'Active' : 'Blocked' }}
             </td>
-            <td>
-            </td>
           </tr>
         }
         @if (filteredStudents.length === 0 && !errorMessage) {
           <tr>
-            <td colspan="6" class="empty-state">No students found.</td>
+            <td colspan="5" class="empty-state">No students found.</td>
           </tr>
         }
       </tbody>

@@ -14,6 +14,7 @@ internal static class ApiServices
     public static void AddExamGuardianApi(this IServiceCollection services)
     {
         services.AddScoped<SessionAccess>();
+        services.AddSingleton<LobbyPresence>();
         services.AddScoped<RosterAccess>();
         services.AddSingleton<IssuedCredentials>();
         services.AddSingleton<MediaLinkSigner>();

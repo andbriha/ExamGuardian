@@ -1,7 +1,7 @@
 <div class="page-heading">
   <div>
     <h2>Live monitoring</h2>
-    <p>Exams with unfinished attempts appear here automatically.</p>
+    <p>Open waiting rooms and active exams refresh every 10 seconds.</p>
   </div>
   <a class="secondary" routerLink="/exams">All exams</a>
 </div>
@@ -19,6 +19,13 @@
         </div>
         <h3>{{ exam.title }}</h3>
         <p>{{ exam.groupName }}</p>
+        @if (exam.lobbyOpen) {
+          <h4>Waiting room · starts {{ exam.startTime | date:'shortTime' }}</h4>
+          <details>
+            <summary>Verified and present ({{ exam.lobbyStudents.length }})</summary>
+            <ul>@for (name of exam.lobbyStudents; track $index) { <li>{{ name }}</li> }</ul>
+          </details>
+        } @else {
         <div class="meta">
           <span>Unfinished attempts</span
           ><strong>{{ exam.activeStudents }} of {{ exam.totalStudents }}</strong>
@@ -31,11 +38,12 @@
         <a class="action" [routerLink]="['/monitor', exam.id]"
           >Monitor sessions <svg aria-hidden="true"><use href="ui.svg#arrow" /></svg
         ></a>
+        }
       </article>
     } @empty {
       <div class="surface blank">
-        <h3>No unfinished attempts</h3>
-        <p>When a student starts an exam, you can open their session here.</p>
+        <h3>No open waiting rooms or exams</h3>
+        <p>Scheduled exams appear here when their waiting room or exam opens.</p>
       </div>
     }
   </div>

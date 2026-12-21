@@ -1,0 +1,137 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "One exam, two perspectives"
+---
+
+import ExamMoment from '../../components/ExamMoment.astro'
+
+# One exam, two perspectives
+
+<div class="story-lead">
+  <img src="/story/geometry.webp" alt="Over Maya’s shoulder, the laptop shows a timed geometry question. She calculates two side lengths on paper." width="1320" height="880" />
+  <div>
+    <p>Maya has 52 minutes left in her geometry exam. Question 4 is open in the desktop app. Her answer box is still empty, but she’s already working.</p>
+    <p>Her teacher, Daniel, sees her look down. <a href="#the-glance">See what he can check</a> or start with the rules he set a week earlier.</p>
+  </div>
+</div>
+
+<small>An illustrated example. The view over Maya’s shoulder shows her perspective. The exam uses two cameras, one for her face and one for her desk. For actual screenshots, see the <a href="/tutorials">teacher panel tutorials</a>.</small>
+
+## The rules
+
+Daniel wants to see how students prove that two sides of a triangle are equal. He gives them space to work out the distances by hand. He allows a blank sheet and a pencil, rules out phones, and asks everyone to type their reasoning into a written response.
+
+In ExamGuardian, Daniel prepares the class in his browser. Each student gets an individual login, and Daniel enrolls a reference photo for the identity check. He chooses the questions, the time limit and the permitted materials. Allowing paper requires a second camera for the desk. He also chooses to record the screen so he can check what the app displayed if a question is disputed. He leaves the optional gaze estimate off. He expects students to look down while they work.
+
+This choice has a cost. Students need two working cameras and a way to mount one. The school needs space for the recordings. Daniel sends the [equipment instructions](/docs/07-student-portal#position-two-cameras-for-paper-exams) early and offers a practice run. A student who cannot meet the requirements needs an arrangement with the school before exam day.
+
+**Why host it at school?** The institution runs the services and controls access to answers, reference photos and recordings. Someone there also has to maintain the server, protect backups, explain who may see the material and decide when it should be deleted. [Check those responsibilities](/docs/01-system-context#before-collecting-real-student-data) before collecting real student data.
+
+## The rehearsal
+
+Maya downloads the desktop app from her school. The preview shows a clear face and a perfect rectangle of paper. Then she starts writing. Her forearm covers the pencil tip.
+
+She moves the desk camera to the side opposite her writing hand. She draws a line, reaches for the keyboard and looks back down. This time the front view keeps her head in frame and the desk view shows the path of her hands.
+
+That small movement is the point of the rehearsal. The app can check light levels in the image, page edges and, on supported devices, open palms. It cannot promise that tomorrow’s recording will show every object. The [two-camera check](/docs/07-student-portal#desk-camera-check) lets Maya adjust the view before using an attempt.
+
+## The start
+
+**08:45 · The waiting room opens.** Daniel set a 15-minute lead time. Maya signs in, checks her devices and follows the identity prompts. The system compares her face with the photo Daniel enrolled. The class can prepare without seeing the questions early.
+
+**09:00 · The exam begins.** After a fresh face check and admission, Maya sees the questions. The school server keeps the deadline. Joining this one-hour exam at 09:10 would leave 50 minutes.
+
+Daniel opens [Live monitoring](/guide#4-monitor-the-attempt). He can see who has started, check connection status and open recordings as clips arrive. If a student asks to continue after a shutdown, he can review the request there.
+
+**Where does AI help?** Daniel cannot watch every desk for an hour. A check can point him to a few seconds of video where a phone may be visible. He can replay those seconds and check the object himself. The checks use samples. A slow connection can delay what he sees, and a short event can happen between samples.
+
+## The glance
+
+<figure class="story-task">
+  <img src="/story/geometry.webp" width="1320" height="880" alt="Over Maya’s shoulder, the exam timer shows 52 minutes left as she starts her calculations." />
+  <figcaption>
+    <b>09:08 · Qt student app · Question 4 of 8</b>
+    <strong>A(−3, 0), B(3, 0), C(0, 4)</strong>
+    <span>Prove that ABC is isosceles.</span>
+    <small>Written response · Paper allowed · No phones</small>
+  </figcaption>
+</figure>
+
+<ExamMoment />
+
+In Maya’s exam, Daniel sees her using the pencil. In his browser, **Desk → Paper changes** can help Daniel find the moment she writes, if recorded analysis is enabled. He can pause both views or replay the surrounding seconds.
+
+The question number tells him what was open. Maya could still have been finishing Question 3 on paper. The software detects changes to the sheet. It does not read the equations or compare them with the typed answer. [See how the player handles a question change](/docs/review-evidence#review-a-question).
+
+## The typed answer
+
+**09:09:24 · Maya returns to the keyboard.** From either A or B, the horizontal distance to C is 3 units and the vertical distance is 4. Maya uses the Pythagorean theorem twice and types her proof into the answer box.
+
+<figure class="story-answer">
+  <img src="/story/answer.webp" width="1140" height="760" loading="lazy" alt="Maya types her proof in the desktop app. The timer reads 50:36 and the pencil rests on her notes." />
+  <figcaption>
+    <strong>Maya’s written response</strong>
+    <span>AC² = 3² + 4² = 25</span>
+    <span>BC² = 3² + 4² = 25</span>
+    <span>AC = BC = 5, so ABC is isosceles.</span>
+  </figcaption>
+</figure>
+
+She checks that the app confirms the save before moving on. The answer reaches the school server as text. Daniel can grade it even if the screen recording is off. When enabled, that recording also lets him replay what appeared on the display.
+
+## The interruption
+
+**09:23 · The connection drops.** Maya is working on a later question. Her proof for Question 4 is safe, but the school server has yet to receive the last sentence of her new answer. What she does next matters.
+
+<div class="story-choices">
+<details>
+  <summary>What if Maya keeps the app open?</summary>
+  <p>In this story the cameras keep working and the laptop has disk space. The app keeps the draft and queues recordings locally. Maya stays in view. When the connection returns, she checks for a save confirmation. Daniel can review uploaded clips later. He could not see the missing interval live.</p>
+</details>
+
+<details>
+  <summary>What if the laptop shuts down?</summary>
+  <p>Recording stops. Maya signs in again and can request permission to continue, explaining what happened. Daniel checks the available evidence and records a reason for his decision. If he approves, Maya verifies again and works within the original deadline. Nothing can recreate the missing video.</p>
+</details>
+
+<details>
+  <summary>What if the deadline passes first?</summary>
+  <p>The server uses the answers it received in time. A later recording can help explain what happened. It cannot add the sentence that stayed on the laptop to the graded answer.</p>
+</details>
+
+</div>
+
+Maya keeps the app open. At 09:25 she gets a save confirmation. Daniel sees the delayed desk footage later. [Follow the recovery rules](/docs/08-runtime-view#if-the-connection-fails) for the other outcomes.
+
+## The decision
+
+**09:52 · Maya submits.** The last video is still uploading. Daniel opens **Reports → Grade responses** in the Angular teacher panel. He can already read the proof Maya entered in the desktop app.
+
+<figure class="story-ending">
+  <img src="/story/teacher.webp" width="1140" height="760" loading="lazy" alt="Daniel reviews Maya’s typed proof in Written responses and enters 3 points out of 3." />
+  <figcaption>Daniel gives Maya 3 out of 3 for the proof. See the <a href="/guide#written-responses-and-instructor-grading">grading steps and a real screenshot</a>.</figcaption>
+</figure>
+
+He keeps three questions separate.
+
+1. **Did she explain the geometry?** Daniel awards one point for each correct calculation and one for explaining why equal sides make the triangle isosceles. He chose this marking scheme. The paper recording earns no points.
+2. **Can he review the attempt?** He checks that the required recordings arrived and that the relevant moments are visible. A complete file can contain a covered lens.
+3. **Was a rule broken?** He checks any observations against the rules. In this example the footage shows permitted calculations. If a reviewer had only the face view, the honest description would be “looked down, activity out of view.”
+
+**10:06 · Daniel finishes the review.** All required clips have arrived. Daniel has checked the interruption and resolved the observations. He accepts the attempt and [records his reason](/guide#5-review-and-record-the-outcome). The note describes the visible work and the rule he applied.
+
+> Paper was allowed. At 09:08 both hands and the calculations are visible. The delayed desk recording covers the connection loss. I reviewed that interval and saw no prohibited device in either view.
+
+Maya’s mark reflects her proof. If she asks why the pause drew attention, Daniel can show which part of the work he checked and why he accepted it.
+
+## A different class
+
+- **A short quiz.** If students need no paper, one camera may suffice. Decide whether the display needs recording. Enable **Log question activity** to review visits and saves without a desk camera or gaze calibration. [Compare what remains visible](/docs/review-evidence#without-a-screen-recording).
+- **A language exam.** Attach a listening clip to a question. The microphone may pick up the speakers. Check the recording around a speech signal before attributing a voice to another person. [Set up listening questions](/guide#listening-and-multiple-answers).
+- **A task where authorship matters.** Ask for an intermediate step in the submitted work. A phone outside both camera views can go unseen. If the assessment requires a fully controlled room, arrange supervised premises.
+
+## Try it yourself
+
+**Teaching or sitting an exam?** Walk through [how to review an answer](/docs/review-evidence) or [prepare your equipment](/docs/07-student-portal). To try both sides on a new installation, [run a practice exam](/docs/first-run).
+
+**Building the system?** Follow [the same paper activity through the code](/docs/code#follow-the-triangle). Two separate records meet in the teacher’s browser. Keeping them separate until then is what lets the software say “question unknown” when part of the story is missing.

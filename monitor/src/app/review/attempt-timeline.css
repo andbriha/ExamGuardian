@@ -1,0 +1,18 @@
+section { --label: 76px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+header, .axis { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+header { font-size: 14px; color: var(--ink); }
+.axis { margin: 10px 0 2px var(--label); }
+.tracks { position: relative; }
+.row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); align-items: center; min-height: 23px; }
+.rail { position: relative; height: 22px; cursor: crosshair; overflow: hidden; background: linear-gradient(#e8eef4, #e8eef4) center / 100% 12px no-repeat; }
+canvas { display: block; width: 100%; height: 22px; }
+button { background: transparent; border: 0; color: var(--accent); font: inherit; font-weight: 600; padding: 6px 0; cursor: pointer; text-align: left; }
+button:disabled { opacity: .5; cursor: default; }
+button:enabled:hover { text-decoration: underline; }
+.moments { display: grid; max-height: 160px; overflow: auto; }
+.cursor { position: absolute; inset: 0 0 0 var(--label); pointer-events: none; }
+.cursor b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); box-shadow: 0 0 0 1px #fff; }
+input { display: block; width: calc(100% - var(--label) + 14px); margin: 3px 0 7px calc(var(--label) - 7px); cursor: pointer; }
+.context { color: var(--ink); font-weight: 600; }
+summary { cursor: pointer; }
+details, p { margin-top: 6px; }

@@ -1,3 +1,4 @@
+import { Confirmation } from '../../../confirmation';
 import { afterNextRender, DestroyRef, inject, Injector } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
@@ -15,11 +16,12 @@ import { SessionService, ExamSessionDto } from '../../../services/session.servic
 @Component({
   selector: 'app-reports-hub',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, GradeExportComponent, GroupResultsComponent],
+  imports: [Confirmation, CommonModule, RouterModule, FormsModule, GradeExportComponent, GroupResultsComponent],
   templateUrl: './reports-hub.html',
   styleUrl: './reports-hub.css',
 })
 export class ReportsHubComponent implements OnInit {
+  @ViewChild(Confirmation) private confirmation!: Confirmation;
   private readonly injector = inject(Injector);
 
   private focusAfterRender(id: string, fallback?: string) {
@@ -84,48 +86,47 @@ export class ReportsHubComponent implements OnInit {
   }
 
   confirmMarks() {
-    if (
-      this.validMarks &&
-      confirm(
-        'Save final marks for ' + this.review?.studentName + '? These marks cannot be edited.',
-      )
-    ) {
-      this.gradeWritten();
-    }
+    const review = this.review;
+    if (!review || !this.validMarks) return;
+    this.confirmation.ask({
+      title: 'Save final marks?', message: `Marks for ${review.studentName} cannot be edited after saving.`,
+      action: 'Save marks'
+    }, () => { if (this.review === review) this.gradeWritten(); });
   }
 
   confirmDecision() {
-    if (
-      this.reviewVerdict === 'Retake' &&
-      !confirm(
-        'Fail this attempt and permanently close access to this exam for ' +
-          this.review?.studentName +
-          '?',
-      )
-    )
-      return;
-    this.saveReview();
+    if (this.reviewVerdict !== 'Retake') return this.saveReview();
+    const review = this.review;
+    this.confirmation.ask({
+      title: 'Fail this attempt?', message: `${review?.studentName} will permanently lose access to this exam.`,
+      action: 'Fail and close access', destructive: true
+    }, () => { if (this.review === review && this.reviewVerdict === 'Retake') this.saveReview(); });
   }
 
   refreshReview() {
-    if (!this.review || this.reviewSaving) return;
-    if (
-      this.responses.some((row) => row.mark != null) &&
-      !confirm('Refresh and discard unsaved marks?')
-    )
-      return;
-    this.openReview(String(this.review.id));
+    const review = this.review;
+    if (!review || this.reviewSaving) return;
+    const refresh = () => { if (this.review === review) this.openReview(String(review.id)); };
+    if (!this.responses.some(row => row.mark != null)) return refresh();
+    this.confirmation.ask({
+      title: 'Refresh this attempt?', message: 'Unsaved marks will be discarded.',
+      action: 'Discard and refresh', destructive: true
+    }, refresh);
   }
 
   returnToReport() {
     if (this.reviewSaving) return;
-    const dirty =
-      this.reviewNotes.trim() ||
-      this.reviewVerdict ||
-      this.responses.some((row) => row.mark != null);
-    if (dirty && !confirm('Discard unsaved marks and decision notes?')) return;
-    this.reviewError = '';
-    this.closeReview();
+    const review = this.review;
+    const close = () => {
+      if (this.review !== review) return;
+      this.reviewError = '';
+      this.closeReview();
+    };
+    if (!this.reviewNotes.trim() && !this.reviewVerdict && !this.responses.some(row => row.mark != null)) return close();
+    this.confirmation.ask({
+      title: 'Leave this attempt?', message: 'Unsaved marks and decision notes will be discarded.',
+      action: 'Discard changes', destructive: true
+    }, close);
   }
 
   gradeWritten() {
@@ -308,7 +309,11 @@ export class ReportsHubComponent implements OnInit {
 
   private reportRequest?: Subscription;
   readonly verdictLabel = verdictLabel;
-  readonly downloadReport = printAttempt;
+  printError = '';
+  downloadReport(attempt: ExamSessionDto) {
+    this.printError = attempt.isFinished && !printAttempt(attempt)
+      ? 'Allow pop-ups for this site to open the printable report.' : '';
+  }
 
   loadReports(): void {
     this.reportRequest?.unsubscribe();

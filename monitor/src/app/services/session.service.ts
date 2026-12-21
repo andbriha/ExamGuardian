@@ -1,14 +1,18 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface ExamSessionDto {
+  recordScreen?: boolean;
+  estimateGaze?: boolean;
+  recordQuestionActivity?: boolean;
   requireDeskCamera?: boolean;
   id: number;
   reviewVersion?: string;
   identityVerificationSkipped?: boolean;
   studentId: string;
+  correctiveGlassesAllowed?: boolean | null;
   studentName: string;
   examId: number;
   examTitle: string;
@@ -35,9 +39,13 @@ export interface ExamSessionDto {
 }
 
 export type LiveAttempt = Pick<ExamSessionDto,
-  'id' | 'examId' | 'studentId' | 'studentName' | 'isFinished' | 'evidenceStatus' | 'violationCount'
+  'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount'
 > & {
   status?: string;
+  lateAnswerCount?: number;
+  deadlineUtc?: string;
+  startTime?: string;
+  endTime?: string;
   lastSeenAt: string | null;
   lastAnalysisAt: string | null;
   lastAudioAt: string | null;
@@ -72,13 +80,16 @@ export class SessionService {
   getLiveAttempts(examId: number): Observable<LiveAttempt[]> {
     return this.http.get<LiveAttempt[]>(`${environment.apiUrl}/Exams/${examId}/live-attempts`);
   }
-  getPreview(id: number): Observable<HttpResponse<Blob>> { return this.http.get(`${this.apiUrl}/${id}/preview`, { responseType: 'blob', observe: 'response' }); }
   appeal(id: number) {
     return this.http.get<{reason: string; at: string; photo?: string}>(`${this.apiUrl}/${id}/interruption`);
   }
   decideAppeal(id: number, allow: boolean, notes: string, at: string) {
     return this.http.post(`${this.apiUrl}/${id}/interruption/decision`, {allow, notes, at});
   }
+  decideExtraTime(id: number, minutes: number, reason: string) {
+    return this.http.post<void>(`${this.apiUrl}/${id}/interruption/extra-time`, {minutes, reason});
+  }
+
   terminate(id: number): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/terminate`, {}); }
   written(id: number) {
     return this.http.get<{id: number; prompt: string; answer: string; maximum: number}[]>(`${this.apiUrl}/${id}/written`);

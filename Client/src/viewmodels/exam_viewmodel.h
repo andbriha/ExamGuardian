@@ -23,6 +23,10 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(ListeningPlayer* listening READ listening CONSTANT)
     Q_PROPERTY(QVariantList questions READ questions NOTIFY examLoaded)
     Q_PROPERTY(int durationSeconds READ durationSeconds NOTIFY examLoaded)
+    Q_PROPERTY(bool recordScreen MEMBER m_recordScreen NOTIFY examLoaded)
+    Q_PROPERTY(QString disconnectPolicy MEMBER m_disconnectPolicy NOTIFY examLoaded)
+    Q_PROPERTY(bool recordQuestionActivity MEMBER m_recordQuestionActivity NOTIFY examLoaded)
+    Q_PROPERTY(bool estimateGaze MEMBER m_estimateGaze NOTIFY examLoaded)
     Q_PROPERTY(bool requireDeskCamera READ requireDeskCamera NOTIFY examLoaded)
     Q_PROPERTY(bool allowDigitalScratchpad READ allowDigitalScratchpad NOTIFY examLoaded)
     Q_PROPERTY(QString examTitle READ examTitle NOTIFY examLoaded)
@@ -50,6 +54,7 @@ public:
     Q_INVOKABLE void selectExam(int id) { m_examId = id; m_admissionToken.clear(); emit selectedExamChanged(); }
     Q_INVOKABLE void setAdmissionToken(const QString &token) { m_admissionToken = token; }
     Q_INVOKABLE bool configureServer(const QString &url);
+    Q_INVOKABLE void noteAnswerEdit(int id) { if (durationSeconds() > 0) m_editTimes[QString::number(id)] = elapsedSeconds(); }
     Q_INVOKABLE void saveAnswers(const QVariantMap &answers);
     Q_INVOKABLE void heartbeat();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
@@ -95,6 +100,8 @@ signals:
     void sessionIdChanged(int sessionId);
     void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
     void examScoreReceived(int score, int totalQuestions);
+    void extensionPending();
+    void extensionGranted();
     void submitFinished(bool success, const QString &message);
     void prohibitedProcessAlert(const QString &processName);
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
@@ -117,6 +124,7 @@ private:
     int m_durationSeconds = 3600;
     QString m_examTitle = "Loading exam...";
     QVariantMap m_savedAnswers;
+    QVariantMap m_editTimes;
     AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
@@ -125,6 +133,11 @@ private:
     QString m_evidenceToken;
     int m_examId = 0;
     bool m_deskCameraReady = false;
+    bool m_recordScreen = true;
+    QString m_disconnectPolicy;
+    bool m_extended = false;
+    bool m_recordQuestionActivity = false;
+    bool m_estimateGaze = false;
     bool m_requireDeskCamera = false;
     bool m_allowDigitalScratchpad = false;
     int m_sessionId = 0;

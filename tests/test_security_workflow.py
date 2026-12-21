@@ -64,6 +64,8 @@ class SecurityWorkflow(unittest.TestCase):
         self.assertEqual([row['id'] for row in rows], [attempt['id']])
         self.assertNotIn('savedAnswers', rows[0])
         self.assertEqual(request(other_live, token=teacher), (200, []))
+        journal = f"/api/video/{attempt['id']}/timeline/questions"
+        self.assertEqual(request(journal, token=teacher)[0], 404)
         grant = f"/api/groups/Security/examiners/{examiner['id']}"
         self.assertEqual(request(grant, 'PUT', {}, self.admin)[0], 204)
         body = {'title': 'Live test', 'durationMinutes': 60, 'allowedGroup': 'Security',
@@ -76,7 +78,8 @@ class SecurityWorkflow(unittest.TestCase):
         self.assertEqual(request(live, token=teacher), (200, []))
         self.assertEqual(request(path, token=teacher), (200, [{
             'id': exam_id, 'title': body['title'], 'allowedGroup': 'Security', 'durationMinutes': 60,
-            'activeAttempts': 0, 'totalAttempts': 0
+            'activeAttempts': 0, 'totalAttempts': 0, 'lobbyOpen': False, 'lobbyStudents': [],
+            'scheduledStartTime': request(f'/api/Exams/{exam_id}', token=teacher)[1]['scheduledStartTime']
         }]))
         status, cards = request(path, token=self.admin)
         self.assertEqual(status, 200)

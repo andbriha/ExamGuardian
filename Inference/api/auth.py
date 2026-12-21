@@ -56,7 +56,7 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Security(secur
         if role != "Student":
             raise HTTPException(403, "Student access required")
         require_login_session(user_id, str(UUID(payload["sid"])))
-        return {"id": user_id, "login": payload.get("login", "")}
+        return {"id": user_id, "sid": str(UUID(payload["sid"])), "login": payload.get("login", "")}
     except jwt.PyJWKClientConnectionError:
         raise HTTPException(503, "Signing keys unavailable")
     except (jwt.PyJWKClientError, jwt.InvalidTokenError, ValueError, KeyError):

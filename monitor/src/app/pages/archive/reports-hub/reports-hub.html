@@ -9,14 +9,15 @@
     </button>
   </div>
 
-  <div *ngIf="isLoading" style="text-align: center; padding: 40px; color: #64748b">
+  <div *ngIf="isLoading" class="blank surface" role="status">
     <p>Loading report archive…</p>
   </div>
 
-  <div *ngIf="!isLoading && errorMessage" style="text-align: center; padding: 40px; color: #ef4444">
+  <div *ngIf="!isLoading && errorMessage" class="blank surface" role="alert">
     <p>{{ errorMessage }}</p>
   </div>
 
+  <p role="alert" *ngIf="printError">{{ printError }}</p>
   <p *ngIf="reviewSuccess" role="status">{{ reviewSuccess }}</p>
   <app-group-results
     [hidden]="!!errorMessage || !!review"
@@ -111,7 +112,7 @@
         </div>
         <p *ngIf="hasResumed" role="status">
           The attempt was reopened. Check the interruption times in the history and review the
-          camera and screen recordings. Close access if the student left or closed the client
+          required recordings. Close access if the student left or closed the client
           without an approved exception. A network interruption alone does not invalidate continuous
           recordings.
         </p>
@@ -132,7 +133,7 @@
         </select>
         <label *ngIf="needsRecordingCheck">
           <input type="checkbox" [(ngModel)]="recordingChecked" [disabled]="reviewSaving" /> I
-          checked the camera and screen recordings, including flagged clips and approved
+          checked the required recordings, including flagged clips and approved
           interruptions.
         </label>
         <p *ngIf="reviewVerdict === 'Retake'" class="warning" role="status">
@@ -204,3 +205,4 @@
   }
   <app-grade-export [hidden]="!!review" />
 </div>
+<app-confirmation />

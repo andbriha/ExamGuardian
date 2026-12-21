@@ -30,11 +30,11 @@ export const tutorials: Tutorial[] = [
   },
   {
     tab: 'Monitoring',
-    height: 850,
+    height: 1100,
     title: 'Monitor a session',
-    description: 'Find a student, check the latest camera update and review signals alongside the screen and camera recordings.',
+    description: 'At 0:29 the face recording has a gap. Check the same moment on the desk and screen tracks, then compare it with the question journal.',
     image: '/guides/live-monitor.png',
-    alt: 'Session list, recording player awaiting the first clip and review queue',
+    alt: 'A gap in the face track at 0:29 with desk and screen recordings available',
     guide: '/guide#4-monitor-the-attempt',
   },
   {

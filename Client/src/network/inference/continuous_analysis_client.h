@@ -1,4 +1,5 @@
 #pragma once
+#include <QVariantList>
 
 #include "inference_transport.h"
 #include <QPointer>
@@ -11,6 +12,8 @@ public:
     explicit ContinuousAnalysisClient(InferenceTransport &transport, QObject *parent)
         : QObject(parent), m_transport(transport) {}
 
+    bool gazeEnabled = false;
+    void calibrationFrame(const QImage &image, int examId, int ticket);
     void setSessionId(int sessionId);
     void startContinuousAnalysis();
     void stopContinuousAnalysis();
@@ -18,10 +21,14 @@ public:
     void sendFrameForContinuousAnalysis(const QVideoFrame &frame, int relativeSec);
 
 signals:
+    void calibrationSample(int ticket, const QVariantList &features, const QString &quality);
+    void gazeReference(int seconds, const QImage &image);
+    void gazeSample(int seconds, const QVariantList &features);
     void continuousAnalysisFinished(bool success, const QString &message);
     void violationDetected(const QString &violationType);
 
 private:
+    QPointer<QNetworkReply> m_calibration;
     InferenceTransport &m_transport;
     void flushContinuousAudio();
     QQueue<QPair<QByteArray, int>> m_audioQueue;

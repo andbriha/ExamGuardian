@@ -32,6 +32,9 @@ public sealed class RetentionMaintenance(AppDbContext db, IWebHostEnvironment en
             var directory=Path.GetFullPath(Path.Combine(root,id.ToString()));
             if (!directory.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.Ordinal)) throw new InvalidOperationException("Invalid retention target.");
             DeleteIfPresent(Path.Combine(directory, "interruption.jpg"));
+            var timeline = Path.Combine(directory, "timeline");
+            if (Directory.Exists(timeline))
+                foreach (var file in Directory.EnumerateFiles(timeline, "*.json*")) DeleteIfPresent(file);
             // Preserve sidecars containing hashes/timing; remove media only.
             foreach (var folder in new[] {directory,Path.Combine(directory,"screen"),Path.Combine(directory,"desk")})
                 if (Directory.Exists(folder)) foreach (var file in Directory.GetFiles(folder,"chunk_*.mp4")) DeleteIfPresent(file);
@@ -45,6 +48,8 @@ public sealed class RetentionMaintenance(AppDbContext db, IWebHostEnvironment en
                 if (session.AdmissionId is not null && System.Text.RegularExpressions.Regex.IsMatch(session.AdmissionId,@"^[a-zA-Z0-9_-]{16,128}$")) DeleteIfPresent(Path.Combine(images,"references",session.AdmissionId+".jpg"));
                 foreach (var eventId in session.Violations.Select(v => v.EventId)) DeleteIfPresent(Path.Combine(images,"evidence",eventId+".jpg"));
             }
+            session.LateAnswersJson = null;
+            session.AnswerReceiptsJson = null;
             session.EvidenceStatus="Expired"; session.EvidenceClientId=null;
             await db.SaveChangesAsync(); await tx.CommitAsync();
             Console.WriteLine($"Media expired for session {id}; answers, score and review history retained.");

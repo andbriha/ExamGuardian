@@ -18,10 +18,12 @@ Page {
     }
     function startMs(exam) { return Date.parse(exam.scheduledStartTime) }
     function endMs(exam) { return Date.parse(exam.scheduledEndTime) }
-    function canStart(exam) { return !!exam && nowMs >= startMs(exam) && nowMs < endMs(exam) && !errorText }
+    function lobbyMs(exam) { return startMs(exam) - (exam.lobbyMinutes || 0) * 60000 }
+    function canStart(exam) { return !!exam && nowMs >= lobbyMs(exam) && nowMs < endMs(exam) && !errorText }
     function dateText(value) { return Qt.formatDateTime(new Date(value), "dd.MM.yyyy HH:mm t") }
     function statusText(exam) {
         if (nowMs < startMs(exam)) {
+            if (nowMs >= lobbyMs(exam)) return qsTr("Waiting room open")
             let minutes = Math.ceil((startMs(exam) - nowMs) / 60000)
             return minutes > 60 ? "Scheduled" : "Starts in " + minutes + " min."
         }
@@ -115,6 +117,7 @@ Page {
                     }
                     Label {
                         text: page.dateText(card.modelData.scheduledStartTime) + "  –  " + page.dateText(card.modelData.scheduledEndTime)
+                              + (card.modelData.lobbyMinutes ? qsTr(" · Waiting room from %1").arg(page.dateText(page.lobbyMs(card.modelData))) : "")
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                         color: "#304b66"
@@ -129,6 +132,14 @@ Page {
                         }
                     }
                     Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        color: "#526b83"
+                        text: (card.modelData.recordScreen === false ? "Screen recording off" : "Screen recording on")
+                              + (card.modelData.recordQuestionActivity ? "   ·   Question activity logged" : "")
+                              + (card.modelData.estimateGaze ? "   ·   Optional gaze calibration" : "")
+                    }
+                    Label {
                         visible: card.modelData.requireDeskCamera === true
                         text: qsTr("Paper allowed. Two cameras required. Check your face and desk views before starting.")
                         wrapMode: Text.WordWrap
@@ -137,7 +148,7 @@ Page {
                     }
                     Label {
                         visible: card.modelData.allowDigitalScratchpad === true
-                        text: qsTr("Built-in text scratchpad available. Notes are temporary and visible on the screen recording.")
+                        text: qsTr("Built-in text scratchpad available. Notes are temporary and visible if screen recording is enabled.")
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                         color: "#036362"
@@ -147,12 +158,21 @@ Page {
             }
         }
         Label {
+            visible: !!page.chosenExam
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: "#233f59"
+            text: page.chosenExam?.correctiveGlassesAllowed === true
+                ? qsTr("Corrective glasses approved. No smart glasses. Remove or cover mirrors.")
+                : qsTr("No glasses. Ask your examiner in advance if you need corrective glasses. Remove or cover mirrors.")
+        }
+        Label {
             visible: page.needsDesk
             text: cameraCheck.checkedDeskId ? qsTr("Face and desk cameras selected.") : qsTr("Open Check two cameras and confirm both live views to continue.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Next: system checks. Joining late does not extend the exam time." : "The selected exam has not started yet or has already ended. Check the schedule and connection.") : "Select an exam from the list."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+        Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Next: system checks. Joining late does not extend the exam time." : "Entry is closed. Check the waiting room time, exam schedule and connection.") : "Select an exam from the list."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
         AppButton {
             Layout.alignment: Qt.AlignRight
             symbol: "next"

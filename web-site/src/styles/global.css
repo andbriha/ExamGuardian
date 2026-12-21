@@ -31,7 +31,7 @@
 
 body { margin: 0; background: #fff; color: #0f172a; font-family: system-ui, sans-serif; }
 a, summary { -webkit-tap-highlight-color: transparent; }
-a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-offset: 4px; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 3px solid #0284c7; outline-offset: 4px; }
 .skip-link { position: absolute; left: 1rem; top: -5rem; z-index: 20; background: white; padding: .75rem; }
 .skip-link:focus { top: .5rem; }
 .site-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem 3rem; padding: 1.15rem max(1.5rem, calc((100vw - 1240px) / 2)); border-bottom: 1px solid #dce4ed; }
@@ -92,7 +92,12 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 .documentation-article { min-width: 0; padding: 2.5rem 3rem 5rem; }
 @media (max-width: 800px) {
 .documentation-shell { grid-template-columns: 1fr; }
-.documentation-sidebar { border-right: 0; border-bottom: 1px solid #e2e8f0; }
+.site-header { padding: .9rem 1.2rem; gap: .6rem 1.2rem; }
+.site-header nav { font-size: .84rem; gap: .1rem 1rem; }
+.documentation-sidebar { padding: .4rem 1.25rem; border-right: 0; border-bottom: 1px solid #e2e8f0; }
+.chapter-toggle { width: 100%; text-align: left; padding: .55rem 0; cursor: pointer; font-size: .92rem; color: #155468; font-weight: 650; }
+.chapter-toggle::after { content: "+"; float: right; }
+.chapter-toggle[aria-expanded=true]::after { content: "−"; }
 .documentation-sidebar .sidebar-group { margin: .15rem 0; }
 .documentation-article { padding: 2rem 1.25rem 4rem; }
 }
@@ -101,3 +106,33 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #0284c7; outline-off
 .docs-content .guide-example { margin: 1.5rem 0; }
 .guide-example img { display: block; width: 100%; height: auto; border: 1px solid #cbd5e1; border-radius: .6rem; }
 .guide-example figcaption { margin-top: .55rem; color: #475569; font-size: .92rem; }
+
+/* The opening and closing illustrations belong to the fictional exam. */
+.story-lead { display: grid; grid-template-columns: 1fr 1.05fr; gap: 1.6rem; margin: 1.6rem 0 .65rem; align-items: center; }
+.story-lead img, .story-ending img, .story-answer img { width: 100%; border-radius: .9rem; }
+.story-lead p:first-child { font-size: 1.14rem; line-height: 1.55; color: #163648; margin-top: 0; }
+.story-lead p:last-child { margin-bottom: 0; }
+.story-ending, .story-answer { margin: 1.5rem auto; max-width: 40rem; }
+.story-ending figcaption { font-size: .89rem; line-height: 1.55; color: #486077; margin-top: .6rem; }
+@media (max-width: 650px), (min-width: 801px) and (max-width: 1040px) {
+  .story-lead { grid-template-columns: 1fr; gap: 1rem; }
+  .story-lead img { max-height: 24rem; object-fit: contain; }
+}
+.story-task, .story-answer figcaption { margin: 1rem 0; padding: 1rem 1.25rem; border: 1px solid #c8deda; background: #f3faf8; border-radius: .8rem; color: #102c44; line-height: 1.5; }
+.story-task { display: grid; grid-template-columns: 36% 1fr; align-items: center; padding: 0; overflow: hidden; }
+.story-task img { width: 100%; }
+.story-task figcaption { padding: .85rem 1.2rem; }
+.story-task small { display: block; margin-top: .6rem; color: #465c70; }
+@media (max-width: 640px), (min-width: 801px) and (max-width: 940px) {
+  .story-task { grid-template-columns: 1fr; }
+  .story-task img { max-height: 16rem; object-fit: contain; }
+  .story-task figcaption { padding: .8rem; }
+}
+.story-task b, .story-answer strong { display: block; font-weight: 650; color: #07695f; font-size: .89rem; margin-bottom: .5rem; }
+.story-task span, .story-answer span { display: block; }
+.story-task strong { font-size: 1.1rem; }
+.story-choices { margin-block: 1.35rem; border-top: 1px solid #cadede; }
+.story-choices details { border-bottom: 1px solid #cadede; }
+.story-choices summary { font-weight: 650; padding: .9rem .5rem; color: #07645d; cursor: pointer; }
+.story-choices summary:hover, .story-choices details[open] { background: #f2f8f7; }
+.story-choices details p { padding: 0 1rem 1rem; margin: 0; }

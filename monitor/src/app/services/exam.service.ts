@@ -28,6 +28,11 @@ export interface ExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  lobbyMinutes?: number;
+  recordScreen?: boolean;
+  estimateGaze?: boolean;
+  disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';
+  recordQuestionActivity?: boolean;
   requireDeskCamera?: boolean;
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
@@ -49,11 +54,15 @@ export interface ActiveExamSummary {
   title: string;
   allowedGroup: string | null;
   durationMinutes: number;
+  lobbyOpen?: boolean;
+  lobbyStudents?: string[];
+  scheduledStartTime?: string;
   activeAttempts: number;
   totalAttempts: number;
 }
 
 export interface CreateExamDto {
+  glassesStudentIds?: string[];
   title: string;
   description?: string;
   scheduledStartTime?: string;
@@ -65,6 +74,11 @@ export interface CreateExamDto {
   maxAttempts?: number;
   allowedGroup?: string;
   allowedObjects?: string[];
+  lobbyMinutes?: number;
+  recordScreen?: boolean;
+  estimateGaze?: boolean;
+  disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';
+  recordQuestionActivity?: boolean;
   requireDeskCamera?: boolean;
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;

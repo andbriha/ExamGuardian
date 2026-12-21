@@ -1,0 +1,38 @@
+<section class="surface">
+  <header>
+    <div>
+      <h3>Student results</h3>
+      <p>Latest attempt for every student in the group, regardless of table filters.</p>
+    </div>
+    <button class="secondary" (click)="prepare()" [disabled]="busy || !examId">
+      {{ busy ? 'Preparing…' : preview ? 'Refresh preview' : 'Prepare group PDF' }}
+    </button>
+  </header>
+  @if (error) { <p role="alert">{{ error }}</p> }
+  @if (preview; as report) {
+    <h4>{{ report.exam }} · {{ report.group }}</h4>
+    <div class="summary">
+      <span>Students <strong>{{ report.students.length }}</strong></span>
+      <span>Accepted grades <strong>{{ approved }}</strong></span>
+      <span>Average out of 100 <strong>{{ (average | number:'1.0-2') ?? '—' }}</strong></span>
+    </div>
+    <div class="scroll">
+      <table class="roster-table">
+        <thead><tr><th>Student</th><th>Status</th><th>Points by category</th><th>Grade / 100</th></tr></thead>
+        <tbody>
+          @for (s of report.students; track $index) {
+            <tr><td>{{ s.name }}</td><td>{{ s.status }}</td>
+              <td>@for (c of s.categories; track c.category) {
+                <div>{{ c.category }} · {{ c.earned }} / {{ c.maximum }}</div>
+              } @empty { — }</td>
+              <td><strong>{{ (s.grade | number:'1.0-2') ?? '—' }}</strong></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p>Only accepted grades count toward the average. A dash means no mark is available.</p>
+    <button class="action" (click)="download()" [disabled]="busy || !approved">Download results PDF</button>
+    @if (!approved) { <p>Accept at least one result before downloading.</p> }
+  }
+</section>

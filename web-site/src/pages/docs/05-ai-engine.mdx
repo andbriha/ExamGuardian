@@ -35,7 +35,18 @@ Qt checks camera freshness every second. It sends at most one live frame at a ti
 
 Qt skips one capture tick when the server requests two seconds or refuses a frame with HTTP 429. It counts from the original capture tick. If the reply already took a second, the client can send the next available frame without an extra pause. A missing or invalid recommendation restores the normal one-second interval. A new session starts at the normal rate.
 
-Only live camera analysis slows down. Audio, identity verification and video recording keep their own schedules. A short event may fall between samples. Review the recording when a live preview is incomplete. See [measured trade-offs](/docs/performance#adaptive-camera-sampling).
+Only live camera analysis slows down. Audio, identity verification and video recording keep their own schedules. A short event may fall between samples. Review the recording for context between samples. See [measured trade-offs](/docs/performance#adaptive-camera-sampling).
+
+### Waiting room and verification load
+
+Deploy the **ExamLobby** database migration, Core, Inference, Angular and Qt together. Existing exams and API requests that omit `lobbyMinutes` keep early entry disabled. The teacher form defaults to 15 minutes and accepts integers from 0 through 60.
+
+1. Qt requests protocol 4 with `lobby=true`. Core checks the assigned group, attempt eligibility and server time via the internal lobby endpoint. The initial challenge still expires after four minutes.
+2. If verification began before opening, Inference moves a completed challenge to the lobby. It binds the challenge to the authenticated login and stores its state in SQLite. The client holds the challenge ID in memory. It receives no admission token at this point.
+3. Qt sends a fresh camera sample roughly every five seconds. Inference checks pose and quality, repeats identity and anti-spoof checks about once a minute, and requires re-verification after a gap over 35 seconds. The teacher list uses a 25-second in-memory presence cache on one Core instance. It may temporarily lose entries after a restart or across replicas. This cache cannot grant access.
+4. Once Core reports that the exam is open, Inference requires a fresh frontal match and anti-spoof check before consuming the challenge and issuing the normal two-minute admission. Core rechecks the exam window when creating the attempt. The development identity bypass waits for opening without reporting verified presence.
+
+Each Inference process admits at most one pending or active visual verification request per student. The shared queue remains bounded. Qt backs off on overload, honors the numeric retry delay and adds jitter. Challenge and frame requests allow eight consecutive retries. Audio gaps clear buffered speech so disconnected fragments cannot form a single phrase. Rehearse the simultaneous final check on your hardware. Existing live sampling measurements do not establish admission capacity.
 
 ## Recorded review
 
@@ -44,7 +55,7 @@ With `RECORDING_REVIEW=1`, Core queues validated face and desk clips. Inference 
 | Stream | Job for session 42, clip 5 | What the worker checks |
 | --- | --- | --- |
 | Face | `42-5.pending` | No face, several faces or an unclear image |
-| Desk | `42-desk-5.pending` | A possible cell phone. No face is required in this view. |
+| Desk | `42-desk-5.pending` | Possible phones and, separately, visible changes to paper. No face is required in this view. |
 
 The worker decodes sequentially, samples roughly once per second and combines adjacent samples with the same reason into intervals. The interval starts relative to the clip. Add its start offset to find the moment in the exam. A phone appearing for a fraction of a second may never be sampled.
 
@@ -56,6 +67,12 @@ The worker decodes sequentially, samples roughly once per second and combines ad
 | `clear` | No sampled frame triggered the configured check. Inspect other evidence if there is a concern. |
 
 When recording review is enabled, Core waits for pending checks before acceptance. A flagged or unavailable review requires explicit confirmation that the recording was checked. A desk flag does not automatically deduct marks or close access.
+
+### Why a clear desk clip can have paper markers
+
+A phone interval calls for inspection. A paper marker helps locate work. These outputs can coexist independently. The same clip can have a `clear` phone check and several changes on paper.
+
+In `core/paper_review.py`, the worker looks for a light sheet with four visible corners. It aligns the sheet, filters broad shadow edges and looks for additional dark strokes that persist in a second sample. A large change in page proportions resets the comparison. The reference does not carry into a new clip. A small pencil mark can disappear in compression and a replacement sheet can look like new work. See [the sample cases](/docs/performance#simulated-changes-on-paper) and [how the player uses the result](/docs/code#follow-the-triangle).
 
 ## Resource use
 
@@ -73,6 +90,7 @@ Paths below are relative to `Inference/`. Begin with `api/main.py` for applicati
 | Why is one alert shown for several frames? | `core/episodes.py` → `observe` and `advance` | Inspect capture times, the previous state and which signals were evaluated. |
 | Why does the preview differ from an event image? | `core/video/storage.py` → `FrameStorage.save_preview` and `save_evidence` | The preview can change on the next frame. Evidence is keyed by event ID. |
 | Why has Core received no observation? | `core/outbox.py` → `enqueue`, `deliver_batch`, `status` | Check pending delivery and failures separately from model readiness. |
+| Why does a paper mark appear without a phone warning? | `core/paper_review.py` → `PaperReview.observe`, then `core/recording_review.py` → `inspect_clip` | Check clear page samples, the comparison interval and the separately reported phone intervals. |
 | Why is a recorded review missing? | `core/recording_review.py` → `review_loop`, `process_job`, `inspect_clip`, `sample_reason` | Check the review directory, stream-specific file path and whether the worker can decode enough frames. |
 
 The observation outbox and the [recording job directory](/docs/recording-trace#2-follow-the-files) are separate queues. An empty outbox cannot establish that recording analysis has finished.

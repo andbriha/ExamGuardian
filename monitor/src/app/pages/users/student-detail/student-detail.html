@@ -1,54 +1,41 @@
-<div class="page-wrap" *ngIf="student">
-  <div class="top-nav">
-    <button class="btn-back" routerLink="/students">🡐 Назад до списку</button>
-  </div>
-
-  <div class="detail-grid">
-    <div class="info-side">
-      <div class="profile-header">
-        <div class="avatar-big">👤</div>
-        <div>
-          <h1>{{ student.fullName }}</h1>
-          <span class="badge">{{ student.role || 'Студент' }}</span>
-        </div>
-      </div>
-
-      <div class="creds-card">
-        <h3>Доступи до системи (Qt Client)</h3>
-        <div class="cred-item">
-          <label>Логін</label>
-          <div class="val">{{ student.login }}</div>
-        </div>
-        <div class="cred-item">
-          <label>ID студента</label>
-          <div class="val" style="font-size: 13px; font-family: monospace;">{{ student.id }}</div>
-        </div>
-      </div>
-
-      <div class="status-box active">
-        Статус акаунта: <strong>Активний</strong>
-      </div>
-
-      <button class="btn-danger" (click)="deleteStudent()">Видалити профіль</button>
+<div class="editor">
+  <a routerLink="/students">← Students</a>
+  @if (isLoading) { <p role="status">Loading student profile…</p> }
+  @if (errorMessage) { <p role="alert">{{ errorMessage }}</p> }
+  @if (student; as s) {
+    <h2>{{ s.fullName }}</h2>
+    <p>{{ s.group || 'Ungrouped' }} · {{ s.role || 'Student' }}</p>
+    <div class="form-columns">
+      <section class="surface">
+        <h3>Account details</h3>
+        <dl>
+          <dt>Username</dt><dd>{{ s.login }}</dd>
+          <dt>Student ID</dt><dd>{{ s.id }}</dd>
+          @if (s.isActive != null) { <dt>Account status</dt><dd>{{ s.isActive ? 'Active' : 'Blocked' }}</dd> }
+        </dl>
+        @if (confirmDelete) {
+          <p>Delete this profile permanently?</p>
+          <div class="tools">
+            <button class="secondary" (click)="confirmDelete = false" [disabled]="busy">Cancel</button>
+            <button class="stop-attempt" (click)="deleteStudent()" [disabled]="busy">Confirm deletion</button>
+          </div>
+        } @else {
+          <button class="stop-attempt" (click)="confirmDelete = true" [disabled]="busy">Delete profile</button>
+        }
+      </section>
+      <section class="surface">
+        <h3>Reference photo</h3>
+        @if (photoUrl) {
+          <img [src]="photoUrl" alt="Student reference photo" (error)="clearPhoto()">
+        } @else {
+          <div class="placeholder">{{ s.fullName.slice(0, 2).toUpperCase() }}</div>
+        }
+        <p>Used to verify identity before an exam. Choose a clear JPEG photo up to 4 MB.</p>
+        <input type="file" hidden accept="image/jpeg" #photo (change)="upload(photo)">
+        <button class="secondary" [disabled]="busy || confirmDelete" (click)="photo.click()">
+          {{ photoUrl ? 'Replace photo' : 'Upload photo' }}
+        </button>
+      </section>
     </div>
-
-    <div class="photo-side">
-      <div class="photo-card">
-        <h3>AI Reference Photo</h3>
-        <div class="img-wrap">
-          <img [src]="photoUrl" alt="Reference Photo" (error)="$any($event.target).src = 'https://ui-avatars.com/api/?name=' + student.fullName + '&background=0D8ABC&color=fff&size=200'">
-        </div>
-        <p class="hint">Це еталонне фото використовується нейромережею для біометричної ідентифікації студента під час іспиту.</p>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="page-wrap" *ngIf="isLoading" style="padding: 40px; text-align: center; color: #64748b;">
-  <p>⏳ Завантаження даних студента...</p>
-</div>
-
-<div class="page-wrap" *ngIf="!isLoading && errorMessage" style="padding: 40px; text-align: center; color: #ef4444;">
-  <p>{{ errorMessage }}</p>
-  <button class="btn-back" routerLink="/students" style="margin-top: 16px;">🡐 Повернутися до списку</button>
+  }
 </div>

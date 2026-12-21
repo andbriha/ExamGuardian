@@ -10,7 +10,7 @@ public static class RosterParser
     public static List<RosterRow> Parse(string text)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 200000)
-            throw new ArgumentException("Вставте список або CSV UTF-8 розміром до 200 КБ.");
+            throw new ArgumentException("Paste a list or upload a UTF-8 CSV file up to 200 KB.");
         var first = text.TrimStart('\uFEFF').Split('\n')[0];
         var delimiter = first.Contains('\t') ? "\t" : first.Contains(';') ? ";" : ",";
         using var parser = new TextFieldParser(new StringReader(text.TrimStart('\uFEFF'))) {
@@ -30,20 +30,20 @@ public static class RosterParser
                     if (candidate >= 0) {
                         nameIndex = candidate; loginIndex = Array.FindIndex(headers, h => h is "login" or "username" or "логін" or "логин");
                         if (headers.Any(h => !names.Contains(h) && h is not ("login" or "username" or "логін" or "логин")))
-                            throw new ArgumentException("Підтримуються колонки full_name і username. Групу оберіть над списком.");
+                            throw new ArgumentException("Use full_name and username columns. Select the group above the list.");
                         columns = cells.Length; continue;
                     }
                 }
                 var name = nameIndex < cells.Length ? cells[nameIndex].Trim() : "";
                 var login = loginIndex >= 0 && loginIndex < cells.Length ? cells[loginIndex].Trim().ToLowerInvariant() : "";
-                var error = cells.Length > 2 || (columns > 0 && cells.Length != columns) ? "Неправильна кількість колонок" :
-                    name.Length is < 2 or > 150 || name.Any(char.IsControl) ? "ПІБ: від 2 до 150 символів" :
-                    login.Length > 100 || login.Any(c => !(char.IsAsciiLetterOrDigit(c) || "._-@".Contains(c))) ? "Логін: латинські літери, цифри, . _ - @; до 100 символів" : null;
+                var error = cells.Length > 2 || (columns > 0 && cells.Length != columns) ? "Unexpected number of columns." :
+                    name.Length is < 2 or > 150 || name.Any(char.IsControl) ? "Full names must contain 2 to 150 characters." :
+                    login.Length > 100 || login.Any(c => !(char.IsAsciiLetterOrDigit(c) || "._-@".Contains(c))) ? "Use up to 100 Latin letters, digits or . _ - @ for usernames." : null;
                 result.Add(new(record, name, login, "create", error));
-                if (result.Count > 200) throw new ArgumentException("За один раз можна додати до 200 студентів.");
+                if (result.Count > 200) throw new ArgumentException("Import up to 200 students at a time.");
             }
-        } catch (MalformedLineException) { throw new ArgumentException("Некоректний CSV: перевірте лапки та роздільники."); }
-        if (result.Count == 0) throw new ArgumentException("Список не містить студентів.");
+        } catch (MalformedLineException) { throw new ArgumentException("Invalid CSV. Check quotation marks and separators."); }
+        if (result.Count == 0) throw new ArgumentException("No students found in the list.");
         return result;
     }
 }

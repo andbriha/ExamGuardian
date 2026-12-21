@@ -1,25 +1,34 @@
 import QtQuick
 
 Timer {
+    id: monitor
     required property var processes
     required property var exam
-    property string lastEnvironmentObservation: ""
+    property var previous: ({})
     interval: 5000
     repeat: true
+    onRunningChanged: if (!running) previous = ({})
     onTriggered: {
         processes.runFullScan()
-        let observation = JSON.stringify({spoofed:processes.spoofedProcesses,cameras:processes.virtualCameras,monitors:processes.multipleMonitors,vm:processes.isVmDetected})
-        if (observation !== lastEnvironmentObservation) {
-            if (processes.multipleMonitors) exam.reportEnvironmentObservation("multiple_monitors","Multiple displays detected")
-            if (processes.virtualCameras.length) exam.reportEnvironmentObservation("virtual_camera",processes.virtualCameras.join(", "))
-            if (processes.spoofedProcesses.length) exam.reportEnvironmentObservation("spoofed_process",processes.spoofedProcesses.join(", "))
-            if (processes.isVmDetected) exam.reportEnvironmentObservation("virtual_machine",processes.vmDetails)
-            lastEnvironmentObservation=observation
+        reportChanges()
+    }
+
+    // Keep independent episodes. A new display must not repeat an existing app report.
+    function reportChanges() {
+        const current = {}
+        function report(type, details) {
+            const key = type + ":" + details
+            if (!previous[key] && !current[key]) {
+                if (type === "prohibited_app") exam.reportProhibitedProcess(details)
+                else exam.reportEnvironmentObservation(type, details)
+            }
+            current[key] = true
         }
-        let apps = processes.suspiciousApps
-        if (apps && apps.length > 0) {
-            console.log("[SYSTEM] Prohibited application detected during exam:", apps[0])
-            exam.reportProhibitedProcess(apps[0])
-        }
+        if (processes.multipleMonitors) report("multiple_monitors", "Multiple displays detected")
+        if (processes.isVmDetected) report("virtual_machine", processes.vmDetails)
+        for (const camera of processes.virtualCameras) report("virtual_camera", camera)
+        for (const process of processes.spoofedProcesses) report("spoofed_process", process)
+        for (const app of processes.suspiciousApps) report("prohibited_app", app)
+        previous = current
     }
 }

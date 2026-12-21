@@ -5,6 +5,7 @@ Item {
     id: capture
     required property var targetScreen
     required property bool recording
+    property bool recordScreen: true
     property string faceId: ""
     property string deskId: ""
     property bool previewing: false
@@ -71,7 +72,15 @@ Item {
             onErrorOccurred: (error, message) => capture.failed(qsTr("Desk recording failed. ") + message)
         }
     }
-    VideoOutput { id: deskOutput; visible: false }
+    property Item deskPreview: null
+    readonly property alias deskSink: deskOutput.videoSink
+    VideoOutput {
+        id: deskOutput
+        parent: capture.deskPreview || capture
+        visible: !!capture.deskPreview
+        anchors.fill: parent
+        fillMode: VideoOutput.PreserveAspectFit
+    }
     Connections {
         target: deskOutput.videoSink
         function onVideoFrameChanged() {
@@ -93,7 +102,7 @@ Item {
     CaptureSession {
         screenCapture: ScreenCapture {
             screen: capture.targetScreen
-            active: capture.recording
+            active: capture.recording && capture.recordScreen
             onErrorOccurred: function(error, errorString) {
                 capture.failed("Screen recording unavailable: " + errorString)
             }
@@ -101,6 +110,13 @@ Item {
         recorder: MediaRecorder {
             id: screenWriter
             videoFrameRate: 5
+            encodingMode: MediaRecorder.AverageBitRateEncoding
+            videoBitRate: 500000
+            videoResolution: {
+                const scale = Math.min(1, 1280 / capture.targetScreen.width, 720 / capture.targetScreen.height)
+                return Qt.size(2 * Math.floor(capture.targetScreen.width * scale / 2),
+                               2 * Math.floor(capture.targetScreen.height * scale / 2))
+            }
             onErrorOccurred: function(error, errorString) {
                 capture.failed("Screen recording not confirmed: " + errorString)
             }

@@ -1,0 +1,65 @@
+section {
+  margin: 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+header, .actions, .toggle, nav button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+header {
+  background: var(--paper);
+  padding: 4px 9px;
+}
+button {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+button:focus-visible { outline-offset: -2px; }
+button:hover, button[aria-pressed=true] { background: var(--tint); }
+.toggle {
+  flex: 1;
+  text-align: left;
+  font-weight: 650;
+  flex-wrap: wrap;
+  color: var(--ink);
+}
+small, footer { color: var(--muted); font-size: 12px; font-weight: 400; }
+.review { display: grid; grid-template-columns: 135px minmax(0,1fr); }
+nav, article { padding: 12px; overflow: auto; max-height: 365px; }
+nav { border-right: 1px solid var(--line); padding: 8px; }
+nav button { width: 100%; font-size: 12px; white-space: nowrap; color: var(--muted); }
+nav b { color: var(--ink); }
+nav button[aria-pressed=true] { color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.prompt { margin: 4px 0 10px; font-weight: 600; white-space: pre-wrap; }
+.receipt { margin-bottom: 12px; }
+.answer { margin-bottom: 10px; padding: 8px; border-radius: 6px; background: var(--paper); }
+.answer summary { cursor: pointer; font-weight: 600; }
+.answer p { margin-top: 5px; white-space: pre-wrap; }
+.receipt strong, .time { color: var(--accent); }
+.span { margin: 6px 0; padding-left: 6px; border-left: 2px solid var(--line); }
+.time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.actions { flex-wrap: wrap; padding-left: 6px; gap: 4px; }
+.actions button { font-size: 12px; background: var(--paper); color: var(--ink); }
+.actions button:hover { background: var(--tint); }
+.gap { color: #854907; font-size: 12px; }
+footer, section > p { padding: 9px 14px; border-top: 1px solid var(--line); }
+@container (max-width: 470px) {
+  .review { display: block; }
+  nav { display: flex; border: 0; border-bottom: 1px solid var(--line); }
+  nav button { width: auto; }
+}
+
+.late { display: grid; gap: 8px; padding: 12px; margin: 10px 0; border: 1px solid #eed097; background: #fffbf1; border-radius: 8px; overflow-wrap: anywhere; }
+.late span { white-space: pre-wrap; }
+.late textarea { display: block; width: 100%; margin-top: 4px; padding: 8px; resize: vertical; font: inherit; }
+.late button { border: 1px solid var(--accent); border-radius: 6px; background: white; }
+.late .actions button:first-child { background: var(--accent); color: white; }
+.late button:disabled { opacity: .5; cursor: default; }

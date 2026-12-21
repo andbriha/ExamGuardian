@@ -1,0 +1,56 @@
+@if (model.duration) {
+  <section aria-label="Attempt timeline">
+    <header>
+      <strong>Attempt timeline</strong>
+      <span>{{ time == null ? '—' : stamp(position) }} / {{ stamp(model.duration) }}</span>
+    </header>
+    <div class="axis">
+      <span>0:00</span><span>{{ stamp(model.duration / 2) }}</span><span>{{ stamp(model.duration) }}</span>
+    </div>
+    <div class="tracks" (mouseleave)="preview = undefined">
+      @for (track of model.tracks; track track.label) {
+        <div class="row">
+          <span>{{ track.label }}</span>
+          <div class="rail" (mousemove)="at($event, track)" (click)="at($event, track, true)">
+            <canvas aria-hidden="true" width="1600" height="22" [trackRail]="track" [duration]="model.duration"></canvas>
+          </div>
+        </div>
+      }
+      <div class="cursor">
+        @if (time != null) { <b [style.left.%]="100 * position / model.duration"></b> }
+      </div>
+    </div>
+    <input type="range" min="0" [max]="model.duration" step="0.1" [value]="position"
+           aria-label="Attempt time" [attr.aria-valuetext]="stamp(position)" (input)="scrub(+$any($event.target).value)">
+    <div class="context">
+      @if (preview) { {{ preview }} }
+      @else if (visit; as v) {
+        @if (position <= v.end) { {{ v.label }} · {{ stamp(v.start) }} – {{ stamp(v.end) }} }
+        @else { Current question unknown · Last seen Q{{ v.question }} at {{ stamp(v.end) }} }
+      }
+      @else if (logging) { No question confirmed at this time }
+      @else { Select a track to inspect that moment }
+    </div>
+    <button [disabled]="!position" (click)="replay()">Play from 3s earlier</button>
+    @if (model.marks.length) {
+      <details>
+        <summary>Review moments ({{ model.marks.length }})</summary>
+        <div class="moments">
+          @for (mark of model.marks.slice(0, limit); track $index) {
+            <button (click)="selectMoment(mark)">
+              {{ stamp(mark.start) }}{{ mark.end > mark.start ? ' – ' + stamp(mark.end) : '' }} · {{ mark.label }}
+              {{ mark.observation ? ' · #' + mark.observation.id : ' · Sampled video' }}
+            </button>
+          }
+          @if (limit < model.marks.length) { <button (click)="limit = limit + 20">Show more</button> }
+        </div>
+      </details>
+    }
+    <details>
+      <summary>Reading the tracks</summary>
+      <p>Times start at exam entry. Video bars show timed files. Empty space means no timed data here. The end is the latest known time.</p>
+      <p>AI bars mark clips with sampled frames. Stripes mean pending or unavailable analysis. Orange marks need review. Blue marks show the last server save for each answer.</p>
+    </details>
+    @if (model.untimed) { <p>{{ model.untimed }} clips without timing excluded from the tracks.</p> }
+  </section>
+}

@@ -71,6 +71,14 @@ public class ExamService : IExamService
 
     public async Task<ExamDto> CreateAsync(CreateExamDto dto)
     {
+        // Older clients selected late review implicitly by enabling the journal.
+        var policy = dto.DisconnectPolicy ?? (dto.RecordQuestionActivity ? "Balanced" : "Strict");
+        if (policy == "Balanced" && !dto.RecordQuestionActivity)
+            throw new ArgumentException("Balanced review requires question activity logging.");
+        if (policy is not ("Strict" or "Balanced" or "Lenient"))
+            throw new ArgumentException("Unknown disconnect policy.");
+        if (dto.LobbyMinutes is < 0 or > 60)
+            throw new ArgumentException("The waiting room must open between 0 and 60 minutes before the exam.");
         if (string.IsNullOrWhiteSpace(dto.Title) || dto.DurationMinutes is < 1 or > 480 || dto.Questions.Count == 0 || dto.Questions.Count > 500 || dto.MaxAttempts is < 1 or > 10 || dto.PassingScore is < 0 or > 100)
             throw new ArgumentException("Title, duration and at least one question are required.");
         foreach (var question in dto.Questions) ValidateQuestion(question);
@@ -96,6 +104,12 @@ public class ExamService : IExamService
         {
             Title = dto.Title,
             Description = dto.Description,
+            LobbyMinutes = dto.LobbyMinutes,
+            RecordScreen = dto.RecordScreen,
+            EstimateGaze = dto.EstimateGaze,
+            GlassesStudentIds = dto.GlassesStudentIds.Distinct().ToArray(),
+            DisconnectPolicy = policy,
+            RecordQuestionActivity = dto.RecordQuestionActivity,
             RequireDeskCamera = dto.RequireDeskCamera,
             AllowDigitalScratchpad = dto.AllowDigitalScratchpad,
             RawContent = string.Empty, AllowSpeech = dto.AllowSpeech, FlagHeadMovement = dto.FlagHeadMovement, AllowedObjectsJson = JsonSerializer.Serialize(dto.AllowedObjects.Distinct()),
@@ -137,11 +151,18 @@ public class ExamService : IExamService
         await _unitOfWork.CompleteAsync();
     }
 
-    public async Task<IEnumerable<ExamDto>> GetAvailableAsync()
+    public async Task<IEnumerable<ExamDto>> GetAvailableAsync(Guid? studentId = null)
     {
         var repo = (IExamRepository)_unitOfWork.Repository<Exam>();
         var exams = await repo.GetCatalogAsync();
-        return exams.Select(e => { var dto = MapToDto(e); dto.Questions.Clear(); return dto; });
+        return exams.Select(e =>
+        {
+            var dto = MapToDto(e);
+            if (studentId.HasValue) dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(studentId.Value);
+            dto.Questions.Clear();
+            dto.RawContent = string.Empty;
+            return dto;
+        });
     }
 
     public async Task<ExamDto?> GetForStudentAsync(int id)
@@ -156,6 +177,11 @@ public class ExamService : IExamService
         Id = e.Id,
         Title = e.Title,
         Description = e.Description,
+        LobbyMinutes = e.LobbyMinutes,
+        RecordScreen = e.RecordScreen,
+        EstimateGaze = e.EstimateGaze,
+        DisconnectPolicy = e.DisconnectPolicy,
+        RecordQuestionActivity = e.RecordQuestionActivity,
         RequireDeskCamera = e.RequireDeskCamera,
         AllowDigitalScratchpad = e.AllowDigitalScratchpad,
         RawContent = e.RawContent, AllowSpeech = e.AllowSpeech, FlagHeadMovement = e.FlagHeadMovement, AllowedObjects = JsonSerializer.Deserialize<List<string>>(e.AllowedObjectsJson) ?? new(),
