@@ -3,7 +3,11 @@ layout: ../../layouts/DocsLayout.astro
 title: "Start contributing"
 ---
 
+import QuestionWindow from '../../components/QuestionWindow.astro'
+
 # Find the code behind a feature
+
+New to the system? [Follow a change on a student’s worksheet](#follow-the-triangle) through all four applications, or choose a symptom below.
 
 Start with a behavior you can reproduce. For example, a teacher sees the right score but cannot approve the attempt. The score confirms grading. You still need to check recording coverage, analysis and unresolved observations. Each belongs to a different part of the system.
 
@@ -34,6 +38,32 @@ git grep -n "ExamVM" -- Client/src/main.cpp
 git grep -n "AnswerSync::" -- Client/src/network
 git grep -n "SaveAnswersAsync" -- Core
 ```
+
+## Follow the triangle
+
+In [Maya’s geometry exam](/docs/one-exam#the-glance), the teacher sees a change on paper beside a question number. How did the software know which question the calculations belonged to? **It only knows which question was open.** Two records travel independently and meet in the player.
+
+1. **The student changes questions.** Start at `Client/qml/screens/ExamScreen.qml`. The calls to `timeline.snapshot` reach `QuestionTimeline.qml`. This component batches actions and refreshes context every five seconds for journal and paper exams. `GazeTimeline.qml` adds layout and estimates only with active calibration. An edit event only means the answer changed locally. Follow `AnswerSync` separately for save confirmation.
+2. **The server receives the activity.** Read `Core/Core/Controllers/Proctoring/TimelineController.cs`. The rules saved when the attempt started and the caller’s access determine which rows are valid. For a desk exam with gaze off, only activity rows are allowed. A retry keeps the batch ID. The examiner reads the rows in attempt time order.
+3. **The server processes the desk clip.** Follow [the recording job](/docs/recording-trace#2-follow-the-files) into `Inference/core/recording_review.py`. With recorded review enabled, `PaperReview.observe` in `core/paper_review.py` compares sampled images. It returns times relative to the clip. It has no question IDs or submitted answers.
+4. **The browser matches the times.** In `monitor/src/app/services/recording-context.ts`, `summarizeDesk` adds the clip offset. Then `matchPaperActivity` in `paper-activity.ts` looks for recent context and actions. It can return more than one question, a partial timeline or no question at all.
+
+**Trace a save separately.** In `Core/BusinessLogicLayer/Services/Sessions/QuestionJournal.cs`, `SaveAnswers` records the last changed value’s receipt time alongside the answer map. `Review` joins answers by question ID and assigns the displayed number from the full attempt snapshot. In `monitor/src/app/review/question-review.ts`, the monitor loads this projection for the selected attempt when logging is enabled or the teacher opens the journal. Its neighbour `question-history.ts` groups ordered actions into intervals. Keep the six-second cutoff shared with the desk view.
+
+**Follow the playback clock.** Both teacher views use `services/recording-context.ts` and `review/attempt-timeline.ts`. The timeline combines the attempt duration, clip ranges, question intervals and observations in `review/attempt-tracks.ts`. `services/evidence-player.ts` converts between attempt time and local video time. The start of a clip is inclusive and the end is exclusive. In a face recording gap, the selected desk or screen recording can advance the clock. Never substitute a clip by index or assume the files are exactly one minute long.
+
+**Try a boundary case.** A desk clip starts 500 seconds into an attempt. Its comparison spans seconds 10 to 11 of that clip. The player must compare 510–511 with the question timeline. If the last Q4 event was at 508 and Q5 opened at 510.5, expect **Q4 → Q5**. Move the slider back to 500. Q4 is now too old to carry forward. Only Q5 is known and the interval is partial. The example uses the player’s six-second limit and fictional timestamps.
+
+<QuestionWindow />
+
+To reproduce a mismatch, start with the smallest test that could explain it.
+
+| Symptom | First check |
+| --- | --- |
+| A hand shadow creates a marker | Run `python -m unittest discover -s tests -p test_paper_review.py` from `Inference/`. Keep a positive case with real changes to the synthetic sheet. |
+| A marker shows the next question too early | Check `monitor/src/app/services/paper-activity.spec.ts` for the six-second age limit and transitions. A later event cannot establish the earlier question. |
+| The right marker opens the wrong moment | Compare stream offsets and run the player tests in [Angular](/docs/06-angular-monitor#classes-and-view-state). Never join streams by clip number. |
+| The two students’ recordings are hard to distinguish | Use the [two-student paper scenario](/docs/recording-trace#4-reproduce-a-delivery-failure) with distinct edit times and questions. |
 
 ## Choose a test for the change
 

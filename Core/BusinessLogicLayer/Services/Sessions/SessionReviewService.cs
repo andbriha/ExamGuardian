@@ -25,6 +25,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await db.Sessions.WithDetails().SingleAsync(x => x.Id == sessionId);
+        if (LateAnswerReview.Pending(s)) throw new InvalidOperationException("Review late answers before grading.");
         if (!SessionGrading.Pending(s) || s.IntegrityVerdict == ExamSession.Retake || ReviewStateVersion.Session(s) != expectedVersion)
             throw new InvalidOperationException("This attempt changed or is no longer awaiting marks. Refresh the attempt.");
         SessionGrading.ApplyMarks(s, awards);
@@ -52,7 +53,8 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         }
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await db.Sessions.WithDetails().FirstOrDefaultAsync(s => s.Id == sessionId) ?? throw new KeyNotFoundException("Session not found.");
-        if (ReviewStateVersion.Session(s) != expectedVersion) throw new InvalidOperationException("Матеріали або рішення змінилися. Оновіть спробу перед збереженням.");
+        if (LateAnswerReview.Pending(s) && verdict != ExamSession.Retake) throw new InvalidOperationException("Review late answers before deciding.");
+        if (ReviewStateVersion.Session(s) != expectedVersion) throw new InvalidOperationException("The evidence or decision changed. Refresh the attempt before saving.");
         if (!s.IsFinished) throw new InvalidOperationException("Finish the attempt before reviewing it.");
         if (s.IntegrityVerdict == ExamSession.Retake)
             throw new InvalidOperationException("Access to this exam was already closed.");

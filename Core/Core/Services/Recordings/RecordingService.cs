@@ -16,10 +16,10 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         ClaimsPrincipal user, string? token, int sessionId, int chunkIndex, IFormFile file,
         string stream, double? startOffsetSeconds, double? durationSeconds, CancellationToken ct)
     {
-        if (stream == "desk")
+        if (stream is "desk" or "screen")
         {
             var attempt = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
-            if (attempt == null || !attempt.RequiresDeskCamera()) return new(RecordingOutcome.Forbidden);
+            if (attempt == null || !(stream == "desk" ? attempt.RequiresDeskCamera() : attempt.RecordsScreen())) return new(RecordingOutcome.Forbidden);
         }
         var path = storage.ChunkPath(sessionId, chunkIndex, stream);
         if (stream == "camera") path = storage.LegacyCameraPath(sessionId, chunkIndex) ?? path;
@@ -72,6 +72,12 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (!await access.CanCommandAsync(user, sessionId, token, evidence: true)) return new(RecordingOutcome.Forbidden);
         var session = await db.Sessions.FindAsync(sessionId);
         if (session is null || !session.IsFinished) return new(RecordingOutcome.Conflict, new { message = "Submit answers before finalizing evidence." });
+        if (!session.RecordsScreen())
+        {
+            if (manifest.GetValueOrDefault("screen") != 0) return new(RecordingOutcome.Invalid);
+            manifest.Remove("screen");
+        }
+        else if (!manifest.ContainsKey("screen")) return new(RecordingOutcome.Invalid);
         var requiresDesk = session.RequiresDeskCamera();
         if (requiresDesk) manifest.TryAdd("desk", 0);
         else if (manifest.ContainsKey("desk")) return new(RecordingOutcome.Invalid);
@@ -84,7 +90,8 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
                 manifest[stream] = Math.Max(manifest[stream], known.GetValueOrDefault(stream));
         }
         var complete = RecordingCoverage.IsComplete(storage, session, manifest);
-        var counts = new Dictionary<string, int> { ["camera"] = manifest["camera"], ["screen"] = manifest["screen"] };
+        var counts = new Dictionary<string, int> { ["camera"] = manifest["camera"] };
+        if (manifest.TryGetValue("screen", out var screenCount)) counts["screen"] = screenCount;
         if (requiresDesk) counts["desk"] = manifest["desk"];
         var normalized = JsonSerializer.Serialize(counts);
         var status = complete ? "Delivered" : "Partial";

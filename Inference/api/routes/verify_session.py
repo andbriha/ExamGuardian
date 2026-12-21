@@ -1,10 +1,12 @@
 import secrets
 import time
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from api.auth import get_current_user
+from api.lobby import check_window, report_presence, lobby_window
+from core.verification.lobby import check_presence
 from api.deps import (
     audio_slot,
     get_audio_analyzer,
@@ -33,10 +35,24 @@ async def _verify(operation, *args):
 
 
 @router.get("/verify/challenge")
-async def get_challenge(
+async def request_challenge(
     exam_id: int = Query(..., gt=0),
     user_info: dict = Depends(get_current_user),
     client_protocol: int | None = None,
+    lobby: bool = False,
+):
+    window = await check_window(exam_id, user_info["id"])
+    start = None if window["open"] else window["start"] / 1000
+    if start and (not lobby or client_protocol != 4):
+        raise HTTPException(409, "Update the desktop client or wait for the scheduled start.")
+    return await get_challenge(exam_id, user_info, client_protocol, start)
+
+
+async def get_challenge(
+    exam_id: int,
+    user_info: dict,
+    client_protocol: int | None = None,
+    lobby_start: float | None = None,
 ):
     if client_protocol not in (None, 2, 3, 4):
         raise HTTPException(426, "Verification requires client protocol 2, 3 or 4")
@@ -47,7 +63,7 @@ async def get_challenge(
         sequence = [secrets.choice(TASKS[:4]), secrets.choice(TASKS[4:]), "say_phrase"]
         phrase = new_phrase()
     challenge_id, expires = await run_in_threadpool(
-        challenges.create, user_info["id"], exam_id, sequence, phrase
+        challenges.create, user_info["id"], exam_id, sequence, phrase, lobby_start, user_info.get("sid")
     )
     task = sequence[0]
     return {
@@ -87,6 +103,10 @@ async def verification_audio(
     reset_audio: bool = False,
 ):
     row = await _verify(challenges.active, challenge_id, user_info["id"])
+    if row["login_session"] and row["login_session"] != user_info["sid"]:
+        raise HTTPException(409, "Please verify again after signing in.")
+    if row["task"] == "lobby":
+        raise HTTPException(409, "Audio verification has ended.")
     # Up to two seconds, little-endian signed PCM16, mono, 16 kHz.
     data = await file.read(64001)
     if not 960 <= len(data) <= 64000 or len(data) % 2:
@@ -102,11 +122,20 @@ async def verify_identity_and_liveness(
     user_info: dict = Depends(get_current_user),
     identity=Depends(get_identity_analyzer),
     liveness=Depends(get_liveness_analyzer),
-    _slot=Depends(verification_slot),
+    background: BackgroundTasks = None,
+    window=Depends(lobby_window),
+    _slot=Depends(verification_slot, scope="function"),
 ):
     started = time.perf_counter()
     row = await _verify(challenges.active, challenge_id, user_info["id"], task)
     data = await current.read(4 * 1024 * 1024 + 1)
     if len(data) > 4 * 1024 * 1024:
         raise HTTPException(413, "Image too large")
+    if row["login_session"] and row["login_session"] != user_info["sid"]:
+        raise HTTPException(409, "Please verify again after signing in.")
+    if task == "lobby":
+        result = await _verify(check_presence, row, data, identity, liveness, window["open"])
+        if result["reason"] == "waiting":
+            background.add_task(report_presence, row["exam"], row["student"])
+        return result
     return await _verify(check_frame, row, data, identity, liveness, started)

@@ -11,15 +11,17 @@ Teachers use the web panel to prepare an exam, follow a group and review individ
 
 ## What changes during an exam?
 
-The dashboard asks Core for active exam counts every ten seconds. Opening an exam refreshes its participant list every eight seconds. For the selected participant, the panel requests a recent camera image every two seconds. Always check the capture time. A preview can outlive the connection that delivered it.
+The dashboard asks Core for active exam counts every ten seconds. Opening an exam refreshes its participant list every eight seconds. Select a participant to review uploaded recordings and observations.
 
-The roster keeps the last successful update visible during a network failure. An error tells the teacher the data may be stale. A successful empty response clears the selection. Changing students cancels outstanding preview and interruption requests.
+The roster keeps the last successful update visible during a network failure. An error tells the teacher the data may be stale. A successful empty response clears the selection. Changing students cancels outstanding interruption requests.
 
 ## Reviewing paper exams
 
-The exam builder can require a second camera. For these exams the monitor adds **Desk camera** beside the face and screen selectors. When switching views, the player looks up the clip at the current elapsed time. The same chunk number can represent different moments in different views. A gap warning means there is no verified clip for that time.
+The exam builder can require a second camera. For these exams the monitor adds **Desk** beside **Face only**. **Screen** appears when screen recording is enabled. When switching views, the player looks up the clip at the current elapsed time. The same chunk number can represent different moments in different views. A gap warning means there is no verified clip for that time.
 
 Check the recorded analysis for the selected clip. Compare any possible phone interval with the surrounding footage. A downward head movement during writing needs context. A recorded interval is distinct from a live observation card.
+
+**Paper changes** uses the same elapsed clock. A teacher selecting **Before** or **After** expects both videos to stay paused for inspection. Selecting an action such as **Answer edited** replays that moment. Keep the source of each timestamp explicit when [joining a question to a change](/docs/code#follow-the-triangle).
 
 ## How decisions work
 
@@ -50,6 +52,7 @@ Start in `monitor/src/app/pages/live/monitor/`. Use `MonitorComponent` in `monit
 | `AttemptDecisions` | `pages/live/monitor/attempt-decisions.ts` | Follow `showAppeal`, `decide` and `terminate` in `attempt-decisions.spec.ts`. |
 | `EvidencePlayer` | `services/evidence-player.ts` | Check `load`, `seekToEvent` and `clear` in `evidence-player.spec.ts`. |
 | `findEvidenceChunk` | `services/evidence-timeline.ts` | Check offsets at clip boundaries and gaps in `evidence-timeline.spec.ts`. |
+| `matchPaperActivity` | `services/paper-activity.ts` | Check incomplete intervals and question transitions in `paper-activity.spec.ts`. |
 | `GradeExportComponent` | `pages/archive/grade-export/grade-export.ts` | Check group selection and downloadable exams in `grade-export.spec.ts`. |
 
 A useful manual check is to open one student’s event, switch to another student, then return to the first. Verify the selected stream, timestamp and decision form each time. Follow the [server-side rules](/docs/04-core-api#classes-and-storage) if the UI and the saved state disagree.

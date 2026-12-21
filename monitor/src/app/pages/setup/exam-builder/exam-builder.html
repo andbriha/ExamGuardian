@@ -29,21 +29,81 @@
       </div>
       
       <div class="input-group">
+        <label for="exam-lobby">Waiting room (minutes before start)</label>
+        <input id="exam-lobby" type="number" min="0" max="60" step="1" required [(ngModel)]="exam.lobbyMinutes">
+        <small>Set 0 to disable early entry. Questions open at the scheduled time.</small>
+        @if (exam.lobbyMinutes == null || exam.lobbyMinutes < 0 || exam.lobbyMinutes > 60 || exam.lobbyMinutes % 1 !== 0) {
+          <small role="alert">Enter a whole number from 0 to 60.</small>
+        }
+      </div>
+      <div class="input-group">
         <label for="exam-durationMinutes">Duration (min) <span class="required">*</span></label>
         <input type="number" id="exam-durationMinutes" [(ngModel)]="exam.durationMinutes" min="1" max="480">
         <small>All students finish at the same time, even if they join late.</small>
       </div>
-      <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
+      <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup" (ngModelChange)="approvedStudents = []"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
       <div class="input-group"><label for="exam-maxAttempts">Allowed attempts</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
       <div class="input-group"><label for="exam-passingScore">Passing score out of 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
       <h3 class="input-group full">Exam rules</h3>
       <div class="input-group full">
+        <strong>Eyewear and mirrors</strong>
+        <small>Glasses are prohibited unless approved below. Smart glasses are always prohibited. Students must remove or cover mirrors. Check these rules manually.</small>
+        <small>Approvals apply only to this exam. Changing the participant group clears them.</small>
+        @if (eyewearRoster) {
+          <label for="eyewear-student">Allow ordinary corrective glasses for</label>
+          <select id="eyewear-student" #picker (change)="approveGlasses(picker.value); picker.value = ''">
+            <option value="">Select a student</option>
+            @for (student of eyewearRoster; track student.id) {
+              @if ((!exam.allowedGroup || student.group === exam.allowedGroup) && !approvedStudents.includes(student)) {
+                <option [value]="student.id">{{ student.fullName }} ({{ student.login }})</option>
+              }
+            }
+          </select>
+          @for (student of approvedStudents; track student.id) {
+            <div>{{ student.fullName }} ({{ student.login }})
+              <button type="button" class="secondary" (click)="approvedStudents.splice($index, 1)">Remove</button>
+            </div>
+          }
+        } @else {
+          <button type="button" class="secondary" (click)="loadEyewearRoster()" [disabled]="eyewearLoading">
+            {{ eyewearLoading ? 'Loading students…' : 'Approve corrective glasses' }}
+          </button>
+          @if (eyewearError) { <small role="alert">Could not load students. Try again before creating the exam.</small> }
+        }
+      </div>
+      <div class="input-group full">
+        <label for="disconnect-policy">If a student loses connection at the deadline</label>
+        <select id="disconnect-policy" [(ngModel)]="exam.disconnectPolicy"
+                (ngModelChange)="ifBalancedEnableLog($event)" aria-describedby="disconnect-help">
+          <option value="Strict">Strict — saved answers only</option>
+          <option value="Balanced">Balanced — review late changes</option>
+          <option value="Lenient">Lenient — allow extra time by request</option>
+        </select>
+        <small id="disconnect-help">
+          @switch (exam.disconnectPolicy) {
+            @case ('Strict') { Only answers received before the deadline count. No late changes or extensions. }
+            @case ('Balanced') { The first submission within five minutes can flag changes for review. Edit times are unverified. Question logging is required. }
+            @case ('Lenient') { After a gap of at least 10 seconds, the same client can request one extension. Decide within five minutes of the deadline or only saved answers count. Recording continues while waiting. }
+          }
+        </small>
+      </div>
+      <div class="input-group full">
+        <label><input type="checkbox" [(ngModel)]="exam.recordScreen"> Record the screen during the exam</label>
+        <label><input type="checkbox" [(ngModel)]="exam.recordQuestionActivity" [disabled]="exam.disconnectPolicy === 'Balanced'"> Log question activity</label>
+        <small>Review question visits, edits, audio requests, scratchpad use and server save times. Works without screen recording or gaze. The log excludes answer text and keystrokes.</small>
+        @if (!exam.recordQuestionActivity && (exam.requireDeskCamera || exam.estimateGaze)) {
+          <small>Desk and calibrated gaze views still use question and edit times for playback.</small>
+        }
+        <label><input type="checkbox" [(ngModel)]="exam.estimateGaze"> Estimate gaze direction (experimental)</label>
+        @if (exam.estimateGaze) {
+          <small>Students can skip calibration. Estimates may be inaccurate and never affect grades or admission.</small>
+        }
         <label><input type="checkbox" [(ngModel)]="exam.requireDeskCamera"> Allow paper and require a second camera to record the desk</label>
         @if (exam.requireDeskCamera) {
           <small>Students must check both cameras before starting. Review the paper and hands in the desk video. A missing stream prevents full delivery.</small>
         }
         <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
-        <small>Students can type temporary notes during the attempt. Notes appear in the screen recording and are never graded. Paper and device rules are separate.</small>
+        <small>Students can type temporary notes during the attempt. Notes are visible if screen recording is enabled. They are never graded. Paper and device rules are separate.</small>
       </div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Speech is allowed by exam rules</label></div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Flag prolonged head turns or tilts for review</label></div>
@@ -66,137 +126,68 @@
      <details><summary>Review questions and answers</summary>
        <ol>@for (question of preview.questions; track $index) { <li><strong>{{ question.text }}</strong><p>Correct answer: {{ question.options[question.correctIndex] }} · {{ question.points }} point</p></li> }</ol>
      </details>
-     <button type="button" [disabled]="!preview.canImport || saving" (click)="applyImport()">Add validated questions</button>
-     <button type="button" (click)="qtiPreview = null">Cancel import</button>
+     <button type="button" class="action" [disabled]="!preview.canImport || saving" (click)="applyImport()">Add validated questions</button>
+     <button class="secondary" type="button" (click)="qtiPreview = null">Cancel import</button>
      <p *ngIf="!preview.canImport">Fix all errors in the package: partial import is blocked.</p>
    }
  </details>
  <div class="questions-list">
-    @for (q of questions; track $index; let qIndex = $index) {
+    @for (q of questions; track q; let qIndex = $index) {
       <div class="surface card question-card">
         
-        <div class="q-header">
-          <span class="q-num">Question {{ qIndex + 1 }} · {{ q.kind === 'short' ? 'Short answer' : q.kind === 'gaps' ? 'Fill in the blanks' : q.kind === 'matching' ? 'Matching' : q.kind === 'written' ? 'Written response' : q.kind === 'multipleChoice' ? 'Multiple answers' : q.kind === 'trueFalse' ? 'True / False' : 'Single answer' }}</span>
-          <div class="inline-items">
-            <label>Points:</label>
-            <input type="number" [(ngModel)]="q.points" min="1" max="10" class="points-input">
-            <label>Report category <input [(ngModel)]="q.reportCategory" maxlength="80" placeholder="Test questions"></label>
-            <small>Points for questions with the same category are summed in the PDF. The category does not change the question type.</small>
-            <button class="btn-icon btn-danger" 
-                    (click)="removeQuestion(qIndex)" 
-                    [disabled]="questions.length === 1"
-                    title="Delete question">✕</button>
-          </div>
-        </div>
+        <header class="q-header">
+          <h3>Question {{ qIndex + 1 }}</h3>
+          <span class="type">{{ questionLabels[q.kind ?? 'singleChoice'] }}</span>
+          <button type="button" class="remove" (click)="removeQuestion(qIndex)" [disabled]="questions.length === 1"
+                  [attr.aria-label]="'Delete question ' + (qIndex + 1)" title="Delete question">×</button>
+        </header>
 
-        <div class="input-group">
-          <label>Question text <span class="required">*</span></label>
-          <textarea [(ngModel)]="q.text" rows="2" placeholder="Enter question text..."></textarea>
+        <div class="grading">
+          <label>Points
+            <input type="number" [(ngModel)]="q.points" min="1" max="10" required>
+          </label>
+          <label>Report category
+            <input type="text" [(ngModel)]="q.reportCategory" maxlength="80" placeholder="General">
+          </label>
+          <small>Questions in the same category share a column in the results PDF.</small>
         </div>
+        <label>Question text <span class="required">*</span>
+          <textarea [(ngModel)]="q.text" rows="2" [placeholder]="q.kind === 'gaps' ? 'Example: The capital of France is ___.' : 'Enter the question students will see'"></textarea>
+        </label>
 
-        <div class="input-group">
-          <label>Listening audio (optional)</label>
-          <input type="file" #audioInput accept=".mp3,.wav" aria-label="Attach listening audio"
-                 [disabled]="saving || q.audioLoading" (change)="attachAudio(q, audioInput)">
-          <small>MP3 or WAV, up to 3 minutes per clip and 12 MiB of converted audio per exam. Students can replay the clip. Recommend headphones if permitted. Speakers can trigger speech observations.</small>
-          @if (q.audioLoading) { <span role="status">Preparing audio…</span> }
-          @if (q.audioError) { <span role="alert">{{ q.audioError }}</span> }
+        <div class="audio">
+          <input hidden type="file" #audioInput accept=".mp3,.wav" [disabled]="saving || q.audioLoading"
+                 (change)="attachAudio(q, audioInput)">
+          <button class="secondary" type="button" [disabled]="saving || q.audioLoading" (click)="audioInput.click()">
+            {{ q.audioLoading ? 'Preparing…' : q.audio ? 'Replace audio' : '+ Attach audio' }}
+          </button>
           @if (q.audio; as audio) {
             <span>{{ audio.name }}</span>
+            <button type="button" class="remove" [disabled]="saving || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
             <audio controls preload="none" [src]="audio.url"></audio>
+          } @else {
+            <small>Optional listening clip · MP3 or WAV · Up to 3 min</small>
           }
-          @if (q.audio || q.audioError) {
-            <button type="button" [disabled]="saving || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
-          }
+          @if (q.audioError) { <span role="alert">{{ q.audioError }}</span> }
         </div>
-
-        @if (q.kind === 'written') {
-          <p>Students can enter up to 4,000 characters. Grade their responses in Reports before accepting the attempt.</p>
-        }
-        @if (q.interaction; as task) {
-          <div class="options-section">
-            @if (task.kind === 'matching') {
-              <p>Enter each correct pair. Students see the right column in a shuffled order.</p>
-            } @else {
-              @if (task.kind === 'gaps') {
-                <p>Type ___ for each blank in the prompt. Add answers in reading order.</p>
-              }
-              <p>Separate accepted spellings with | (for example, colour | color). Case and extra spaces are ignored.</p>
-            }
-            @for (row of task.rows; track row; let i = $index) {
-              <div class="input-group">
-                @if (task.kind === 'matching') {
-                  <label>Left item {{ i + 1 }} <input [(ngModel)]="row.prompt" maxlength="160"></label>
-                }
-                <label>{{ task.kind === 'matching' ? 'Right item' : task.kind === 'gaps' ? 'Blank' : 'Accepted answers' }} {{ i + 1 }}
-                  <input [(ngModel)]="row.solution" [maxlength]="task.kind === 'matching' ? 160 : 1287">
-                </label>
-                @if (task.rows.length > (task.kind === 'matching' ? 2 : 1)) {
-                  <button type="button" class="btn-ghost" (click)="task.rows.splice(i, 1)">Remove row</button>
-                }
-              </div>
-            }
-            @if (task.kind !== 'short' && task.rows.length < 10) {
-              <button type="button" class="btn-ghost" (click)="task.rows.push({prompt:'', solution:''})">
-                {{ task.kind === 'matching' ? '+ Add pair' : '+ Add blank' }}
-              </button>
-            }
-            <small>{{ interactionError(q) || 'Full points require all entries to be correct.' }}</small>
-          </div>
-        }
-        <div *ngIf="!q.interaction && q.kind !== 'written'" class="options-section">
-          <label class="options-label">{{ q.kind === 'multipleChoice' ? 'Mark at least two correct options. Students must select the exact set.' : 'Mark one correct option.' }}</label>
-          @for (opt of q.options; track $index; let optIndex = $index) {
-            <div class="option-row" [class.is-correct]="q.correctIndices ? q.correctIndices.includes(optIndex) : q.correctIndex === optIndex">
-              
-              @if (q.correctIndices; as selected) {
-                <input type="checkbox" [checked]="selected.includes(optIndex)"
-                       (change)="toggleOption(q, optIndex)" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
-              } @else {
-                <input type="radio" [name]="'correct_' + qIndex" [value]="optIndex"
-                       [(ngModel)]="q.correctIndex" [attr.aria-label]="'Correct option ' + (optIndex + 1)">
-              }
-              <input type="text" [(ngModel)]="opt.text" [readonly]="q.kind === 'trueFalse'" [placeholder]="'Option ' + (optIndex + 1)">
-              
-              <button class="btn-icon btn-danger" 
-                      (click)="removeOption(q, optIndex)" 
-                      [disabled]="q.kind === 'trueFalse' || q.options.length <= 2">✕</button>
-            </div>
-          }
-          
-          <div class="options-footer">
-            <button class="btn-ghost btn-sm" 
-                    (click)="addOption(q)" 
-                    [disabled]="q.kind === 'trueFalse' || q.options.length >= 10">
-              + Add option
-            </button>
-            <small *ngIf="!q.correctIndices" class="hint">Current correct answer: <strong>Option {{ q.correctIndex + 1 }}</strong></small>
-          </div>
-        </div>
-
+        <app-answer-key [question]="q" [index]="qIndex" (addOption)="addOption(q)"
+          (removeOption)="removeOption(q, $event)" (toggleOption)="toggleOption(q, $event)" />
       </div>
     }
   </div>
 
   <section class="surface card question-types">
     <h3>Add a question</h3>
-  <button class="btn-add-question" (click)="addQuestion('short')">+ Short answer</button>
-  <button class="btn-add-question" (click)="addQuestion('gaps')">+ Fill in the blanks</button>
-  <button class="btn-add-question" (click)="addQuestion('matching')">+ Matching</button>
-  <button class="btn-add-question" (click)="addQuestion('written')">+ Written response</button>
-  <button class="btn-add-question" (click)="addQuestion('multipleChoice')">+ Multiple choice</button>
-  <button class="btn-add-question" (click)="addQuestion()">
-    + Single choice
-  </button>
-
-  <button class="btn-add-question" (click)="addQuestion('trueFalse')">+ True / False</button>
-
+    @for (kind of questionKinds; track kind) {
+      <button type="button" class="btn-add-question" (click)="addQuestion(kind)">+ {{ questionLabels[kind] }}</button>
+    }
+    <small>Audio can be replayed. Allow up to 12 MiB of converted audio per exam. Headphones help prevent speech alerts.</small>
   </section>
   @if (errorMsg) {
-    <div class="msg error">⚠ {{ errorMsg }}</div>
+    <div class="msg error">{{ errorMsg }}</div>
   }
   @if (successMsg) {
-    <div class="msg success">✅ {{ successMsg }}</div>
+    <div class="msg success">{{ successMsg }}</div>
   }
 
   <div class="actions-footer surface">

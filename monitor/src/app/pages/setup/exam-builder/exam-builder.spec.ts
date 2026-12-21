@@ -25,14 +25,35 @@ describe('ExamBuilderComponent', () => {
     fixture.detectChanges();
   });
 
+  it('requires activity logging for balanced review only', async () => {
+    await fixture.whenStable();
+    const policy = fixture.nativeElement.querySelector('#disconnect-policy') as HTMLSelectElement;
+    expect(policy.value).toBe('Strict');
+    policy.value = 'Balanced';
+    policy.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.exam.disconnectPolicy).toBe('Balanced');
+    expect(component.exam.recordQuestionActivity).toBeTrue();
+    policy.value = 'Lenient';
+    policy.dispatchEvent(new Event('change'));
+    expect(component.exam.disconnectPolicy).toBe('Lenient');
+  });
+
   it('creates a written prompt without a choice key', () => {
     const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    expect(component.exam.recordQuestionActivity).toBeFalse();
+    component.exam.recordQuestionActivity = true;
+    component.exam.recordScreen = false;
     component.exam.title = 'Essay';
     component.exam.startTime = '2027-04-15T10:00';
     component.questions = [];
     component.addQuestion('written');
     component.questions[0].text = 'Describe your day';
     component.createExam();
+    expect(create.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+      recordQuestionActivity: true, recordScreen: false, estimateGaze: false, requireDeskCamera: false
+    }));
     expect(create.calls.mostRecent().args[0].questions[0]).toEqual(jasmine.objectContaining({
       written: true, options: []
     }));

@@ -1,0 +1,120 @@
+<section aria-label="Question review">
+  <header>
+    <button class="toggle" [attr.aria-expanded]="open" (click)="toggle()">
+      <span aria-hidden="true">{{ open ? '▾' : '▸' }}</span> Review by question
+      @if (pending) { <strong>{{ pending }} late to review</strong> }
+      @if (open && questions().length) { <small>{{ saved }} / {{ questions().length }} saved</small> }
+    </button>
+    @if (open) {
+      <button class="refresh" (click)="refresh()" [disabled]="loading()">{{ loading() ? 'Loading…' : 'Refresh' }}</button>
+    }
+  </header>
+  @if (open) {
+    @if (failed()) {
+      <p role="alert">Question history is unavailable. Check access and evidence retention, then refresh.</p>
+    } @else if (selected; as q) {
+      <div class="review">
+        <nav aria-label="Questions in this attempt">
+          @for (item of questions(); track item.id) {
+            <button [attr.aria-pressed]="q.id === item.id" (click)="inspect(item)">
+              <b>Q{{ item.number }}</b> {{ item.saved ? 'Saved' : 'No save' }}
+              @if (late.has(item.id)) { <small>{{ late.get(item.id)?.accepted == null ? 'Review late answer' : 'Reviewed' }}</small> }
+              @if (item.returns) { <small>↩ {{ item.returns }}</small> }
+            </button>
+          }
+        </nav>
+        <article>
+          <small>Question {{ q.number }} · {{ !follow ? 'Selected manually' : playing ? 'In view at playback time' : 'From this attempt' }}</small>
+          @if (!follow && enabled) {
+            <button class="follow" (click)="followPlayback()">Follow playback</button>
+          }
+          <p class="prompt">{{ q.prompt || 'Question text unavailable' }}</p>
+          @if (q.options?.length) {
+            <details class="answer">
+              <summary>Answer options</summary>
+              <ol>@for (option of q.options; track $index) { <li>{{ option }}</li> }</ol>
+            </details>
+          }
+          @if (late.get(q.id); as change) {
+            <div class="late">
+              <strong>Answer received after the deadline</strong>
+              <small>Deadline {{ change.deadlineUtc | date:'medium' }}<br>
+                Server receipt {{ change.receivedAt | date:'medium' }} ({{ secondsLate(change) }} s late, rounded up)</small>
+              <b>Saved before the deadline</b>
+              <span>{{ change.original?.join(' · ') || 'No answer' }}</span>
+              <b>Late version</b>
+              <span>{{ change.proposed.join(' · ') || 'Blank' }}</span>
+              <button (click)="inspect(q); seek.emit(change.editTime)">View recording at {{ stamp(change.editTime) }}</button>
+              <small>Unverified edit time. The app supplied this playback position. Offline footage cannot prove when the answer existed.</small>
+              @if (change.accepted == null) {
+                <label>Decision reason
+                  <textarea rows="3" maxlength="2000" [value]="reasons[q.id] ?? ''"
+                    (input)="reasons[q.id] = $any($event.target).value"></textarea>
+                </label>
+                <small>Final decision. Accepting replaces the graded response and recalculates automatic marks.</small>
+                <label><input type="checkbox" [checked]="!!acknowledged[q.id]"
+                  (change)="acknowledged[q.id] = $any($event.target).checked">
+                  I authorize an exception despite the unverified edit time.</label>
+                <div class="actions">
+                  <button [disabled]="deciding() || loading() || !acknowledged[q.id] || !reasons[q.id]?.trim()" (click)="decide(q.id,true)">Accept late answer</button>
+                  <button [disabled]="deciding() || loading() || !reasons[q.id]?.trim()" (click)="decide(q.id,false)">Keep original</button>
+                </div>
+                @if (decisionError()) { <span role="alert">{{ decisionError() }}</span> }
+              } @else {
+                <b>{{ change.accepted ? 'Late answer accepted' : 'Original kept' }}</b>
+                <span>{{ change.reason }}</span>
+                <small>{{ change.reviewedAt | date:'medium' }} · Reviewer {{ change.reviewer }}</small>
+              }
+            </div>
+          }
+          <div class="receipt">
+            @if (q.saved) {
+              <strong>{{ late.get(q.id)?.accepted ? 'Reviewed answer used for grading' : 'Answer saved on server' }}</strong>
+              @if (q.savedAt != null) { <button (click)="seek.emit(q.savedAt)">{{ late.get(q.id)?.accepted ? 'Original saved at' : 'Last change at' }} {{ stamp(q.savedAt) }}</button> }
+            } @else { No answer stored on the server }
+          </div>
+          @if (q.finalAnswer; as answer) {
+            <details class="answer">
+              <summary>Final answer</summary>
+              @for (part of answer; track $index) { <p>{{ part.trim() || 'Blank' }}</p> }
+              @empty { <p>No selection</p> }
+            </details>
+          }
+          @if (!enabled) {
+            <p>Question logging was off for this attempt.</p>
+          } @else if (!q.intervals.length) {
+            <p>No activity received for this question. It may still have been opened.</p>
+          } @else {
+            <small>{{ q.intervals.length }} recorded {{ q.intervals.length === 1 ? 'interval' : 'intervals' }} · {{ stamp(q.coveredSeconds) }} covered · {{ q.returns }} {{ q.returns === 1 ? 'return' : 'returns' }}</small>
+            <div class="intervals">
+              @for (span of q.intervals.slice(0, limit); track $index) {
+                @if (span.gapBefore) { <p class="gap">Gap in activity before this point</p> }
+                <div class="span">
+                  <button class="time" (click)="seek.emit(span.start)">
+                    ▶ {{ stamp(span.start) }}@if (stamp(span.end) !== stamp(span.start)) { – {{ stamp(span.end) }} }
+                  </button>
+                  {{ span.returned ? 'Returned to question' : 'Question in view' }}
+                  <div class="actions">
+                    @for (action of span.actions.slice(0, actionLimit); track $index) {
+                      <button (click)="seek.emit(action.time)">{{ stamp(action.time) }} · {{ labels[action.activity] }}</button>
+                    }
+                    @if (span.actions.length > actionLimit) {
+                      <button (click)="actionLimit += 20">More actions</button>
+                    }
+                  </div>
+                </div>
+              }
+              @if (q.intervals.length > limit) { <button (click)="limit += 12">More intervals</button> }
+            </div>
+          }
+        </article>
+      </div>
+      <footer>
+        @if (enabled) { Times start at exam entry. Edits happen on the device. Save times come from the server. Coverage excludes gaps over six seconds and cannot measure attention. }
+        Refresh to include late uploads.
+      </footer>
+    } @else if (!loading()) {
+      <p>No questions available for this attempt.</p>
+    }
+  }
+</section>

@@ -83,7 +83,7 @@ The test measured local API requests. Network delays outside the host and browse
 
 1. Use real cameras and microphones and complete the identity checks.
 2. Have students save answers at the same time. Check that answers reach the server before the deadline.
-3. Interrupt one connection briefly. Check the preview timestamp. After reconnection, verify that the queued face and screen clips arrive, along with the desk clips if the exam requires them.
+3. Interrupt one connection briefly. Check the connection status in the teacher panel. After reconnection, verify that the queued face and screen clips arrive, along with the desk clips if the exam requires them.
 4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
 
 See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/web-site/reference/performance.md) and the [teacher guide](/guide).
@@ -121,6 +121,12 @@ Two simulated students each sent two five-second clips per view. We repeated the
 | A known phone image placed in one desk clip | The worker flagged only that desk clip. Synthetic face footage triggered missing-face review separately. |
 
 The known image was deliberately selected to exercise delivery of a positive result. The test used prepared files. It did not measure a classroom with real webcams, simultaneous live analysis and full-length recordings.
+
+### Simulated changes on paper
+
+The two-student run with paper activity used two 12-second clips per view per student. New lines appeared at different times. All 12 clips matched their sources. The teacher player showed Q1 → Q2 for one attempt and Q2 → Q3 for the other. Both recordings paused together at the selected before and after times. The clients simulated activity and camera feeds.
+
+The separate Python test in `Inference/tests/test_paper_review.py` runs 11 synthetic disturbances twice, with and without JPEG compression. They include shadows, hands, rotation, folded pages and a temporary loss of marks. The current filter produced no markers on those 22 sequences. Separate positive cases check new strokes after movement and in dim light. These cases exercise specific errors. They cannot estimate the false alarm rate for real students or measure handwriting recognition.
 
 ## Phone detection
 

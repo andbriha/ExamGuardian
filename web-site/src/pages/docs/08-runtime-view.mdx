@@ -28,11 +28,11 @@ The explanation can contain up to 1,000 characters and the optional JPEG up to 2
 
 ## How Core checks delivery
 
-Each stream uses its own one-based indices. A normal attempt has `camera` and `screen`. A paper attempt adds `desk`. The requirement comes from the frozen attempt policy. Omitting the desk stream from the manifest cannot satisfy a paper exam.
+Each stream uses its own one-based indices. Every recorded attempt requires `camera`. Screen recording adds `screen` by default. When disabled, Qt sends a zero count for that stream. Paper mode adds `desk` independently. The requirement comes from the frozen attempt policy. Omitting the desk stream from the manifest cannot satisfy a paper exam.
 
 For each upload, Core checks access, the MP4 container, a readable video track and duration. A matching retry is safe. Different bytes at an existing index cause a conflict. A later manifest cannot reduce a known stream count. A local file is removed after its upload receipt is verified.
 
-For example, a student finishes after two clips per stream. The client posts the following body to `POST /api/video/{sessionId}/finalize` after draining the queue.
+For example, a student has paper and screen recording enabled and finishes after two clips per stream. The client posts the following body to `POST /api/video/{sessionId}/finalize` after draining the queue.
 
 ```json
 {"camera": 2, "screen": 2, "desk": 2}

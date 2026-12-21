@@ -43,7 +43,7 @@
   border-bottom: 1px solid var(--line);
 }
 .identity {
-  background: #14344b;
+  background: var(--ink);
   color: white;
   border-radius: 14px;
   flex-wrap: nowrap;
@@ -127,8 +127,8 @@ summary {
 }
 .decision [role='alert'],
 [data-priority='Intervention'] {
-  background: #ffeded;
-  color: #aa2639;
+  background: var(--danger-tint);
+  color: var(--danger);
 }
 [data-priority='Warning'] {
   background: #fff2d5;
@@ -170,3 +170,7 @@ summary {
     padding: 3px;
   }
 }
+
+.timeline-section { margin-top: 24px; }
+.timeline-heading { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.empty-row { text-align: center; padding: 20px; color: var(--muted); }

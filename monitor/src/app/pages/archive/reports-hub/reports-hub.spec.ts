@@ -102,10 +102,11 @@ describe('Teacher review workflow', () => {
   });
 
   it('preserves a zero mark when the examiner cancels a refresh', () => {
-    const {component} = setup();
+    const {component, fixture} = setup();
     component.responses = [{id: 3, prompt: 'Explain', answer: '', maximum: 5, mark: 0}];
-    spyOn(window, 'confirm').and.returnValue(false);
     component.refreshReview();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('dialog button.secondary').click();
     expect(component.gradedCount).toBe(1);
     http.expectNone(r => r.url.endsWith('/ExamSessions/1'));
   });

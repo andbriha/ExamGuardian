@@ -1,80 +1,46 @@
-<div class="page-wrap">
-  <div class="header">
-    <h2>Create a student account</h2>
-    <p>Enter student details, select an academic group and generate login credentials for testing</p>
-  </div>
-
-  <p role="alert" style="color:#b91c1c" *ngIf="errorMessage">{{ errorMessage }}</p>
-  <div class="card p-24">
-    <!-- Full Name -->
-    <div class="input-group">
-      <label>Student full name <span class="req">*</span></label>
-      <input type="text" 
-             [(ngModel)]="newForm.name" 
-             (input)="onNameChange()"
-             placeholder="Andrii Oleksandrovych Kovalenko">
-      <span class="hint">The username is generated automatically from the name (transliteration)</span>
-    </div>
-
-    <!-- Group Selector & Quick Chips -->
-    <div class="input-group">
-      <label>Academic group <span class="req">*</span></label>
-      <select aria-label="Academic group" [(ngModel)]="newForm.group">
-        <option value="">Select a group</option>
-        @for (grp of availableGroups; track grp) { <option [value]="grp">{{ grp }}</option> }
-      </select>
-      <a routerLink="/groups">Create or view groups</a>
-    </div>
-
-    <!-- Credentials Generator Box -->
-    <div class="credentials-card">
-      <div class="cred-header">
-        <div class="ch-left">
-          <strong>🔐 Automatically generated credentials</strong>
-          <span>Give these credentials to the student to sign in to the desktop client Online Proctoring System</span>
+<div class="editor">
+  <a routerLink="/students">← Students</a>
+  <h2>Add student</h2>
+  <p>Create an account for the ExamGuardian desktop app.</p>
+  @if (errorMessage) { <p role="alert">{{ errorMessage }}</p> }
+  @if (createdId) {
+    <a class="secondary" [routerLink]="['/student', createdId]">Open student profile</a>
+  } @else {
+    <section class="surface">
+      <div class="form-columns">
+        <label>Full name
+          <input type="text" [(ngModel)]="newForm.name" (ngModelChange)="onNameChange()" placeholder="Alex King" required>
+        </label>
+        <label>Academic group
+          <select [(ngModel)]="newForm.group" required>
+            <option value="">Select a group</option>
+            @for (grp of availableGroups; track grp) { <option [value]="grp">{{ grp }}</option> }
+          </select>
+        </label>
+      </div>
+      <a routerLink="/groups">Manage groups</a>
+      <div class="credentials">
+        <h3>Sign-in details</h3>
+        <p>Share these details privately with the student.</p>
+        <div class="form-columns">
+          <label>Username<input type="text" [(ngModel)]="newForm.login" autocomplete="off" required></label>
+          <label>Password<input type="text" [(ngModel)]="newForm.pass" autocomplete="off" required></label>
         </div>
-        <div class="ch-actions">
-          <button type="button" class="btn-regen" (click)="generateCredentials()" title="Generate a new password and username">
-            🔄 Regenerate
-          </button>
-          <button type="button" class="btn-copy" (click)="copyCredentials()" [class.copied]="copySuccess">
-            {{ copySuccess ? '✅ Copied!' : '📋 Copy' }}
-          </button>
+        <div class="tools">
+          <button class="secondary" (click)="generateCredentials()">Regenerate credentials</button>
+          <button class="secondary" (click)="copyCredentials()">{{ copySuccess ? 'Copied' : 'Copy credentials' }}</button>
         </div>
       </div>
-
-      <div class="form-columns" style="margin-top: 12px;">
-        <div class="input-group mb-0">
-          <label>Generated username</label>
-          <input type="text" [(ngModel)]="newForm.login" class="code-font font-bold">
-        </div>
-        <div class="input-group mb-0">
-          <label>Secure password</label>
-          <input type="text" [(ngModel)]="newForm.pass" class="code-font font-bold">
-        </div>
-      </div>
-    </div>
-
-    <!-- AI Reference Photo -->
-    <div class="input-group" style="margin-top: 20px;">
-      <label>Reference face photo for AI</label>
-      <div class="drop-zone" (click)="fileIn.click()">
-        <input type="file" #fileIn hidden accept="image/jpeg" (change)="onFile($event)">
-        @if (previewUrl) {
-          <img [src]="previewUrl" class="preview" alt="AI Reference">
-          <span class="preview-overlay">Click to replace</span>
-        } @else {
-          <div class="dz-text">
-            <span class="icon">📸</span>
-            <strong>Upload student photo</strong>
-            <span class="sub">Format JPEG, up to 4 MB. Used for FaceID verification</span>
-          </div>
-        }
-      </div>
-    </div>
-
-    <button class="btn-primary w-100" (click)="save()" [disabled]="isSaving || !newForm.group" style="margin-top: 24px;">
-      {{ isSaving ? '⏳ Saving...' : '💾 Save and activate student' }}
-    </button>
-  </div>
+      <h3>Reference photo</h3>
+      <input type="file" #fileIn hidden accept="image/jpeg" (change)="onFile($event)">
+      <button class="photo" type="button" (click)="fileIn.click()">
+        @if (previewUrl) { <img [src]="previewUrl" alt="Selected reference photo"> }
+        <strong>{{ previewUrl ? 'Replace photo' : 'Choose a photo' }}</strong>
+        <small>JPEG up to 4 MB · Required before identity verification</small>
+      </button>
+      <button class="action" (click)="save()" [disabled]="isSaving || !newForm.group">
+        {{ isSaving ? 'Saving…' : 'Create student account' }}
+      </button>
+    </section>
+  }
 </div>

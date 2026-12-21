@@ -1,21 +1,83 @@
 import { ViolationAlertDto } from './violation.service';
 
+export function deviceContext(type: string): string {
+  switch (type) {
+    case 'virtual_machine':
+    case 'vm_detected':
+      return 'The device check can also flag host virtualization, a container or an incomplete check. Ask support to verify the cause.';
+    case 'app_switched':
+      return 'Focus changed. Check the recording for what was visible at that time.';
+    case 'prohibited_app':
+    case 'spoofed_process':
+      return 'A background process was reported. The check cannot show whether it was used.';
+    default: return '';
+  }
+}
+
 export function observationPriority(v: ViolationAlertDto): 'Observation' | 'Warning' | 'Intervention' {
   if (v.priority) return v.priority;
   if (['identity_uncertain', 'analysis_unavailable'].includes(v.violationType)) return 'Intervention';
   return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity'].includes(v.violationType) ? 'Warning' : 'Observation';
 }
 export function priorityLabel(v: ViolationAlertDto): string {
-  return {Observation: 'Спостереження', Warning: 'Попередження до перевірки', Intervention: 'Потребує уваги викладача'}[observationPriority(v)];
+  return {Observation: 'Observation', Warning: 'Review recommended', Intervention: 'Teacher attention required'}[observationPriority(v)];
 }
 export function decisionLabel(decision: string): string {
-  return ({Pending: 'Очікує перевірки', Confirmed: 'Порушення підтверджено', Dismissed: 'Помилка розпізнавання', NoViolation: 'Подія була, порушення немає', InsufficientEvidence: 'Недостатньо даних', LegacyReviewed: 'Потрібне уточнення рішення'} as Record<string,string>)[decision] || decision;
+  return ({Pending: 'Pending review', Confirmed: 'Confirmed violation', Dismissed: 'False detection', NoViolation: 'No violation', InsufficientEvidence: 'Insufficient evidence', LegacyReviewed: 'Decision needs clarification'} as Record<string,string>)[decision] || decision;
 }
 export function episodeLabel(v: ViolationAlertDto): string {
   try {
     const e = JSON.parse(v.metadata || '{}').episode;
     if (!e || !Number.isFinite(e.start) || !Number.isFinite(e.last_observed)) return '';
-    const status = e.status === 'ended' ? 'завершено' : e.status === 'coverage_gap' ? 'перервано через пропуск даних' : 'останнє підтвердження';
-    return `Епізод ${e.start.toFixed(1)}–${e.last_observed.toFixed(1)} с від початку · ${e.samples} спостережень · ${status}. Інтервал не доводить безперервність між кадрами.`;
+    const status = e.status === 'ended' ? 'ended' : e.status === 'coverage_gap' ? 'interrupted by a coverage gap' : 'last confirmed';
+    return `Episode ${e.start.toFixed(1)}–${e.last_observed.toFixed(1)} s from start · ${e.samples} samples · ${status}. The interval does not confirm continuous activity between frames.`;
   } catch { return ''; }
+}
+
+export function confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Object detector score: ${Math.round(v.confidence*100)}%` : 'Context review required'; }
+export function getViolationLabel(type: string): string {
+  const map: Record<string, string> = {
+    'identity_uncertain': 'Identity needs to be rechecked',
+    'cell_phone': 'Object resembling a phone',
+    'book': 'Object resembling a book',
+    'laptop': 'Object resembling a laptop',
+    'extra_person': 'Possible additional person in the frame',
+    'analysis_unavailable': 'Prolonged insufficient frame quality',
+    'micro_earpiece': 'Micro-earpiece in ear',
+    'earphone_detected': 'Headphones detected',
+    'looking_away_left': 'Head turned left',
+    'looking_away_right': 'Head turned right',
+    'looking_down': 'Head tilted down',
+    'looking_away': 'Looking away',
+    'multiple_faces': 'Multiple faces detected: check the context',
+    'face_missing': 'Face not recognized in the frame',
+    'voice_detected': 'Speech activity',
+    'voice_activity': 'Speech activity',
+    'background_noise': 'Background noise',
+    'app_switched': 'Exam window lost focus',
+    'prohibited_app': 'Restricted app reported',
+    'discord_detected': 'Discord in the background',
+    'telegram_detected': 'Telegram in the background',
+    'remote_control': 'Remote access (AnyDesk/TeamViewer)',
+    'virtual_machine': 'Virtualization check needs review',
+    'vm_detected': 'Virtualization check needs review',
+    'spoofed_process': 'Process identity mismatch',
+    'virtual_camera': 'Virtual camera reported',
+    'multiple_monitors': 'Multiple monitors connected'
+  };
+  return map[type] || type;
+}
+
+export function getViolationDetail(v: ViolationAlertDto | null): string {
+  if (!v?.metadata) return '';
+  try {
+    const meta = JSON.parse(v.metadata);
+    if (meta.desc) return meta.desc;
+    if (meta.app) return `Program: ${meta.app}`;
+    if (meta.details) return `Details: ${meta.details}`;
+    if (meta.direction && meta.yaw !== undefined) return `Turn: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
+    if (meta.earpiece_type) return `Earpiece: ${meta.earpiece_type} (${meta.side || 'ear'})`;
+    if (meta.speech_seconds) return `Speech duration: ${meta.speech_seconds} s`;
+  } catch {}
+  return '';
 }

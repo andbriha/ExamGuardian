@@ -43,6 +43,20 @@ Page {
                 }
                 Label { text: "Speech: " + (ExamVM.selectedExam.allowSpeech ? "allowed" : "flagged for review") + ". Head movements: " + (ExamVM.selectedExam.flagHeadMovement ? "flagged" : "not flagged"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 Label { text: "Books: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("book") >= 0 ? "allowed" : "flagged") + ". Additional laptop: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("laptop") >= 0 ? "allowed" : "flagged"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.bold: true
+                    color: "#122f4d"
+                    text: ExamVM.selectedExam.correctiveGlassesAllowed === true
+                        ? qsTr("You may wear ordinary corrective glasses. Smart glasses and frames with cameras, displays or audio devices are prohibited.")
+                        : qsTr("Glasses are prohibited. If you need corrective glasses, contact your examiner before starting. Smart glasses are never allowed.")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Remove or cover all mirrors in your exam area, including those behind you and beside the screen.")
+                }
                 Label { text: "Phone: " + ((ExamVM.selectedExam.allowedObjects || []).indexOf("cell_phone") >= 0 ? "allowed by this exam’s rules" : "put away before the exam"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 Label {
                     text: qsTr("Confirm allowed materials with your teacher. Check the camera and microphone and close any programs listed during system checks.")
@@ -51,13 +65,13 @@ Page {
                 }
                 Label {
                     visible: ExamVM.selectedExam.requireDeskCamera === true
-                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. Your instructor can review the desk video.")
+                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. The server checks recorded samples for phones and possible new marks on paper. Question numbers and timed actions such as answer edits are logged for comparison, even without gaze tracking. This log excludes answer and note text.")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
                 Label {
                     visible: ExamVM.selectedExam.allowDigitalScratchpad === true
-                    text: qsTr("You can use the built-in scratchpad. Notes are visible on the screen recording. They are not answers and are lost when the app closes or the attempt ends. Enter your answers separately.")
+                    text: qsTr("You can use the built-in scratchpad. Notes are visible if screen recording is enabled. They are not answers and are lost when the app closes or the attempt ends. Enter your answers separately.")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -72,13 +86,23 @@ Page {
                     text: "<b>1. Identity verification</b><br>" +
                           "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge.<br><br>" +
                           "<b>2. Recording</b><br>" +
-                          "The client records your camera, microphone and screen during the exam. Your teacher can review the evidence and observations. You will see technical messages if a device needs attention.<br><br>" +
+                          (ExamVM.selectedExam.recordScreen === false ? "Your camera and microphone are used. Screen recording is off. " :
+                           "Your camera, microphone and screen are used. ") +
+                          (ExamVM.selectedExam.recordQuestionActivity ? "<br><b>Question activity is on.</b> Your teacher can see which question is open, when you edit an answer, request audio or use the scratchpad, and when the server saves a change. This works without gaze calibration or screen recording. The log excludes keystrokes, answer text and note contents. Answers are saved separately.<br>" :
+                           ExamVM.selectedExam.requireDeskCamera ? "The desk recording includes question and edit times to help review paper changes. " : "") +
+                          (ExamVM.selectedExam.estimateGaze ? "Optional gaze tracking uses camera frames and records approximate gaze and question activity. You may skip calibration. Estimates do not determine your grade. " : "") +
+                          "Your teacher can review the evidence and observations. You will see technical messages if a device needs attention.<br><br>" +
                           "<b>3. Device checks</b><br>" +
                           "The client checks running programs, cameras, displays and signs of a virtual environment. It restricts some keyboard shortcuts and records when the exam window loses focus.<br><br>" +
                           "<b>4. Review</b><br>" +
                           "Your teacher reviews automated observations in context. Your answers are scored separately."
                 }
             }
+        }
+        CheckBox {
+            id: roomReady
+            text: qsTr("I have removed or covered mirrors and meet the eyewear rules.")
+            font.pixelSize: 14
         }
         CheckBox {
             id: checkAgree
@@ -97,7 +121,7 @@ Page {
             AppButton {
                 text: qsTr("Start verification")
                 symbol: "camera"
-                enabled: checkAgree.checked
+                enabled: checkAgree.checked && roomReady.checked
                 Layout.fillWidth: true
                 Layout.preferredHeight: 48
                 highlighted: true

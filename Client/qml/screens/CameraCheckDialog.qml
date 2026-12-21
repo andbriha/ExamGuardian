@@ -184,7 +184,7 @@ Dialog {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
                     color: "#334e68"
-                    text: pane.isDesk ? qsTr("Show the whole sheet and both hands.") : qsTr("Keep your face centered and well lit.")
+                    text: pane.isDesk ? qsTr("Mount above the side opposite your writing hand. Show all four corners, both hands and the keyboard edge.") : qsTr("At eye level, show your full face, eyes and shoulders. Avoid glare.")
                 }
             }
             Loader {
@@ -243,7 +243,7 @@ Dialog {
             text: {
                 if (!check.usable) return qsTr("Connect two different physical cameras. Check the default camera in system settings.")
                 if (!check.testing) return qsTr("Start the preview to test both cameras at the same time.")
-                if (check.ready) return qsTr("Both cameras are sending frames. Check that your face, the whole sheet and your hands are visible.")
+                if (check.ready) return qsTr("Both streams are live. Try writing and reaching for the keyboard. Keep both hands and all four corners in view.")
                 return face.failure || desk.failure
                     || qsTr("Waiting for both cameras. If an image is missing, check permissions and close other camera apps.")
             }

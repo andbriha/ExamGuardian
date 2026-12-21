@@ -32,6 +32,18 @@ describe('Alert queue', () => {
     expect(queue.alerts()).toEqual([]);
   });
 
+  it('keeps technical checks accessible without presenting them as new conduct observations', () => {
+    const {getUnreviewed, queue} = setup();
+    getUnreviewed.and.returnValue(of([...observations, {...observations[0], id: 4, violationType: 'virtual_machine'}]));
+    queue.refresh();
+    expect(queue.deviceCount()).toBe(1);
+    expect(queue.visible().map(a => a.id)).toEqual(['1']);
+    queue.filter.set('device');
+    expect(queue.visible().map(a => a.id)).toEqual(['4']);
+    queue.filter.set('all');
+    expect(queue.visible().length).toBe(3);
+  });
+
   it('shares a pending refresh and checks the current roster when it returns', () => {
     const {getUnreviewed, queue} = setup();
     const pending = new Subject<typeof observations>();

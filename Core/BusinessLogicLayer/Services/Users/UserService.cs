@@ -38,7 +38,7 @@ public class UserService : IUserService
         var existing = await _users.GetByLoginAsync(dto.Login!);
         if (existing is not null)
             throw new InvalidOperationException(
-                $"Логін '{dto.Login}' вже зайнятий");
+                $"Username '{dto.Login}' is already taken.");
 
         var user = new User
         {
@@ -47,7 +47,7 @@ public class UserService : IUserService
             Login = dto.Login!,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
             Role = dto.Role,
-            Group = string.IsNullOrWhiteSpace(dto.Group) ? "Основна група" : dto.Group.Trim(),
+            Group = string.IsNullOrWhiteSpace(dto.Group) ? "Default group" : dto.Group.Trim(),
         };
 
         await _users.AddAsync(user);
@@ -58,7 +58,7 @@ public class UserService : IUserService
     public async Task<UserDto> UpdatePhotoAsync(Guid id, string photoUrl)
     {
         var user = await _users.GetByIdAsync(id)
-            ?? throw new KeyNotFoundException($"Користувача {id} не знайдено");
+            ?? throw new KeyNotFoundException($"User {id} was not found.");
 
         user.PhotoUrl = photoUrl;
         _users.Update(user);
@@ -69,7 +69,7 @@ public class UserService : IUserService
     public async Task DeleteAsync(Guid id)
     {
         var user = await _users.GetByIdAsync(id)
-            ?? throw new KeyNotFoundException($"Користувача {id} не знайдено");
+            ?? throw new KeyNotFoundException($"User {id} was not found.");
 
         _users.Delete(user);
         await _users.SaveChangesAsync();
@@ -81,7 +81,7 @@ public class UserService : IUserService
         FullName = u.FullName,
         Login = u.Login,
         Role = u.Role,
-        Group = u.Group ?? "Основна група",
+        Group = u.Group ?? "Default group",
         PhotoUrl = u.PhotoUrl,
     };
 }

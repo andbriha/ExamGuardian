@@ -4,6 +4,7 @@ namespace BusinessLogicLayer.DTOs.ExamSession;
 
 public class ExamSessionDto
 {
+    public bool? CorrectiveGlassesAllowed { get; set; }
     public string ReviewVersion { get; set; } = "";
     public int Id { get; set; }
     [JsonIgnore] public string ActiveClientId { get; set; } = "";
@@ -13,6 +14,9 @@ public class ExamSessionDto
     public bool IdentityVerificationSkipped { get; set; }
     public Guid StudentId { get; set; }
     public string StudentName { get; set; } = null!;
+    public bool RecordScreen { get; set; } = true;
+    public bool EstimateGaze { get; set; }
+    public bool RecordQuestionActivity { get; set; }
     public bool RequireDeskCamera { get; set; }
     public int ExamId { get; set; }
     public string ExamTitle { get; set; } = null!;

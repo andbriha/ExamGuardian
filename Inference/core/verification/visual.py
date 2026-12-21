@@ -165,6 +165,14 @@ def _commit(challenge_id, task, frame_hash, previous_motion, state, complete, re
                 phrase=row["phrase"] if sequence[step] == "say_phrase" else None,
             )
             return response
+        if row["lobby_start"] is not None:
+            # Extend only the completed challenge, never the lifetime of an admission.
+            seen = time.time()
+            db.execute(
+                "UPDATE challenges SET task='lobby', motion=?, expires=?, audio_buffer=NULL WHERE id=?",
+                (json.dumps({"last_seen": seen, "matched": seen}), row["lobby_start"] + 240, challenge_id),
+            )
+            return {**response, "stage": "lobby", "reason": "waiting", "next_task": "lobby"}
         db.execute("UPDATE challenges SET used=1,audio_buffer=NULL WHERE id=? AND used=0", (challenge_id,))
     admission = issue_admission(row["student"], row["exam"], challenge_id, now)
     return {**response, "verified": True, "stage": "ok", "reason": "Passed", "admission_token": admission}

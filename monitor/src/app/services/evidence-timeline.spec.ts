@@ -1,4 +1,4 @@
-import { findEvidenceChunk, timelineMarkers } from './evidence-timeline';
+import { findEvidenceChunk, attemptLength } from './evidence-timeline';
 import { VideoChunkDto } from './violation.service';
 
 describe('Evidence timeline', () => {
@@ -18,22 +18,16 @@ describe('Evidence timeline', () => {
     expect(findEvidenceChunk([{chunkIndex: 1,fileName:'old.mp4',sizeBytes:1,url:'/old'}],4)).toBeUndefined();
   });
 
-  it('uses the start of the selected clip for labels and marker positions', () => {
-    const event = {relativeTimestampSeconds: 130};
-    const markers = timelineMarkers([event], chunks[1], 20);
-    expect(markers).toEqual([{event, offset: 6, percent: 30}]);
+  it('includes the start and excludes the end of a recording', () => {
+    expect(findEvidenceChunk(chunks,124)).toBe(chunks[1]);
+    expect(findEvidenceChunk(chunks,143)).toBeUndefined();
   });
 
-  it('includes the first instant but excludes gaps and the end boundary', () => {
-    const events = [90, 124, 142, 143].map(relativeTimestampSeconds => ({relativeTimestampSeconds}));
-    const markers = timelineMarkers(events, chunks[1], 0);
-    expect(markers.map(m => m.offset)).toEqual([0, 18]);
-    expect(markers[1].percent).toBeCloseTo(18 / 19 * 100);
-  });
-
-  it('does not place markers without a known capture interval', () => {
-    const events = [{relativeTimestampSeconds: 7}];
-    expect(timelineMarkers(events, undefined, 10)).toEqual([]);
-    expect(timelineMarkers(events, {...chunks[0], metadata: undefined}, 10)).toEqual([]);
+  it('uses the server duration only when both ends are known and ordered', () => {
+    const start = '2026-10-03T12:00:00Z';
+    expect(attemptLength(start)).toBe(0);
+    expect(attemptLength(start, 'invalid')).toBe(0);
+    expect(attemptLength(start, '2026-10-03T11:55:00Z')).toBe(0);
+    expect(attemptLength(start, '2026-10-03T12:15:00Z')).toBe(900);
   });
 });

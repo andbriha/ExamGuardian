@@ -45,3 +45,11 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -TwoStudents -DeskCamera
 ```
 
 Expect twelve verified clips and separate results for face and desk. Review [what these synthetic clips can demonstrate](/docs/performance#paper-exams) before interpreting the timing.
+
+To check the link between paper changes and questions, run the same fixture with moving marks instead of a static page.
+
+```powershell
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -PaperActivity
+```
+
+This option selects two students, enables desk recording and ensures at least three questions. The fixture checks uploaded clips and activity data. The runner cleans up by default. To inspect the results manually, add `-KeepEnvironment` and connect a separate test monitor to the retained API. Remove the test resources after review. Open **Desk → Paper changes** in each attempt. Look for **Q1 → Q2** in one and **Q2 → Q3** in the other. **Before** and **After** should pause both views together. See [how the player joins the two records](/docs/code#follow-the-triangle).

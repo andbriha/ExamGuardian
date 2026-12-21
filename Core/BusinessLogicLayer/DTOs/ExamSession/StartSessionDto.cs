@@ -4,6 +4,7 @@ namespace BusinessLogicLayer.DTOs.ExamSession;
 public class StartSessionDto
 {
     public Guid StudentId { get; set; }
+    public bool SupportsRecordingOptions { get; set; }
     public bool DeskCameraReady { get; set; }
     public int QuestionFormatVersion { get; set; }
     public int ExamId { get; set; }

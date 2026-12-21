@@ -1,6 +1,6 @@
 import type { VideoChunkDto } from './violation.service';
 
-function captureRange(chunk: VideoChunkDto) {
+export function captureRange(chunk: VideoChunkDto) {
   const start = chunk.metadata?.startOffsetSeconds;
   const duration = chunk.metadata?.durationSeconds;
   if (typeof start !== 'number' || !Number.isFinite(start) || start < 0 ||
@@ -8,6 +8,29 @@ function captureRange(chunk: VideoChunkDto) {
     return undefined;
   }
   return { start, duration };
+}
+
+export function stamp(time: number): string {
+  const seconds = Math.floor(time);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+// Continue only across a real boundary. Never jump over missing footage.
+export function followingClip(clips: VideoChunkDto[], current: VideoChunkDto) {
+  const range = captureRange(current);
+  if (!range) return;
+  const end = range.start + range.duration;
+  return clips.find(clip => {
+    const next = captureRange(clip);
+    return next && next.start > range.start && next.start <= end + .001 && next.start + next.duration > end + .001;
+  });
+}
+
+
+export function attemptLength(start?: string, end?: string) {
+  if (!start || !end) return 0;
+  const seconds = (Date.parse(end) - Date.parse(start)) / 1000;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 }
 
 function contains(range: { start: number; duration: number }, seconds: number): boolean {
@@ -19,22 +42,4 @@ export function findEvidenceChunk(chunks: VideoChunkDto[], seconds: number): Vid
     const range = captureRange(chunk);
     return range && contains(range, seconds);
   });
-}
-
-export function timelineMarkers<T extends { relativeTimestampSeconds: number }>(
-  observations: readonly T[],
-  chunk: VideoChunkDto | undefined,
-  playbackDuration: number,
-) {
-  const range = chunk && captureRange(chunk);
-  if (!range) return [];
-  const duration = Number.isFinite(playbackDuration) && playbackDuration > 0
-    ? playbackDuration : range.duration;
-
-  return observations
-    .filter(event => contains(range, event.relativeTimestampSeconds))
-    .map(event => {
-      const offset = event.relativeTimestampSeconds - range.start;
-      return { event, offset, percent: Math.min(100, offset / duration * 100) };
-    });
 }

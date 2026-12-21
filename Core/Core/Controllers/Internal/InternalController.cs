@@ -35,7 +35,7 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
         var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId, HttpContext.RequestAborted);
         if (policy is null) return NotFound();
         return Ok(new { session.Id, session.StudentId, session.StartTime, session.ExamId,
-            referenceId = session.AdmissionId, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
+            referenceId = session.AdmissionId, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 
     [HttpPost("sessions/{id:int}/observed")]

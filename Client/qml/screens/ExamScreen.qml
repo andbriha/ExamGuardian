@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 
@@ -8,6 +9,31 @@ Page {
     background: Rectangle { color: "#f3f6fa" }
     signal examFinished()
     palette.windowText: "#233f59"
+
+    QuestionTimeline {
+        id: timeline
+        exam: ExamVM
+        media: MediaVM
+        page: root
+        window: mainWindow
+        prompt: promptScroll
+        options: optionScroll
+        notes: pad
+    }
+    onShowQuestionsChanged: {
+        if (!showQuestions) timeline.stop()
+        else
+            Qt.callLater(() => { if (root.showQuestions) timeline.start() })
+    }
+    Loader {
+        anchors.fill: parent
+        z: 120
+        active: timeline.checking && root.showQuestions
+        sourceComponent: GazeCalibration {
+            previous: mainWindow.gazeModel
+            onCompleted: model => timeline.checked(model)
+        }
+    }
 
     // Data is loaded through ExamVM
     property bool isLoaded:       false
@@ -33,6 +59,7 @@ Page {
     onCurrentIndexChanged: {
         stopAudio()
         optionScroll.contentItem.contentY = 0
+        timeline.snapshot("question")
     }
     onCanAnswerChanged: if (!canAnswer) stopAudio()
     Component.onDestruction: stopAudio()
@@ -50,6 +77,10 @@ Page {
 
     function recordAnswer(value) {
         const id = currentQuestion.id
+        if (answers[id] !== value) {
+            timeline.snapshot("answer")
+            if (ExamVM.recordQuestionActivity) ExamVM.noteAnswerEdit(id)
+        }
         const updated = Object.assign({}, answers)
         updated[id] = value
         answers = updated
@@ -110,6 +141,12 @@ Page {
     property string resultMessage: ""
 
     property bool submitting: false
+    property bool extensionUsed: false
+    Timer {
+        id: recordingLimit
+        interval: 300000
+        onTriggered: if (root.totalSeconds <= 0) mainWindow.exitExamMode()
+    }
     readonly property bool showQuestions: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
     readonly property bool canAnswer: showQuestions && !root.submitting
     Timer {
@@ -123,7 +160,11 @@ Page {
         root.totalSeconds = ExamVM.durationSeconds
         if (root.totalSeconds <= 0) {
             confirmDialog.close()
-            mainWindow.exitExamMode()
+            if (ExamVM.disconnectPolicy !== "Lenient" || root.extensionUsed) mainWindow.exitExamMode()
+            else if (!recordingLimit.running && mainWindow.isExamActive) {
+                recordingLimit.start()
+                root.saveStatus = qsTr("Time is up. Keep the app open while the server checks your attempt.")
+            }
         }
         if (root.submitting) return
         root.submitting = true
@@ -147,19 +188,37 @@ Page {
             if (root.totalSeconds > 0) mainWindow.enterExamMode()
             else submitExam()
         }
+        function onExtensionPending() {
+            root.submitting = false
+            root.saveStatus = qsTr("Waiting for your teacher to decide on extra time. Recording continues. Answers are locked.")
+            deadlineRetry.interval = 3000
+            deadlineRetry.restart()
+        }
+        function onExtensionGranted() {
+            deadlineRetry.stop()
+            recordingLimit.stop()
+            root.extensionUsed = true
+            root.submitting = false
+            root.totalSeconds = ExamVM.durationSeconds
+            root.saveStatus = qsTr("Extra time granted. Review your answers and submit again.")
+            if (root.totalSeconds <= 0) root.submitExam()
+            else ExamVM.saveAnswers(root.answers)
+        }
         function onSubmitFinished(success, message) {
             root.submitting = false
             if (root.resultSuccess) return
             if (!success && ExamVM.durationSeconds <= 0) {
-                mainWindow.exitExamMode()
+                if (ExamVM.disconnectPolicy !== "Lenient") mainWindow.exitExamMode()
                 root.saveStatus = qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
                 deadlineRetry.restart()
                 return
             }
+            deadlineRetry.stop()
+            recordingLimit.stop()
             resultSuccess = success
             if (success) mainWindow.exitExamMode()
             resultMessage = message
-            resultDialog.open()
+            root.showDelivery()
         }
         function onExamLoadFailed(message) { root.loadError = message }
         function onAnswersSaving() {
@@ -170,11 +229,11 @@ Page {
             if (success) { saveDelay.stop(); root.saveStatus = "Answers saved" }
             else { root.saveStatus = "Waiting for save confirmation…"; if (!saveDelay.running) saveDelay.start() }
         }
-        function onSessionTerminated() { mainWindow.exitExamMode(); resultSuccess = true; resultMessage = "The attempt was ended by the server or teacher."; resultDialog.open() }
+        function onSessionTerminated() { mainWindow.exitExamMode(); resultSuccess = true; resultMessage = "The attempt was ended by the server or teacher."; root.showDelivery() }
     }
 
     Timer { id: saveDelay; interval: 10000; onTriggered: root.saveStatus = "Could not confirm that answers were saved. Check your connection; the client is retrying." }
-    Timer { interval: 5000; repeat: true; running: root.isLoaded && mainWindow.isExamActive; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
+    Timer { interval: 5000; repeat: true; running: root.showQuestions; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
     Component.onCompleted: {
         ExamVM.loadExam()
     }
@@ -202,6 +261,16 @@ Page {
         anchors.margins: 24
         anchors.rightMargin: pad.visible ? pad.width + 32 : 24
         spacing: 12
+
+        Label {
+            visible: root.showQuestions && !!mainWindow.deskWarning
+            Layout.fillWidth: true
+            text: mainWindow.deskWarning || ""
+            color: "#89430b"
+            padding: 8
+            wrapMode: Text.WordWrap
+            background: Rectangle { color: "#fff1dc"; radius: 8 }
+        }
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
         ColumnLayout {
@@ -273,6 +342,11 @@ Page {
                     Layout.fillWidth: true
                 }
 
+                AppButton {
+                    visible: timeline.needsCheck && root.showQuestions && timeline.calibration < 100
+                    text: "Check gaze alignment"
+                    onClicked: timeline.checking = true
+                }
                 AppIcon { symbol: "clock"; tint: "#c9d9e8"; visible: parent.width > 520 }
                 Label {
                     text: root.formatTime(root.totalSeconds)
@@ -289,6 +363,10 @@ Page {
                     enabled: root.canAnswer
                     checkable: true
                     text: qsTr("Notes")
+                    onCheckedChanged: {
+                        if (checked) timeline.snapshot("notes")
+                        else if (ExamVM.recordQuestionActivity) timeline.snapshot("notesClosed")
+                    }
                     onClicked: if (checked && pad.item) pad.item.focusEditor()
                 }
 
@@ -305,8 +383,6 @@ Page {
         Label { text: "The camera is not sending frames. Check the connection; your answers are saved separately."; visible: mainWindow.cameraNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: "Microphone unavailable. Check the connection and recording permission; contact your teacher if needed."; visible: mainWindow.microphoneNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: mainWindow.uploadStatus; visible: !mainWindow.isExamActive; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Button { text: "Close client"; visible: root.resultSuccess && !mainWindow.isExamActive; enabled: mainWindow.pendingVideoUploads === 0; onClicked: Qt.quit() }
-        Button { text: "Exit with the queue saved on this PC"; visible: root.resultSuccess && !mainWindow.isExamActive && mainWindow.pendingVideoUploads > 0; onClicked: Qt.quit() }
         // Question counter
         RowLayout {
             visible: root.showQuestions
@@ -388,7 +464,7 @@ Page {
                 enabled: root.canAnswer && playback !== "loading"
                 onClicked: {
                     if (playback === "playing") root.stopAudio()
-                    else ExamVM.playQuestionAudio(root.currentQuestion.id)
+                    else { timeline.snapshot("audio"); ExamVM.playQuestionAudio(root.currentQuestion.id) }
                 }
             }
             Label {
@@ -547,56 +623,118 @@ Page {
         }
     }
 
-    Dialog {
-        id: confirmDialog
-        anchors.centerIn: parent
-        title: "Finish exam?"
-        modal: true
-        standardButtons: Dialog.Yes | Dialog.No
-        Label {
-            text: "Answered " + root.answeredCount +
-                  " of " + root.questions.length + " questions.\nContinue?"
-            wrapMode: Text.WordWrap
-        }
-        onAccepted: root.submitExam()
+    function showDelivery() {
+        confirmDialog.close()
+        resultDialog.open()
     }
 
-    Dialog {
-        id: resultDialog
+    Basic.Popup {
+        Overlay.modal: Rectangle { color: "#66102b43" }
+        id: confirmDialog
         anchors.centerIn: parent
-        width: 420
-        title: "Test results"
+        width: Math.min(440, parent.width - 32)
         modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Ok
-
-        ColumnLayout {
-            spacing: 15
-            anchors.fill: parent
-
-            Label {
-                text: qsTr("Summary")
-                font.pixelSize: 18
-                font.bold: true
-                color: "#2E7D32"
+        focus: true
+        padding: 24
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 16; color: "white"; border.color: "#dce5ed" }
+        contentItem: ColumnLayout {
+            spacing: 16
+            RowLayout {
+                AppIcon { symbol: "book"; size: 24 }
+                Label { text: qsTr("Finish exam?"); color: "#102b43"; font.pixelSize: 22; font.bold: true }
             }
-
             Label {
-                text: root.resultMessage
-                font.pixelSize: 16
-                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#425c72"
+                text: qsTr("You answered %1 of %2 questions. You cannot change your answers after submitting.")
+                        .arg(root.answeredCount).arg(root.questions.length)
             }
-
             Label {
-                text: "Video evidence upload status will be shown separately after completion."
-                font.pixelSize: 12
-                color: "#718096"
-                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                visible: root.answeredCount < root.questions.length
+                color: "#934611"
+                text: qsTr("Unanswered questions: %1").arg(root.questions.length - root.answeredCount)
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: width < 350 ? 1 : 2
+                columnSpacing: 10
+                AppButton {
+                    Layout.fillWidth: true
+                    text: qsTr("Keep working")
+                    onClicked: confirmDialog.close()
+                }
+                AppButton {
+                    Layout.fillWidth: true
+                    text: qsTr("Submit exam")
+                    symbol: "check"
+                    highlighted: true
+                    enabled: root.canAnswer
+                    onClicked: {
+                        confirmDialog.close()
+                        root.submitExam()
+                    }
+                }
             }
         }
+    }
 
-        onAccepted: { if (root.resultSuccess) root.examFinished() }
+    Basic.Popup {
+        Overlay.modal: Rectangle { color: "#66102b43" }
+        id: resultDialog
+        anchors.centerIn: parent
+        width: Math.min(460, parent.width - 32)
+        modal: true
+        focus: true
+        padding: 24
+        closePolicy: Popup.NoAutoClose
+        readonly property bool saving: mainWindow.finishingRecordings === true
+        readonly property bool pending: mainWindow.pendingVideoUploads > 0
+        background: Rectangle { radius: 16; color: "white"; border.color: "#dce5ed" }
+        contentItem: ColumnLayout {
+            spacing: 16
+            RowLayout {
+                AppIcon { symbol: root.resultSuccess ? "check" : "refresh"; size: 24 }
+                Label {
+                    text: root.resultSuccess ? qsTr("Exam finished") : qsTr("Submission failed")
+                    color: "#102b43"
+                    font.pixelSize: 21
+                    font.bold: true
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: root.resultMessage
+                textFormat: Text.PlainText
+                color: "#334e68"
+                wrapMode: Text.Wrap
+            }
+            Label {
+                visible: root.resultSuccess
+                Layout.fillWidth: true
+                padding: 14
+                background: Rectangle { radius: 10; color: "#f0f6fa" }
+                color: "#234460"
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: resultDialog.saving ? qsTr("Saving final recordings. Please wait…")
+                    : (mainWindow.uploadStatus || qsTr("No uploads pending."))
+                      + (resultDialog.pending ? qsTr(" Keep the app open to finish uploading. If you exit, sign in again on this PC to resume pending uploads.") : "")
+            }
+            AppButton {
+                Layout.fillWidth: true
+                enabled: !root.resultSuccess || !resultDialog.saving
+                highlighted: !resultDialog.pending || !root.resultSuccess
+                text: !root.resultSuccess ? qsTr("Back to exam")
+                    : resultDialog.saving ? qsTr("Saving recordings…")
+                    : resultDialog.pending ? qsTr("Exit and resume uploads later") : qsTr("Close client")
+                onClicked: {
+                    if (root.resultSuccess) root.examFinished()
+                    else resultDialog.close()
+                }
+            }
+        }
     }
 }

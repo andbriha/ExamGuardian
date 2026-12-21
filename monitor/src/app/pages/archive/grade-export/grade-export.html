@@ -1,6 +1,6 @@
-<section aria-labelledby="export-heading">
+<section class="surface" aria-labelledby="export-heading">
   <div class="heading"><div><h3 id="export-heading">Grade export</h3><p>LMS / CSV · each student’s latest approved attempt</p></div>
-  <button type="button" (click)="refresh()" [disabled]="loading || downloading !== null">Refresh availability</button></div>
+  <button class="secondary" type="button" (click)="refresh()" [disabled]="loading || downloading !== null">Refresh availability</button></div>
   <label for="export-group">Student group</label>
   <select id="export-group" [(ngModel)]="selectedGroup" (ngModelChange)="selectGroup()" [disabled]="loading || downloading !== null">
     <option [ngValue]="null">Select a group first</option>
@@ -14,9 +14,9 @@
     @for (exam of group.exams; track exam.examId) {
       <article><div><h4>{{ exam.title }}</h4><p>#{{ exam.examId }} · {{ exam.date | date:'dd.MM.yyyy' }} · {{ group.group || 'No group' }}</p>
       <strong>{{ exam.eligibleCount }} grades ready</strong><span *ngIf="exam.excludedCount"> · {{ exam.excludedCount }} attempts excluded</span></div>
-      <button type="button" (click)="download(exam)" [disabled]="loading || downloading !== null">{{ downloading === exam.examId ? 'Downloading…' : 'Download CSV' }}</button></article>
+      <button class="action" type="button" (click)="download(exam)" [disabled]="loading || downloading !== null">{{ downloading === exam.examId ? 'Downloading…' : 'Download CSV' }}</button></article>
     }
-    @if (group.exclusions.length) { <details [open]="group.exams.length === 0"><summary>Why some grades are unavailable?</summary><ul>@for(reason of group.exclusions;track reason.code){<li>{{ reason.message }}: {{ reason.count }}</li>}</ul><p>Review attempts in the archive below, then refresh availability. Older grades are not substituted for a newer unreviewed attempt.</p></details> }
+    @if (group.exclusions.length) { <details [open]="group.exams.length === 0"><summary>Why are some grades unavailable?</summary><ul>@for(reason of group.exclusions;track reason.code){<li>{{ reason.message }}: {{ reason.count }}</li>}</ul><p>Review attempts in the archive below, then refresh availability. Older grades are not substituted for a newer unreviewed attempt.</p></details> }
   }
   <details><summary>How to import grades into your LMS</summary><p>Open the grade import tool in your LMS. Choose UTF-8 CSV with a comma delimiter. Map username to the student account and grade to a score out of 100. Usernames must match. Check the preview: importing overwrites grades for the selected item. Grouping uses the student’s current group.</p></details>
 </section>

@@ -14,14 +14,14 @@ The desktop app and examiner browser use the same application address. Nginx sel
 | Request | Destination | What happens there |
 | --- | --- | --- |
 | Student downloads the client | `/landing/` | Nginx serves the files for this deployment. |
-| Teacher opens the panel | Angular through Nginx | Angular requests the catalog, attempts, observations and authorized previews from Core. |
+| Teacher opens the panel | Angular through Nginx | Angular requests the catalog, attempts and observations from Core. |
 | Student starts an exam or saves answers | `/api/` → Core | Core validates the user and attempt, enforces the deadline and persists the result. |
 | Student completes an identity challenge | `/verify/` → Inference | The challenge yields an admission bound to the student and exam. Core validates it at start. |
 | Client sends monitoring samples | `/analyze/` → Inference | Inference checks the attempt with Core and sends observations through its delivery queue. |
 | Client uploads an MP4 | `/api/video/` → Core | Core checks the file, stores it by attempt and stream and returns a receipt. |
 | Worker reviews a recording | Shared storage | Inference reads finalized clips and publishes interval summaries that Core can return to the examiner. |
 
-The monitor polls for changes. Its recent camera preview is a still image. Playback uses uploaded files and short-lived links. There is no continuous browser video relay. A working dashboard does not establish that the inference worker can read recordings.
+The monitor polls for changes. Playback uses uploaded files and short-lived links. There is no continuous browser video relay. A working dashboard does not establish that the inference worker can read recordings.
 
 ## Storage boundaries
 

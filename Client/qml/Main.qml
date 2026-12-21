@@ -12,9 +12,70 @@ ApplicationWindow {
     function bypass(control) { return typeof DevVM !== "undefined" && DevVM.active.indexOf(control)>=0 }
     onActiveChanged: { if (isExamActive && !active && !bypass("focusEnforcement")) ExamVM.reportFocusLoss() }
 
+    readonly property bool finishingRecordings: session.phase === ExamSession.Stopping
     property int pendingVideoUploads: 0
+    property bool exitConfirmed: false
+    property var gazeModel: null
+    function closeAfterExam() {
+        if (finishingRecordings) return
+        exitConfirmed = true
+        Qt.quit()
+    }
+
+    onClosing: function(event) {
+        if (finishingRecordings) {
+            event.accepted = false
+            return
+        }
+        if (!exitConfirmed && stackView.currentItem?.resultSuccess === true && pendingVideoUploads > 0) {
+            event.accepted = false
+            stackView.currentItem.showDelivery()
+        }
+    }
     property string uploadStatus: ""
     readonly property bool deskCameraLive: capture.deskReady
+    property int obscuredSamples: 0
+    property int missingDeskContext: 0
+    property bool sawWorkArea: false
+    property string deskWarning: ""
+    Timer {
+        interval: 3100
+        repeat: true
+        running: capture.recording && capture.deskReady && !!capture.deskId
+        onRunningChanged: {
+            MediaVM.resetDeskSample()
+            mainWindow.missingDeskContext = 0
+            mainWindow.sawWorkArea = false
+            mainWindow.obscuredSamples = 0
+            mainWindow.deskWarning = ""
+        }
+        onTriggered: MediaVM.sampleDesk(capture.deskSink, false)
+    }
+    Connections {
+        target: MediaVM
+        enabled: capture.recording && capture.deskReady && !!capture.deskId
+        function onDeskAnalyzed(sample) {
+            if (!sample.light) return
+            if (sample.blocked) {
+                mainWindow.missingDeskContext = 0
+                mainWindow.obscuredSamples++
+                if (mainWindow.obscuredSamples >= 3)
+                    mainWindow.deskWarning = qsTr("Desk view may be obstructed. Check the lens and lighting.")
+            } else {
+                mainWindow.obscuredSamples = 0
+                // Only warn about lost context after a positive reference.
+                // A skipped hand check is unknown, never a missing hand.
+                if (sample.paper === "visible" && sample.hands > 0)
+                    mainWindow.sawWorkArea = true
+                if (mainWindow.sawWorkArea && sample.paper !== "visible" && sample.hands === 0)
+                    mainWindow.missingDeskContext++
+                else
+                    mainWindow.missingDeskContext = 0
+                mainWindow.deskWarning = mainWindow.missingDeskContext >= 5
+                    ? qsTr("Page and hands are no longer clear. Check the desk camera position.") : ""
+            }
+        }
+    }
     readonly property bool isExamActive: session.active
     property string technicalStatus: ""
     property bool cameraNeedsAttention: false
@@ -40,6 +101,7 @@ ApplicationWindow {
         id: capture
         targetScreen: mainWindow.screen
         recording: session.active
+        recordScreen: session.withScreen
         onFailed: function(message) { session.recordingError(message) }
     }
 
@@ -129,7 +191,7 @@ ApplicationWindow {
             onMediaCheckPassed: {
                 ExamVM.setDeskCameraReady(capture.deskReady)
                 ProcessVM.runFullScan()
-                if (ProcessVM.virtualizationBlocked) { stackView.push(processCheckComponent); return }
+                if (!ProcessVM.isEnvironmentSafe) { stackView.push(processCheckComponent); return }
                 stackView.push(examComponent)
             }
         }
@@ -137,7 +199,7 @@ ApplicationWindow {
 
     Component {
         id: examComponent
-        ExamScreen { onExamFinished: mainWindow.exitExamMode() }
+        ExamScreen { onExamFinished: mainWindow.closeAfterExam() }
     }
 
 }

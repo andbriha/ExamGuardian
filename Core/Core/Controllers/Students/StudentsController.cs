@@ -53,7 +53,7 @@ public class StudentsController : ControllerBase
     {
 
         dto.Role = SystemRoles.Student;
-        var group = string.IsNullOrWhiteSpace(dto.Group) ? "Основна група" : dto.Group.Trim();
+        var group = string.IsNullOrWhiteSpace(dto.Group) ? "Default group" : dto.Group.Trim();
         if (!await _roster.CanCreateInGroup(SessionAccess.UserId(User), group)) return Forbid();
 
         try
@@ -93,13 +93,13 @@ public class StudentsController : ControllerBase
     public async Task<IActionResult> UploadPhoto(Guid id, IFormFile photo, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
         if (photo is null || photo.Length == 0)
-            return BadRequest(new { message = "Файл порожній" });
+            return BadRequest(new { message = "The file is empty." });
 
         if (User.IsInRole(SystemRoles.Examiner) && !await _roster.CanStudent(User, id)) return NotFound();
         var student = await _userService.GetByIdAsync(id);
         if (student is null) return NotFound();
 
-        if (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(db.Sessions,s => s.StudentId==id && !s.IsFinished)) return Conflict(new {message="Завершіть активну спробу перед зміною еталона особи."});
+        if (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(db.Sessions,s => s.StudentId==id && !s.IsFinished)) return Conflict(new {message="Finish the active attempt before changing the reference photo."});
         var inferenceImages = GetInferenceImagesPath();
         Directory.CreateDirectory(inferenceImages);
 
@@ -127,14 +127,14 @@ public class StudentsController : ControllerBase
         if (User.IsInRole(SystemRoles.Examiner) && !await _roster.CanStudent(User, id)) return NotFound();
         var student = await _userService.GetByIdAsync(id);
         if (student is null)
-            return NotFound(new { message = "Студента не знайдено" });
+            return NotFound(new { message = "Student not found." });
 
         var inferenceImages = GetInferenceImagesPath();
         var filePathById = Path.Combine(inferenceImages, $"{id}.jpg");
         string? targetPath = System.IO.File.Exists(filePathById) ? filePathById : null;
 
         if (targetPath is null)
-            return NotFound(new { message = "Файл фото відсутній" });
+            return NotFound(new { message = "Select a photo to upload." });
 
         var bytes = await System.IO.File.ReadAllBytesAsync(targetPath);
         return File(bytes, "image/jpeg");
@@ -151,7 +151,7 @@ public class StudentsController : ControllerBase
             return NoContent();
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException) {
-            return Conflict(new { message = "Історія спроб зберігається. Запис із пов'язаними спробами не можна видалити." });
+            return Conflict(new { message = "Students with existing attempts cannot be deleted." });
         }
         catch (KeyNotFoundException ex)
         {

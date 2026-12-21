@@ -130,8 +130,8 @@ li span {
   border-radius: 8px;
 }
 [role='alert'] {
-  color: #a32734;
-  background: #fff1f1;
+  color: var(--danger);
+  background: var(--danger-tint);
 }
 @media (max-width: 740px) {
   .group-layout {

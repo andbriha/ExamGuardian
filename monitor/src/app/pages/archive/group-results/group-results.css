@@ -91,7 +91,7 @@ td > button:first-of-type {
   color: white;
 }
 td > button:first-of-type:hover {
-  background: #095f58;
+  background: var(--accent);
 }
 small {
   display: block;

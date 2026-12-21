@@ -18,7 +18,8 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
 <Navigation />
 <div class="documentation-shell">
   <aside class="documentation-sidebar">
-    <nav aria-label="Documentation">
+    <button type="button" class="chapter-toggle" aria-expanded="true" aria-controls="chapter-list" hidden>Browse chapters</button>
+    <nav id="chapter-list" aria-label="Documentation">
       {sections.map(section => <details class="sidebar-group" open={section === active || !active}>
         <summary>{section.title}</summary>
         {section.items.map(item => <a href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.title}</a>)}
@@ -43,6 +44,21 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
   </main>
 </div>
 <script>
+  const toggle = document.querySelector<HTMLButtonElement>('.chapter-toggle')!
+  const chapters = document.getElementById('chapter-list')!
+  const narrow = window.matchMedia('(max-width: 800px)')
+  function setChapters(open: boolean) {
+    chapters.hidden = !open
+    toggle.setAttribute('aria-expanded', String(open))
+  }
+  function adaptChapters() {
+    toggle.hidden = !narrow.matches
+    setChapters(!narrow.matches)
+  }
+  toggle.addEventListener('click', () => setChapters(chapters.hidden))
+  narrow.addEventListener('change', adaptChapters)
+  adaptChapters()
+
   const bar = document.querySelector<HTMLElement>('.chapter-outline')
   if (bar) {
     const list = bar.querySelector('ul')!

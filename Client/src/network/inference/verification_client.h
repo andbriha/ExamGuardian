@@ -3,6 +3,7 @@
 #include "inference_transport.h"
 #include "verification_audio_buffer.h"
 #include <QImage>
+#include <QDeadlineTimer>
 
 class VerificationClient final : public QObject {
     Q_OBJECT
@@ -27,6 +28,10 @@ signals:
 
 private:
     InferenceTransport &m_transport;
+    void requestChallenge(quint64 epoch);
+    QDeadlineTimer m_frameRetry{0};
+    QDeadlineTimer m_audioRetry{0};
+    int m_audioFailures = 0;
     void flushVerificationAudio();
     void setVerificationTask(const QString &task);
     VerificationAudioBuffer m_verificationAudioBuffer;

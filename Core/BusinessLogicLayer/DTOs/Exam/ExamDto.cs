@@ -2,6 +2,7 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public class ExamDto
 {
+    public bool? CorrectiveGlassesAllowed { get; set; }
     public int Id { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
@@ -16,6 +17,11 @@ public class ExamDto
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int LobbyMinutes { get; set; }
+    public bool RecordScreen { get; set; } = true;
+    public bool EstimateGaze { get; set; }
+    public string DisconnectPolicy { get; set; } = "Balanced";
+    public bool RecordQuestionActivity { get; set; }
     public bool RequireDeskCamera { get; set; }
     public bool AllowDigitalScratchpad { get; set; }
     public bool AllowSpeech { get; set; }
@@ -30,7 +36,7 @@ public class QuestionDto
 {
     public bool MultipleAnswers { get; set; }
     public bool HasAudio { get; set; }
-    public string ReportCategory { get; set; } = "Тестові завдання";
+    public string ReportCategory { get; set; } = "General";
     public int Id { get; set; }
     public string Text { get; set; } = null!;
     public InteractionView? Interaction { get; set; }

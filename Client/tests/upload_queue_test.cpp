@@ -28,6 +28,40 @@ class UploadQueueTest : public QObject {
         return "header." + QString::fromLatin1(claims) + ".signature";
     }
 private slots:
+    void timelineRetriesAfterConnectionLossWithoutNewActivity() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:" + QString::number(server.serverPort())).toUtf8());
+        CoreApiClient client;
+        client.setAuthToken(testToken());
+        client.setAttemptTokens(88, "attempt", "delivery");
+        client.queueTimeline(88, QJsonArray{QJsonObject{{"question", 1}}});
+        QByteArray original;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 4500);
+            auto *socket = server.nextPendingConnection();
+            QTRY_VERIFY(socket->peek(8192).contains("\r\n\r\n"));
+            const auto data = socket->peek(8192);
+            const auto bodyStart = data.indexOf("\r\n\r\n") + 4;
+            const auto length = QRegularExpression("(?i)content-length: *([0-9]+)")
+                                    .match(QString::fromLatin1(data.left(bodyStart))).captured(1).toInt();
+            QVERIFY(length > 0);
+            QTRY_VERIFY(socket->bytesAvailable() >= bodyStart + length);
+            const auto request = socket->readAll();
+            const auto payload = request.mid(request.indexOf("\r\n\r\n") + 4);
+            if (!attempt) {
+                original = payload;
+                socket->abort();
+            } else {
+                QCOMPARE(payload, original);
+                const auto body = QJsonDocument::fromJson(payload).toJson(QJsonDocument::Compact);
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            }
+            socket->disconnectFromHost();
+        }
+        QTRY_COMPARE(client.pendingUploads(), 0);
+    }
+
     void finalizationWaitsOnlyForPendingWorkInItsOwnAttempt() {
         UploadStore store;
         store.evidenceTokens = {{"1", "first"}, {"2", "second"}};

@@ -18,12 +18,12 @@ public class GradeExportsController(SessionAccess access, GradeExportService exp
     public async Task<IActionResult> Export(int examId, [FromQuery] string? group)
     {
         if (!await access.OwnsExamAsync(User, examId)) return NotFound();
-        if (!Request.Query.ContainsKey("group")) return BadRequest(new { message = "Оберіть групу для експорту." });
+        if (!Request.Query.ContainsKey("group")) return BadRequest(new { message = "Select a group to export." });
         group ??= "";
         var latest = (await exports.Latest(User, examId)).Where(r => r.Group == group).ToList();
         var rows = latest.Where(r => GradeExportService.BlockReason(r) is null).ToList();
-        if (rows.Count == 0) return Conflict(new { message = latest.Count == 0 ? "У цій групі немає спроб цього іспиту." :
-            "Оцінки недоступні: " + string.Join("; ", latest.Select(GradeExportService.BlockReason).Distinct().Select(c => GradeExportService.ReasonText(c!))) });
+        if (rows.Count == 0) return Conflict(new { message = latest.Count == 0 ? "No one in this group has attempted this exam." :
+            "Grades unavailable. " + string.Join("; ", latest.Select(GradeExportService.BlockReason).Distinct().Select(c => GradeExportService.ReasonText(c!))) });
         Response.Headers.CacheControl = "no-store";
         return File(GradeExportService.Csv(rows), "text/csv; charset=utf-8", $"exam-{examId}-grades.csv");
     }

@@ -24,6 +24,9 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         var attempt = await Details.SingleOrDefaultAsync(s => s.Id == id);
         if (attempt == null) return null;
         var detail = attempt.ToDto();
+        detail.RecordScreen = attempt.RecordsScreen();
+        detail.EstimateGaze = attempt.EstimatesGaze();
+        detail.RecordQuestionActivity = attempt.RecordsQuestionActivity();
         detail.RequireDeskCamera = attempt.RequiresDeskCamera();
         return detail;
     }
@@ -33,7 +36,7 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         var session = await db.Sessions
             .Where(s => s.StudentId == studentId && s.ExamId == examId && s.Id == sessionId
                 && s.ActiveClientId == clientId && s.IntegrityVerdict != ExamSession.Retake)
-            .Select(s => new { s.ExamSnapshotJson, s.Exam.Title, s.Exam.DurationMinutes, s.Exam.PassingScore })
+            .Select(s => new { s.CorrectiveGlassesAllowed, s.ExamSnapshotJson, s.Exam.Title, s.Exam.DurationMinutes, s.Exam.PassingScore })
             .SingleOrDefaultAsync();
         if (session is null) return null;
 
@@ -43,6 +46,11 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         {
             Id = examId,
             Title = root.ValueKind == JsonValueKind.Object ? root.GetProperty("Title").GetString()! : session.Title,
+            RecordScreen = ExamSession.ReadFlag(root, "RecordScreen", true),
+            CorrectiveGlassesAllowed = session.CorrectiveGlassesAllowed,
+            EstimateGaze = ExamSession.ReadFlag(root, "EstimateGaze", false),
+            DisconnectPolicy = ExamSession.ReadPolicy(root),
+            RecordQuestionActivity = ExamSession.ReadFlag(root, "RecordQuestionActivity", false),
             RequireDeskCamera = root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("RequireDeskCamera", out var desk) && desk.ValueKind == JsonValueKind.True,
             AllowDigitalScratchpad = root.ValueKind == JsonValueKind.Object

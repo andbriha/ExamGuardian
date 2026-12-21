@@ -1,4 +1,5 @@
 #pragma once
+#include <QVariantList>
 
 #include "inference/continuous_analysis_client.h"
 #include "inference/verification_client.h"
@@ -19,6 +20,10 @@ public:
     void sendVerificationAudio(const QByteArray &pcm) { m_verification.sendVerificationAudio(pcm); }
     void sendVerificationFrame(const QImage &currentFrame, const QString &task) { m_verification.sendVerificationFrame(currentFrame, task); }
 
+    void enableGaze(bool enabled) { m_continuous.gazeEnabled = enabled; }
+    void calibrationFrame(const QImage &frame, int examId, int ticket) {
+        m_continuous.calibrationFrame(frame, examId, ticket);
+    }
     void setSessionId(int sessionId) { m_continuous.setSessionId(sessionId); }
     void startContinuousAnalysis() { m_continuous.startContinuousAnalysis(); }
     void stopContinuousAnalysis() { m_continuous.stopContinuousAnalysis(); }
@@ -26,6 +31,9 @@ public:
     void sendFrameForContinuousAnalysis(const QVideoFrame &frame, int relativeSec) { m_continuous.sendFrameForContinuousAnalysis(frame, relativeSec); }
 
 signals:
+    void calibrationSample(int ticket, const QVariantList &features, const QString &quality);
+    void gazeReference(int seconds, const QImage &image);
+    void gazeSample(int seconds, const QVariantList &features);
     void verificationProgress(int step, int total);
     void verificationAudioStatus(const QString &message);
     void challengeReceived(const QString &task);

@@ -2,6 +2,7 @@ namespace DataAccessLayer.Entities;
 
 public class ExamSession
 {
+    public bool? CorrectiveGlassesAllowed { get; set; }
     public const string Retake = "Retake";
 
     // Late recordings and observations must not reopen a closed exam.
@@ -21,16 +22,36 @@ public class ExamSession
     public DateTime? LastSeenAt { get; set; }
     public string Status { get; set; } = "InProgress";
     public string SavedAnswersJson { get; set; } = "{}";
-    public string? QuestionScoresJson { get; set; }
-    public bool RequiresDeskCamera()
+    public string? LateAnswersJson { get; set; }
+    public string? AnswerReceiptsJson { get; set; }
+    public string DisconnectPolicy()
     {
-        if (string.IsNullOrEmpty(ExamSnapshotJson)) return false;
-        using var snapshot = System.Text.Json.JsonDocument.Parse(ExamSnapshotJson);
-        var root = snapshot.RootElement;
-        return root.ValueKind == System.Text.Json.JsonValueKind.Object &&
-            root.TryGetProperty("RequireDeskCamera", out var required) &&
-            required.ValueKind == System.Text.Json.JsonValueKind.True;
+        using var doc = System.Text.Json.JsonDocument.Parse(ExamSnapshotJson ?? "{}");
+        return ReadPolicy(doc.RootElement);
     }
+
+    public static string ReadPolicy(System.Text.Json.JsonElement root) =>
+        root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("DisconnectPolicy", out var value)
+            ? value.GetString() ?? "Strict" : "Balanced";
+
+    public bool RecordsQuestionActivity() => Flag("RecordQuestionActivity", false);
+    public string? QuestionScoresJson { get; set; }
+    public bool RequiresDeskCamera() => Flag("RequireDeskCamera", false);
+    public bool RecordsScreen() => Flag("RecordScreen", true);
+    public bool EstimatesGaze() => Flag("EstimateGaze", false);
+
+    private bool Flag(string key, bool fallback)
+    {
+        if (string.IsNullOrEmpty(ExamSnapshotJson)) return fallback;
+        using var snapshot = System.Text.Json.JsonDocument.Parse(ExamSnapshotJson);
+        return ReadFlag(snapshot.RootElement, key, fallback);
+    }
+
+    public static bool ReadFlag(System.Text.Json.JsonElement root, string key, bool fallback) =>
+        root.ValueKind == System.Text.Json.JsonValueKind.Object &&
+        root.TryGetProperty(key, out var value) &&
+        value.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False
+            ? value.GetBoolean() : fallback;
 
     public string? ExamSnapshotJson { get; set; }
     public string ActiveClientId { get; set; } = "";

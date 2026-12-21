@@ -13,7 +13,7 @@
         <svg aria-hidden="true"><use href="ui.svg#download" /></svg
       ></a>
     </div>
-    <form (ngSubmit)="onLoginSubmit()">
+    <form ngNativeValidate (ngSubmit)="onLoginSubmit()">
       <h2>Sign in</h2>
       <p>Use your teacher account.</p>
       <label for="login">Username</label>
@@ -46,7 +46,7 @@
       @if (errorMessage) {
         <p role="alert">{{ errorMessage }}</p>
       }
-      <button class="action" [disabled]="isLoading || !login || !password">
+      <button class="action" [disabled]="isLoading">
         {{ isLoading ? 'Signing in…' : 'Sign in' }}
         <svg aria-hidden="true"><use href="ui.svg#arrow" /></svg>
       </button>

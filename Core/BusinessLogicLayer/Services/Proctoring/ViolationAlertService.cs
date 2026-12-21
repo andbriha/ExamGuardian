@@ -76,7 +76,7 @@ public class ViolationAlertService : IViolationAlertService
 
         var session = await sessionsRepo.GetByIdAsync(dto.ExamSessionId)
             ?? throw new KeyNotFoundException(
-                $"Сесію {dto.ExamSessionId} не знайдено");
+                $"Session {dto.ExamSessionId} was not found.");
 
         var violation = new ViolationAlert
         {
@@ -106,7 +106,7 @@ public class ViolationAlertService : IViolationAlertService
         await using var transaction = await _db.Database.BeginTransactionAsync();
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{v.ExamSessionId})");
         await _db.Entry(v).ReloadAsync();
-        if (ReviewStateVersion.Observation(v) != expectedVersion) throw new InvalidOperationException("Спостереження змінилося. Оновіть матеріали перед рішенням.");
+        if (ReviewStateVersion.Observation(v) != expectedVersion) throw new InvalidOperationException("The observation changed. Refresh the evidence before making a decision.");
         var session = await _db.Sessions.FindAsync(v.ExamSessionId);
         session?.ReopenReview();
         var history = JsonSerializer.Deserialize<List<object>>(v.ReviewHistoryJson ?? "[]") ?? new();

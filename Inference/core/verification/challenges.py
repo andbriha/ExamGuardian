@@ -24,6 +24,8 @@ with state_connection(STATE_PATH, timeout=5) as db:
 
     columns = {row[1] for row in db.execute("PRAGMA table_info(challenges)")}
     for name, definition in {
+        "lobby_start": "REAL",
+        "login_session": "TEXT",
         "sequence": "TEXT",
         "step": "INTEGER DEFAULT 0",
         "motion": "TEXT DEFAULT '{}'",
@@ -39,7 +41,7 @@ with state_connection(STATE_PATH, timeout=5) as db:
     )
 
 
-def create(student_id, exam_id, sequence, phrase):
+def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_session=None):
     challenge_id, task = secrets.token_urlsafe(32), sequence[0]
     expires = time.time() + 240
     images = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images"))
@@ -55,8 +57,8 @@ def create(student_id, exam_id, sequence, phrase):
         db.execute("DELETE FROM challenges WHERE expires < ?", (time.time() - 300,))
         db.execute("DELETE FROM challenge_frames WHERE challenge NOT IN (SELECT id FROM challenges)")
         db.execute(
-            "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase) VALUES (?,?,?,?,?,?,?)",
-            (challenge_id, student_id, exam_id, task, expires, json.dumps(sequence), phrase),
+            "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase,lobby_start,login_session) VALUES (?,?,?,?,?,?,?,?,?)",
+            (challenge_id, student_id, exam_id, task, expires, json.dumps(sequence), phrase, lobby_start, login_session),
         )
     return challenge_id, expires
 

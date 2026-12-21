@@ -54,6 +54,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 throw new InvalidOperationException("The attempt limit has been reached.");
             if (exam.DurationMinutes is < 1 or > 480 || exam.Questions.Count == 0) throw new InvalidOperationException("The exam is not ready.");
             session = new ExamSession { Student = student, StudentId = student.Id, Exam = exam, ExamId = exam.Id,
+                CorrectiveGlassesAllowed = exam.GlassesStudentIds.Contains(student.Id),
                 PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = scheduledEnd, AdmissionId = dto.AdmissionId,
                 ExamSnapshotJson = SessionSnapshot.Create(exam), LastSeenAt = now };
             db.Sessions.Add(session);
@@ -80,6 +81,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.AdmissionId ??= dto.AdmissionId;
         if(session.DeadlineUtc is null || session.DeadlineUtc > scheduledEnd) session.DeadlineUtc=scheduledEnd;
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
+        if (!dto.SupportsRecordingOptions && !session.RecordsScreen())
+            throw new InvalidOperationException("Update the desktop client before starting an exam with screen recording disabled.");
         if (session.RequiresDeskCamera() && !dto.DeskCameraReady)
             throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
         await db.SaveChangesAsync();
@@ -103,7 +106,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (s.IsFinished || DateTime.UtcNow >= (s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes)))
             throw new InvalidOperationException("The session no longer accepts answers.");
         SessionGrading.ValidateAnswers(SessionSnapshot.Questions(s.ExamSnapshotJson), answers);
-        s.SavedAnswersJson = JsonSerializer.Serialize(answers);
+        QuestionJournal.SaveAnswers(s, answers);
         s.LastSeenAt = DateTime.UtcNow;
         await db.SaveChangesAsync(); await tx.CommitAsync();
         return s.ToDto(includeWritten: true);
@@ -115,11 +118,24 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{dto.SessionId})");
         var s = await OwnSession(studentId, dto.SessionId);
         if (s.ExamId != examId) throw new ArgumentException("Session does not belong to this exam.");
-        if (s.IsFinished) { await tx.CommitAsync(); return s.ToDto(includeWritten: true); }
+        if (s.IsFinished)
+        {
+            LateAnswerReview.Capture(s, dto);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return s.ToDto(includeWritten: true);
+        }
         var deadline = s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes);
-        var timedOut = DateTime.UtcNow >= deadline;
+        var now = DateTime.UtcNow;
+        var timedOut = now >= deadline;
         if (dto.DeadlineSubmission && !timedOut) throw new InvalidOperationException("The deadline has not elapsed.");
         if (!dto.DeadlineSubmission && s.ActiveClientId != dto.ClientId) throw new InvalidOperationException("The attempt was resumed in another client.");
+        if (ExtraTime.WaitForDecision(s, dto, deadline, now))
+        {
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return s.ToDto(includeWritten: true);
+        }
         if (timedOut && s.Status is "ResumeRequested" or "ResumeApproved")
         {
             s.Status = "AccessClosed";
@@ -135,6 +151,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         SessionGrading.Grade(s, dto.Answers, timedOut);
         s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
         s.EndTime = timedOut ? deadline : DateTime.UtcNow;
+        LateAnswerReview.Capture(s, dto);
         s.IsFinished = true;
         await db.SaveChangesAsync(); await tx.CommitAsync();
         return s.ToDto(includeWritten: true);
@@ -146,7 +163,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await OwnSession(studentId, sessionId);
         if (s.ActiveClientId != clientId) throw new InvalidOperationException("The attempt was resumed in another client.");
-        if (!s.IsFinished) { s.LastSeenAt = DateTime.UtcNow; await db.SaveChangesAsync(); }
+        if (!s.IsFinished && s.DeadlineUtc > DateTime.UtcNow) { s.LastSeenAt = DateTime.UtcNow; await db.SaveChangesAsync(); }
         await tx.CommitAsync(); return s.ToDto();
     }
 

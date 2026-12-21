@@ -40,11 +40,11 @@ export function createQuestion(kind: QuestionKind = 'singleChoice'): DraftQuesti
   const interaction = kind === 'short' || kind === 'matching' || kind === 'gaps'
     ? {kind, rows: Array.from({length: kind === 'matching' ? 2 : 1}, () => ({prompt: '', solution: ''}))}
     : undefined;
-  return {kind, interaction, ...(kind === 'multipleChoice' ? {correctIndices: []} : {}), reportCategory:'Тестові завдання', text:'', points:1, correctIndex:0,
-    options: (interaction || kind === 'written' ? [] : kind === 'trueFalse' ? ['Правда', 'Неправда'] : ['', '', '', '']).map(text => ({text}))};
+  return {kind, interaction, ...(kind === 'multipleChoice' ? {correctIndices: []} : {}), reportCategory:'General', text:'', points:1, correctIndex:0,
+    options: (interaction || kind === 'written' ? [] : kind === 'trueFalse' ? ['True', 'False'] : ['', '', '', '']).map(text => ({text}))};
 }
 export function importedQuestion(question: {text:string; points:number; correctIndex:number; options:string[]}): DraftQuestion {
   const labels = question.options.map(option => option.trim().toLowerCase());
   const trueFalse = labels.length === 2 && [['true','false'],['правда','неправда'],['так','ні']].some(pair => pair.every(label => labels.includes(label)));
-  return {...question,reportCategory:'Тестові завдання',kind:trueFalse ? 'trueFalse' : 'singleChoice',options:question.options.map(text => ({text}))};
+  return {...question,reportCategory:'General',kind:trueFalse ? 'trueFalse' : 'singleChoice',options:question.options.map(text => ({text}))};
 }

@@ -11,7 +11,7 @@ public class QtiImportController(QtiPackageReader reader) : ControllerBase
     [HttpPost, RequestSizeLimit(Limit + 65536), RequestFormLimits(MultipartBodyLengthLimit = Limit + 65536)]
     public async Task<IActionResult> Preview(IFormFile file)
     {
-        if (file.Length is 0 or > Limit) return BadRequest(new { message = "Оберіть XML або ZIP до 10 МБ." });
+        if (file.Length is 0 or > Limit) return BadRequest(new { message = "Choose an XML or ZIP file up to 10 MB." });
         using var input = new MemoryStream();
         await file.CopyToAsync(input);
         try { return Ok(reader.Read(input, file.FileName)); }

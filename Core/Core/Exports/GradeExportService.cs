@@ -34,11 +34,11 @@ public sealed class GradeExportService(SessionAccess access)
         return null;
     }
     public static string ReasonText(string code) => code switch {
-        "identitySkipped" => "DEV: перевірку особи пропущено",
-        "unfinished" => "Спроба ще не завершена", "ungraded" => "Немає розрахованої оцінки",
-        "unapproved" => "Немає рішення викладача «Прийнято»", "evidence" => "Докази ще не доставлено повністю",
-        "observations" => "Є невідхилені сигнали", "identifier" => "Логін несумісний з CSV",
-        _ => "Немає доступних оцінок"
+        "identitySkipped" => "Test attempt with identity check skipped",
+        "unfinished" => "Attempt in progress", "ungraded" => "Grade unavailable",
+        "unapproved" => "Awaiting teacher acceptance", "evidence" => "Evidence delivery incomplete",
+        "observations" => "Unresolved observations", "identifier" => "Username incompatible with CSV",
+        _ => "No grades available"
     };
     public async Task<ExportGroup[]> Catalog(ClaimsPrincipal user)
     {
