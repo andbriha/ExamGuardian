@@ -61,6 +61,7 @@ class ExamFixture(unittest.TestCase):
             {
                 "title": "Contract " + uuid4().hex,
                 "durationMinutes": 60,
+                "recordQuestionActivity": getattr(self, "record_question_activity", False),
                 "requireDeskCamera": getattr(self, "require_desk_camera", False),
                 "questions": [
                     {

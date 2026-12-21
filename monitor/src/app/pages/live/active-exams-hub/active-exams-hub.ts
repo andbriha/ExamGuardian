@@ -9,6 +9,8 @@ export interface ActiveExamView {
   id: string;
   title: string;
   groupName: string;
+  lobbyOpen?: boolean;
+  lobbyStudents: string[];
   activeStudents: number;
   totalStudents: number;
   startTime: string;
@@ -39,7 +41,7 @@ export class ActiveExamsHubComponent implements OnInit {
       exhaustMap(() => this.examService.getActiveSummary().pipe(
         catchError(err => {
           this.isLoading = false;
-          this.errorMessage = 'Не вдалося завантажити перелік іспитів: ' + (err.error?.message ?? err.message);
+          this.errorMessage = 'Could not load exams: ' + (err.error?.message ?? err.message);
           this.cdr.markForCheck();
           return EMPTY;
         })
@@ -51,10 +53,12 @@ export class ActiveExamsHubComponent implements OnInit {
       this.activeExams = exams.map(e => ({
         id: e.id.toString(),
         title: e.title,
-        groupName: e.allowedGroup || 'Усі групи',
+        groupName: e.allowedGroup || 'All groups',
+        lobbyOpen: e.lobbyOpen,
+        lobbyStudents: e.lobbyStudents ?? [],
         activeStudents: e.activeAttempts,
         totalStudents: e.totalAttempts,
-        startTime: `${e.durationMinutes} хв. тривалість`,
+        startTime: e.scheduledStartTime ?? '',
         durationMinutes: e.durationMinutes
       }));
       this.cdr.markForCheck();

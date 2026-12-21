@@ -1,4 +1,6 @@
 from functools import lru_cache
+from fastapi import Depends
+from api.auth import get_current_user
 from models.liveness_analyzer import LivenessAnalyzer
 from models.identity_analyzer  import IdentityAnalyzer
 from models.object_detector    import ObjectDetector
@@ -38,9 +40,21 @@ def live_busy():
     return any(_gates[name].active or _gates[name].pending for name in ("analysis", "verification"))
 
 
-async def verification_slot():
-    async with _gates["verification"].slot():
-        yield
+_verifying = set()
+
+
+async def verification_slot(user: dict = Depends(get_current_user)):
+    # A retry or a second client must not occupy multiple positions in the same queue.
+    gate = _gates["verification"]
+    student = user["id"]
+    if student in _verifying:
+        raise gate.overloaded()
+    _verifying.add(student)
+    try:
+        async with gate.slot():
+            yield
+    finally:
+        _verifying.discard(student)
 
 
 async def audio_slot():

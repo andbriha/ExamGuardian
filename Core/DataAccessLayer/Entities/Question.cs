@@ -6,7 +6,7 @@ public class Question
     public int ExamId { get; set; }
     public string Text { get; set; } = null!;
     public int Points { get; set; }
-    public string ReportCategory { get; set; } = "Тестові завдання";
+    public string ReportCategory { get; set; } = "General";
     public bool MultipleAnswers { get; set; }
     public string? InteractionJson { get; set; }
     public string? AudioHash { get; set; }

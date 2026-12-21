@@ -1,20 +1,47 @@
 ---
 import DocsLayout from '../../layouts/DocsLayout.astro'
+import ReaderPaths from '../../components/ReaderPaths.astro'
 import { sections } from '../../data/navigation'
 ---
 <DocsLayout title="All guides">
   <h1>Find your starting point</h1>
-  <p>New to ExamGuardian? <a href="/tutorials">See the teacher panel</a> or start with <a href="/docs/first-run">one practice exam</a>. If your institution already runs the server, go straight to the <a href="/guide">teacher guide</a> or <a href="/docs/07-student-portal">student setup</a>.</p>
+  <a class="featured" href="/docs/one-exam">
+    <img src="/story/geometry.webp" width="1320" height="880" alt="" />
+    <span>
+      <small>New to ExamGuardian?</small>
+      <strong>One exam, two perspectives</strong>
+      Follow a student and her teacher through a geometry question, a lost connection and a decision about the result.
+      <b>Read the illustrated guide →</b>
+    </span>
+  </a>
+  <ReaderPaths />
+  <p>Ready to try it? <a href="/tutorials">See the teacher panel</a> or <a href="/docs/first-run">run a practice exam</a> with one student.</p>
+  <h2>Find a specific answer</h2>
+  <ul>
+    <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
+    <li><a href="/docs/review-evidence#without-a-screen-recording">What can I review without a screen recording?</a></li>
+    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection?</a></li>
+    <li><a href="/docs/recording-trace">Why is a delivered recording still awaiting review?</a></li>
+    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my export?</a></li>
+    <li><a href="/docs/code#follow-the-triangle">Where does the player get a question number for a change on paper?</a></li>
+  </ul>
   {sections.map(section => <section>
     <h2>{section.title}</h2>
     <p>{section.description}</p>
     <ol>{section.items.map(item => <li><a href={item.href}>{item.title}</a></li>)}</ol>
   </section>)}
-  <h2>Find a specific answer</h2>
-  <ul>
-    <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
-    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection?</a></li>
-    <li><a href="/docs/recording-trace">Why is a delivered recording still awaiting review?</a></li>
-    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my export?</a></li>
-  </ul>
 </DocsLayout>
+<style>
+  .featured { display: grid; grid-template-columns: 35% 1fr; align-items: center; background: #f2f6ef; border-radius: 14px; overflow: hidden; color: #193749; text-decoration: none; line-height: 1.5; }
+  .featured:hover { background: #e6f3ee; }
+  .featured img { width: 100%; height: auto; object-fit: contain; }
+  .featured span { display: grid; gap: .38rem; padding: 1.4rem; }
+  .featured strong { font-size: 1.4rem; letter-spacing: -.02em; line-height: 1.2; }
+  .featured small, .featured b { color: #06695f; font-weight: 650; }
+  .featured b { margin-top: .35rem; font-size: .94rem; }
+  @media(max-width: 650px), (min-width: 801px) and (max-width: 945px) {
+    .featured { grid-template-columns: 1fr; }
+    .featured img { max-height: 200px; }
+    .featured span { padding: 1rem; }
+  }
+</style>

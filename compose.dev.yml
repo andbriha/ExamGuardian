@@ -54,6 +54,7 @@ services:
       # Keep downloaded speech weights inside the image, even on a fresh checkout.
       - ./Inference/models/audio_analyzer.py:/app/models/audio_analyzer.py:ro
       - ./Inference/models/frame_quality.py:/app/models/frame_quality.py:ro
+      - ./Inference/models/gaze.py:/app/models/gaze.py:ro
       - ./Inference/models/identity_analyzer.py:/app/models/identity_analyzer.py:ro
       - ./Inference/models/liveness_analyzer.py:/app/models/liveness_analyzer.py:ro
       - ./Inference/models/object_detector.py:/app/models/object_detector.py:ro

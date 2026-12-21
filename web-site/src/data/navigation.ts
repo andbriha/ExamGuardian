@@ -1,5 +1,13 @@
 export const sections = [
   {
+    title: 'How it works',
+    description: 'See a student and teacher work through one exam, then learn how to interpret the recordings.',
+    items: [
+      { title: 'One exam, two perspectives', href: '/docs/one-exam' },
+      { title: 'Review an answer', href: '/docs/review-evidence' },
+    ]
+  },
+  {
     title: 'Setup and operations',
     description: 'Start a local installation, run a practice exam and verify delivery before inviting a class.',
     items: [

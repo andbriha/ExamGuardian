@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from core.video import pipeline
+from models.gaze import gaze_features
 
 
 class FrameRuntime:
@@ -28,6 +29,13 @@ class FrameRuntime:
 
     async def warmup(self, liveness, detector):
         await asyncio.get_running_loop().run_in_executor(self._frames, _warmup, liveness, detector)
+
+    async def calibrate(self, contents, liveness):
+        def extract():
+            result = liveness.analyze_continuous(pipeline.decode_frame(contents))
+            return {"eyes": gaze_features(result), "quality": result.get("quality_reason") or "ready"}
+
+        return await _finish_inference(asyncio.get_running_loop().run_in_executor(self._faces, extract))
 
     async def analyze(self, contents, session, session_id, relative_ts, liveness, detector, identity):
         work = asyncio.get_running_loop().run_in_executor(

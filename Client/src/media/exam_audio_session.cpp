@@ -46,6 +46,7 @@ void ExamAudioSession::endVerification() {
 }
 
 void ExamAudioSession::setChallenge(const QString &task) {
+    if (task == "lobby") { endVerification(); return; }
     if (m_mode != Mode::Verification) return;
     m_pronunciation.stop();
     m_syllables = task.startsWith("say_phrase:") ? task.mid(11) : QString();

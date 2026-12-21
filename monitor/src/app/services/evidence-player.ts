@@ -1,5 +1,5 @@
 import { Subscription } from 'rxjs';
-import { findEvidenceChunk } from './evidence-timeline';
+import { captureRange, findEvidenceChunk, followingClip } from './evidence-timeline';
 import type { VideoChunkDto, ViolationService } from './violation.service';
 
 export type EvidenceStream = 'camera' | 'screen' | 'desk';
@@ -22,6 +22,7 @@ export class EvidencePlayer {
   private renewal?: Subscription;
   private recoveryAttempted = false;
   private requestedTime?: number;
+  private requestedPlay = true;
   private pendingSeek: number | null = null;
   private resume = true;
 
@@ -35,9 +36,49 @@ export class EvidencePlayer {
     return !!this.url;
   }
 
+  get activeClip() {
+    return this.chunks.find(c => c.chunkIndex === this.index);
+  }
+
+  get inGap() { return this.requestedTime !== undefined && !this.loading; }
+
+  get attemptTime(): number | undefined {
+    if (this.requestedTime !== undefined) return this.requestedTime;
+    const active = this.activeClip;
+    return active && captureRange(active) ? this.captureTime : undefined;
+  }
+
+  // The companion video can run the clock while the face camera has a gap.
+  followCompanion(time: number, playing: boolean) {
+    // A queued timeupdate from the companion can still be a few milliseconds
+    // behind the ended face clip. Only an explicit teacher seek can rewind.
+    if (!this.inGap || time < this.requestedTime!) return;
+    if (findEvidenceChunk(this.chunks, time)) {
+      this.seekToEvent(time, playing);
+    } else {
+      this.requestedTime = time;
+      this.requestedPlay = playing;
+    }
+  }
+
+  advance() {
+    this.isPlaying = false;
+    const active = this.activeClip;
+    if (!active || this.inGap) return;
+    const next = followingClip(this.chunks, active);
+    if (next) {
+      const range = captureRange(active)!;
+      this.selectSource(next);
+      this.seekToSeconds(Math.max(0, range.start + range.duration - next.metadata!.startOffsetSeconds!), true);
+    } else {
+      const range = captureRange(active);
+      if (range) this.seekToEvent(range.start + range.duration, false);
+    }
+  }
+
   get captureTime(): number {
     if (this.requestedTime !== undefined) return this.requestedTime;
-    const chunk = this.chunks.find(c => c.chunkIndex === this.index);
+    const chunk = this.activeClip;
     return (chunk?.metadata?.startOffsetSeconds ?? 0) + (this.pendingSeek ?? this.currentTime);
   }
 
@@ -55,6 +96,7 @@ export class EvidencePlayer {
     this.sessionId = sessionId;
     this.requestedTime = timestamp;
     this.stream = stream;
+    this.requestedPlay = true;
     this.loading = true;
     this.listing = this.api.getVideoChunks(sessionId, stream).subscribe({
       next: chunks => {
@@ -64,7 +106,7 @@ export class EvidencePlayer {
       },
       error: () => {
         this.loading = false;
-        this.error = 'Не вдалося завантажити список записів.';
+        this.error = 'Could not load recordings.';
         this.changed();
       },
     });
@@ -83,12 +125,16 @@ export class EvidencePlayer {
   }
 
   private applyListing(chunks: VideoChunkDto[]): void {
+    const time = this.attemptTime;
     this.chunks = chunks;
+    if (this.hasVideo && !this.activeClip) {
+      this.selectSource();
+      this.requestedTime = time;
+      this.requestedPlay = false;
+    }
     if (!chunks.length) return;
     if (!this.hasVideo) this.selectSource(chunks[0]);
-    if (this.requestedTime !== undefined && !this.seekToEvent(this.requestedTime)) {
-      this.error = 'Відео для цього моменту відсутнє або його час невідомий.';
-    }
+    if (this.requestedTime !== undefined) this.seekToEvent(this.requestedTime, this.requestedPlay);
   }
 
   private selectSource(chunk?: VideoChunkDto): void {
@@ -109,38 +155,46 @@ export class EvidencePlayer {
     if (!chunk) return;
     this.cancelPendingSeek();
     if (chunk.chunkIndex !== this.index || chunk.url !== this.url) this.selectSource(chunk);
+    else this.seekToSeconds(0, false);
   }
 
-  seekToEvent(timestamp: number): boolean {
+  seekToEvent(timestamp: number, play = true): boolean {
     // An observation may be selected before the first list or the next live clip arrives.
     this.pendingSeek = null;
     this.requestedTime = timestamp;
+    this.requestedPlay = play;
     if (this.loading) return true;
     const chunk = findEvidenceChunk(this.chunks, timestamp);
-    if (!chunk) return false;
+    if (!chunk) {
+      this.error = '';
+      this.element()?.pause();
+      this.duration = 0;
+      this.isPlaying = false;
+      return false;
+    }
     this.requestedTime = undefined;
     this.error = '';
-    if (chunk.chunkIndex !== this.index) this.selectSource(chunk);
-    this.seekToSeconds(timestamp - chunk.metadata!.startOffsetSeconds!);
+    if (!this.hasVideo || chunk.chunkIndex !== this.index) this.selectSource(chunk);
+    this.seekToSeconds(timestamp - chunk.metadata!.startOffsetSeconds!, play);
     return true;
   }
 
   onVideoError(): void {
     if (this.renewal && !this.renewal.closed) return;
     if (!this.sessionId || this.recoveryAttempted) {
-      this.error = 'Не вдалося відтворити відео. Перевірте доступність запису та з’єднання.';
+      this.error = 'Could not play the video. Check your connection and the recording.';
       this.changed();
       return;
     }
     this.listing?.unsubscribe();
     this.recoveryAttempted = true;
     const offset = this.pendingSeek ?? this.element()?.currentTime ?? this.currentTime;
-    const resume = this.pendingSeek !== null || this.isPlaying;
+    const resume = this.pendingSeek !== null ? this.resume : this.isPlaying;
     this.renewal = this.api.getVideoChunks(this.sessionId, this.stream).subscribe({
       next: chunks => {
         const renewed = chunks.find(c => c.chunkIndex === this.index);
         if (!renewed || renewed.url === this.url) {
-          this.error = 'Відео недоступне або пошкоджене.';
+          this.error = 'Video unavailable or damaged.';
         } else {
           this.chunks = chunks;
           this.url = renewed.url;
@@ -155,7 +209,7 @@ export class EvidencePlayer {
         this.changed();
       },
       error: () => {
-        this.error = 'Не вдалося поновити доступ до відео.';
+        this.error = 'Could not renew access to this video.';
         this.changed();
       },
     });
@@ -175,7 +229,7 @@ export class EvidencePlayer {
   }
 
   onTimeUpdate(): void {
-    this.currentTime = this.element()?.currentTime ?? 0;
+    if (!this.inGap && this.pendingSeek === null) this.currentTime = this.element()?.currentTime ?? 0;
   }
 
   togglePlay(): void {
@@ -209,11 +263,5 @@ export class EvidencePlayer {
     this.currentTime = video.currentTime;
     if (play) void video.play().catch(() => {});
     else video.pause();
-  }
-
-  onTimelineClick(event: MouseEvent): void {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    if (rect.width <= 0 || this.duration <= 0) return;
-    this.seekToSeconds((event.clientX - rect.left) / rect.width * this.duration);
   }
 }

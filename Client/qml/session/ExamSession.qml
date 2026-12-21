@@ -9,6 +9,7 @@ QtObject {
     required property var cameraRecorder
     required property var deskRecorder
     required property var screenRecorder
+    readonly property bool withScreen: exam.recordScreen !== false
     readonly property bool withDesk: exam.requireDeskCamera === true
     signal entered()
     signal exited()
@@ -54,7 +55,7 @@ QtObject {
         running: session.active
         onTriggered: {
             session.camera.rotate()
-            if (session.active) session.screen.rotate()
+            if (session.active && session.withScreen) session.screen.rotate()
             if (session.active && session.withDesk) session.desk.rotate()
         }
     }
@@ -89,14 +90,14 @@ QtObject {
             return
         }
         camera.reset(cameraIndex)
-        screen.reset(screenIndex)
+        if (withScreen) screen.reset(screenIndex)
         if (withDesk) desk.reset(deskIndex)
         media.startContinuousProctoring(Math.floor(exam.elapsedSeconds()))
         phase = ExamSession.Running
         if (faulted) return
         const cameraStarted = camera.openNext()
         if (faulted) return
-        if (!cameraStarted || !screen.openNext() || (withDesk && !faulted && !desk.openNext())) {
+        if (!cameraStarted || (withScreen && !screen.openNext()) || (withDesk && !faulted && !desk.openNext())) {
             failed("Recording failed: check free disk space and write permissions.")
             stop()
             return
@@ -139,7 +140,7 @@ QtObject {
         exam.setKeyBlock(false)
         media.stopContinuousProctoring()
         camera.stop()
-        screen.stop()
+        if (withScreen) screen.stop()
         if (withDesk) desk.stop()
         finalizeIfDrained()
         exited()
@@ -148,6 +149,6 @@ QtObject {
     function finalizeIfDrained() {
         if (phase !== ExamSession.Stopping || !camera.drained || !screen.drained || !desk.drained) return
         phase = ExamSession.Finished
-        media.finalizeEvidence(camera.lastIndex, screen.lastIndex, withDesk ? desk.lastIndex : -1)
+        media.finalizeEvidence(camera.lastIndex, withScreen ? screen.lastIndex : 0, withDesk ? desk.lastIndex : -1)
     }
 }

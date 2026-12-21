@@ -73,7 +73,7 @@ public class VideoUploadController(SessionAccess access, MediaLinkSigner signer,
     public async Task<IActionResult> FinalizeEvidence(int sessionId, Dictionary<string,int> manifest) {
         if (!await access.OwnsSessionAsync(User, sessionId)) return NotFound();
         if (!await access.CanCommandAsync(User, sessionId, EvidenceToken, evidence: true)) return Forbid();
-        if (!manifest.ContainsKey("camera") || !manifest.ContainsKey("screen") || manifest.Any(x => x.Key is not ("camera" or "screen" or "desk") || x.Value is < 0 or > 2048)) return BadRequest();
+        if (!manifest.ContainsKey("camera") || manifest.Any(x => x.Key is not ("camera" or "screen" or "desk") || x.Value is < 0 or > 2048)) return BadRequest();
         return Respond(await recordings.FinalizeAsync(User, EvidenceToken, sessionId, manifest));
     }
 }

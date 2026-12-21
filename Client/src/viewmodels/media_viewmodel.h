@@ -1,4 +1,5 @@
 #pragma once
+#include <QVariantList>
 #include <QObject>
 #include <QString>
 #include <QVideoSink>
@@ -6,6 +7,7 @@
 #include "ml_api_client.h"
 #include "core_api_client.h"
 #include "exam_audio_session.h"
+#include "gaze_worker.h"
 
 class MediaViewModel : public QObject {
     Q_OBJECT
@@ -13,6 +15,16 @@ public:
     explicit MediaViewModel(QObject *parent = nullptr);
 
     Q_INVOKABLE bool isVirtualCamera(const QString &cameraName);
+    Q_INVOKABLE void calibrate(int ticket);
+    Q_INVOKABLE void enableGaze(bool enabled, bool local = false);
+    Q_INVOKABLE QString lightingStatus() const;
+    Q_INVOKABLE void sampleDesk(QVideoSink *sink, bool setup);
+    Q_INVOKABLE void resetDeskSample();
+    Q_INVOKABLE void checkFaceLighting();
+    Q_INVOKABLE void allowLocalGaze(bool allowed) { m_gaze.allow(allowed); }
+    Q_INVOKABLE void queueTimeline(const QVariantList &rows) {
+        m_coreApi.queueTimeline(m_sessionId, QJsonArray::fromVariantList(rows));
+    }
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
@@ -33,6 +45,14 @@ public:
 
     void queueObservation(int sessionId, const QString &type, int seconds, const QString &metadata) { m_coreApi.reportViolation(sessionId,type,1.0,seconds,metadata); }
 signals:
+    void deskAnalyzed(QVariantMap result);
+    void lightingChecked(const QString &quality);
+    void localGazeFrame(int key);
+    void gazeComparison(int second, const QVariantList &angles);
+    void localGazeSample(int key, const QVariantList &angles);
+    void gazeFrame(int seconds);
+    void calibrationSample(int ticket, const QVariantList &features);
+    void gazeSample(int seconds, const QVariantList &features);
     void syllablesChanged(const QString &syllables);
     void pronunciationPlayingChanged(bool playing);
     void verificationProgress(int step, int total);
@@ -53,10 +73,15 @@ signals:
     void verificationAudioStatus(const QString &message);
 
 private:
+    bool m_deskBusy = false;
+    int m_deskEpoch = 0;
+    int m_deskCostMs = 0;
+    QElapsedTimer m_lastDeskFrame;
     ExamAudioSession m_audio;
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;
+    GazeWorker m_gaze;
     int            m_sessionId = 0;
     int m_examId=0;
 };

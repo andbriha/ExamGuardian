@@ -11,7 +11,7 @@ The student app handles equipment checks, identity verification, answers and rec
 
 ## Before entering an exam
 
-The catalog polls every five seconds while visible. The app uses server time to decide when the start button is available and displays dates in the device timezone. Exams scheduled for later can be used to rehearse the camera setup.
+The catalog polls every five seconds while visible. The app uses server time to decide when the start button is available and displays dates in the device timezone. Students can rehearse the two-camera setup in advance. When the waiting room opens, the client allows identity checks and shows a countdown after verification. The countdown never authorizes an attempt. Inference checks the Core clock and requires a fresh face match before issuing admission.
 
 1. Select the exam and read the equipment requirements. For a paper exam, open **Check two cameras**. Put the whole sheet and both hands in the second view.
 2. **Start preview** opens two local capture sessions. The default input is identified by device ID because some drivers mark every input as non-default. The second input must have a different ID. The check also applies the virtual camera filter.
@@ -25,7 +25,7 @@ A laptop can expose two inputs that point in the same direction. The check canno
 | View | Source | Audio | When required |
 | --- | --- | --- | --- |
 | Face | Default camera | Microphone | Every recorded attempt |
-| Screen | Screen containing the exam window | No separate audio input | Every recorded attempt |
+| Screen | Screen containing the exam window | No separate audio input | When screen recording is enabled (default) |
 | Desk | Confirmed second camera | No separate audio input | Paper mode only |
 
 The screen recorder requests 5 frames per second. The desk recorder requests 1280 × 720 at 10 frames per second. Drivers and encoders determine what they can deliver. The desk source monitors frame freshness and reports a failure if frames stop for three seconds. A failed recording interrupts the session. Tell the examiner what happened and keep any pending files.

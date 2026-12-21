@@ -10,7 +10,7 @@ public interface IExamService
     Task<ExamDto> CreateAsync(CreateExamDto dto);
     Task DeleteAsync(int id);
 
-    Task<IEnumerable<ExamDto>> GetAvailableAsync();
+    Task<IEnumerable<ExamDto>> GetAvailableAsync(Guid? studentId = null);
     Task<ExamDto?> GetForStudentAsync(int id);
 
 }

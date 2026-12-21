@@ -45,9 +45,21 @@ void MediaValidator::stopVerificationSession() {
 
 void MediaValidator::onChallengeReceived(const QString &task) {
     m_currentTask = task;
-    m_verificationTimer->start();
+    m_verificationTimer->start(task == "lobby" ? 5000 : 125);
+    if (task == "lobby") {
+        emit verificationPhaseChanged("lobby");
+        QTimer::singleShot(350, this, [this] {
+            if (m_currentTask == "lobby") captureVerificationFrame();
+        });
+        return;
+    }
     emit instructionReceived(translateTask(m_currentTask));
     emit verificationPhaseChanged("prepare");
+}
+
+QImage MediaValidator::calibrationImage() const {
+    if (!m_videoSink || !m_frameClock.isValid() || m_frameClock.elapsed() > 450) return {};
+    return m_videoSink->videoFrame().toImage();
 }
 
 void MediaValidator::captureVerificationFrame() {
@@ -87,7 +99,13 @@ void MediaValidator::onVerificationFinished(bool verified, const QString &stage,
     else if(reason=="hold_pose") emit verificationPhaseChanged("hold");
     else if(reason=="perform_action" || reason=="wrong_pose" || reason=="opposite_direction" || reason=="say_phrase") emit verificationPhaseChanged("perform");
     QString hint;
-    if (stage == "quality") {
+    if (stage == "lobby" && reason == "development") {
+        emit verificationPhaseChanged("lobby");
+        hint = "DEV: identity verification skipped. Waiting for the scheduled start.";
+    } else if (stage == "lobby") {
+        hint = reason == "waiting" ? "Identity verified. Stay in view and keep the app open."
+                                   : "Look straight at the camera to confirm your presence.";
+    } else if (stage == "quality") {
         if (reason == "too_dark") hint = "Add lighting in front of your face, rather than behind you.";
         else if (reason == "too_bright") hint = "Reduce the bright light in front of your face.";
         else if (reason == "too_blurry") hint = "Clean the camera and wait for it to focus.";
@@ -114,7 +132,7 @@ void MediaValidator::onVerificationFinished(bool verified, const QString &stage,
         } else if (reason == "opposite_direction") {
             hint = "Movement detected, but in the opposite direction. " + translateTask(m_currentTask);
         } else if (reason == "server_busy") {
-            hint = "The server is busy. Retrying verification automatically…";
+            hint = "Verification queue busy. Keep the app open. Retrying automatically…";
         } else if (reason == "return_neutral") {
             hint = "Return to the starting position: look straight ahead, open your eyes and relax your face.";
         } else if (reason == "fresh_frame_required") {
@@ -144,8 +162,9 @@ void MediaValidator::onVerificationFinished(bool verified, const QString &stage,
 
 void MediaValidator::setVideoSink(QVideoSink *sink) {
     if (m_videoSink) disconnect(m_videoSink,nullptr,this,nullptr);
+    m_frameClock.invalidate();
     m_videoSink = sink;
-    if (sink) connect(sink,&QVideoSink::videoFrameChanged,this,[this](const QVideoFrame &){m_frameClock.restart();});
+    if (sink) connect(sink,&QVideoSink::videoFrameChanged,this,[this](const QVideoFrame &){++m_frameNumber; m_frameClock.restart();});
 }
 
 void MediaValidator::startContinuousProctoring(int elapsedSeconds) {

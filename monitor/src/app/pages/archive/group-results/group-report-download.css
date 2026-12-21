@@ -1,0 +1,12 @@
+section { padding: 22px; margin: 18px 0; min-width: 0; overflow-wrap: anywhere; }
+header, .summary { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; justify-content: space-between; }
+p { color: var(--muted); margin-top: 6px; }
+.summary { background: var(--tint); padding: 14px; border-radius: 9px; }
+strong { color: var(--accent); margin-left: 4px; }
+.scroll { overflow: auto; margin-block: 14px; max-height: 420px; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); min-width: 110px; }
+th { color: white; background: var(--ink); position: sticky; top: 0; }
+td:last-child, th:last-child { text-align: right; }
+tr:nth-child(even) { background: var(--paper); }
+.action { margin-top: 14px; }
+[role=alert] { color: var(--danger); }

@@ -24,6 +24,7 @@ async def analyze_frame(
     liveness: LivenessAnalyzer = Depends(get_liveness_analyzer),
     detector: ObjectDetector   = Depends(get_object_detector),
     identity=Depends(get_identity_analyzer),
+    gaze: bool = False,
 ):
     if relative_ts is None or not 0 <= relative_ts <= 86400:
         raise HTTPException(400, "Invalid capture time")
@@ -53,7 +54,34 @@ async def analyze_frame(
         # Slow only the next sample. Reassess on every successful frame so
         # clients recover independently as the shared queue drains.
         threshold = min(3, max(1, gate.waiting_limit // 2))
+        if not gaze or not session.get("estimateGaze"):
+            result.pop("eyes", None)
         result["next_frame_interval_seconds"] = 2 if gate.pending >= threshold else 1
     # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")
     return result
+
+
+@router.post("/analyze/calibration")
+async def calibration(request: Request, exam_id: int = Query(..., gt=0),
+                      user: dict = Depends(get_current_user),
+                      liveness: LivenessAnalyzer = Depends(get_liveness_analyzer)):
+    from api.lobby import check_window
+
+    if request.headers.get("content-type") != "image/jpeg":
+        raise HTTPException(415, "Expected a JPEG frame")
+    data = bytearray()
+    async for part in request.stream():
+        if len(data) + len(part) > MAX_FRAME_BYTES:
+            raise HTTPException(413, "Frame too large")
+        data.extend(part)
+    if not (await check_window(exam_id, user["id"])).get("estimateGaze"):
+        raise HTTPException(403, "Gaze estimation disabled")
+
+    async with analysis_slot():
+        if await request.is_disconnected():
+            raise HTTPException(499, "Client disconnected")
+        try:
+            return await request.state.frame_runtime.calibrate(bytes(data), liveness)
+        except InvalidFrame as exc:
+            raise HTTPException(400, str(exc)) from exc

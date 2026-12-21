@@ -1,0 +1,28 @@
+:host { display:block; container-type:inline-size; }
+.pair { display:grid; gap:10px; align-items:start; }
+@container (min-width:420px) { .split { grid-template-columns:minmax(0,2fr) minmax(0,3fr); } }
+section { min-width:0; display:grid; gap:7px; }
+section p { background:#edf3f8; padding:24px; border-radius:10px; margin:0; }
+.map { position:relative; overflow:hidden; border-radius:10px; background:#eff4fa; font-size:12px; color:#415976; }
+.map strong { position:absolute; inset:4% 6% auto; }
+.map video { display:block; width:100%; height:100%; }
+.prompt,.answers { position:absolute; inset-inline:5%; display:grid; place-items:center; border-radius:5px; background:white; overflow:hidden; }
+.answers { bottom:10%; margin-top:4%; background:repeating-linear-gradient(#dce8f2 0 20px,#eff4fa 20px 24px); }
+.dot { position:absolute; transform:translate(-50%,-50%); aspect-ratio:1; border:2px solid #0f766e; border-radius:50%; background:#2dd4bf55; box-shadow:0 0 0 1px white; display:grid; place-items:center; }
+.dot::before { content:""; background:#0f766e; width:7px; height:7px; border-radius:50%; border:1px solid white; }
+.density { display:grid; grid-template-columns:repeat(16,1fr); aspect-ratio:16/9; }
+.density i { background:#08766d; }
+.tools { display:flex; flex-wrap:wrap; gap:10px; font-size:13px; margin:12px 0 6px; align-items:center; }
+.tools label { display:flex; align-items:center; gap:6px; }
+small { color:var(--muted); }
+details { margin:10px 0; font-size:13px; }
+summary { cursor:pointer; color:var(--muted); }
+.events { display:grid; max-height:160px; overflow:auto; }
+.events button { text-align:left; background:white; padding:8px; border:0; border-bottom:1px solid var(--line); color:#08766d; cursor:pointer; }
+.events button:hover { background:#edf7f5; }
+.paper-change { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:8px 0; border-bottom:1px solid var(--line); }
+.events .paper-change button { border:0; border-radius:6px; padding:6px 8px; }
+.paper-moments { display:flex; align-items:center; flex-wrap:wrap; gap:6px; width:100%; }
+.paper-moments strong { margin-right:auto; }
+.events .paper-moments button { background:#e3f4f1; color:#085c54; }
+.events .paper-moments button:hover { background:#cce9e4; }

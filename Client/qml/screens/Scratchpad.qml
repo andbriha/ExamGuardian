@@ -36,7 +36,7 @@ Rectangle {
             }
         }
         Label {
-            text: qsTr("Visible on the screen recording. Notes are not submitted and disappear when the app closes or the attempt ends.")
+            text: qsTr("Visible if screen recording is enabled. Notes are not submitted and disappear when the app closes or the attempt ends.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
             color: "#475569"

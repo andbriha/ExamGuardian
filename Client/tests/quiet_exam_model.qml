@@ -13,7 +13,14 @@ QtObject {
     property string examTitle: "Quiet exam check"
     property string serverUrl: "https://school.example"
     property var selectedExam: ({allowSpeech:false,flagHeadMovement:true,allowedObjects:["book"]})
-    property bool virtualizationBlocked: true
+    property bool isEnvironmentSafe: false
+    property string disconnectPolicy: "Balanced"
+    signal extensionPending()
+    signal extensionGranted()
+    property bool recordQuestionActivity: false
+    property bool estimateGaze: false
+    property bool requireDeskCamera: false
+    property var gazeModel: null
     property bool isExamActive: true
     property bool cameraNeedsAttention: false
     property bool microphoneNeedsAttention: false
@@ -33,6 +40,7 @@ QtObject {
     property var pendingConflicts: ({})
     function answerConflicts() { return pendingConflicts }
     function resolveAnswer(question) { pendingConflicts = ({}) }
+    function noteAnswerEdit(id) {}
     function saveAnswers(answers) {}
     function heartbeat() {}
     property int submissions: 0

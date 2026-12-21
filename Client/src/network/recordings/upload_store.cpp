@@ -66,6 +66,7 @@ bool UploadStore::saveQueue() const {
 
 int UploadStore::nextUpload(const QSet<QString> &deferredManifests) const {
     // Only unfinished work from the same attempt delays its final receipt.
+    int optional = -1;
     QSet<QString> pending;
     for (int i = 0; i < entries.size(); ++i) {
         const auto item = entries[i].toObject();
@@ -74,11 +75,15 @@ int UploadStore::nextUpload(const QSet<QString> &deferredManifests) const {
         const auto session = item["sessionId"].toString();
         if (evidenceTokens[session].toString().isEmpty())
             continue;
+        if (item["kind"].toString() == "timeline") {
+            if (optional < 0) optional = i;
+            continue;
+        }
         const bool finalizing = item["kind"].toString() == "finalize";
         const bool waiting = finalizing && (pending.contains(session) || deferredManifests.contains(session));
         if (!waiting && (!item.contains("ready") || item["ready"].toBool()))
             return i;
         pending.insert(session);
     }
-    return -1;
+    return optional;
 }

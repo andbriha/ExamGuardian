@@ -1,0 +1,4 @@
+.extension { display:grid; gap:10px; padding:16px; background:#fff9e9; border:1px solid #efd89f; border-radius:10px; }
+.extension textarea { display:block; width:100%; resize:vertical; }
+.extension input { width:5rem; }
+.extension div { display:flex; flex-wrap:wrap; gap:8px; }

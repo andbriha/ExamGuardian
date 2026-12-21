@@ -10,6 +10,8 @@ import threading
 
 import cv2
 
+from core.paper_review import PaperReview
+
 log = logging.getLogger(__name__)
 
 
@@ -28,6 +30,7 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detecto
     video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     intervals = []
     samples = 0
+    paper = PaperReview() if desk_detector is not None else None
     try:
         fps = video.get(cv2.CAP_PROP_FPS)
         if not video.isOpened() or not math.isfinite(fps) or not 0 < fps <= 120:
@@ -52,6 +55,13 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detecto
             if not ok:
                 raise ValueError("Frame unavailable")
             reason = sample_reason(image, analyzer, desk_detector)
+            if paper is not None:
+                try:
+                    paper.observe(image, samples)
+                except Exception:
+                    # An optional page estimate must never suppress phone evidence.
+                    log.exception("Paper analysis unavailable for this clip")
+                    paper = None
             if reason:
                 if intervals and intervals[-1]["reason"] == reason and intervals[-1]["end"] == samples:
                     intervals[-1]["end"] += 1
@@ -60,7 +70,10 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detecto
             samples += 1
         if not samples or samples < math.floor(duration):
             raise ValueError("Incomplete camera recording")
-        return {"status": "review" if intervals else "clear", "samples": samples, "intervals": intervals}
+        result = {"status": "review" if intervals else "clear", "samples": samples, "intervals": intervals}
+        if paper is not None:
+            result["paper"] = paper.report()
+        return result
     finally:
         video.release()
 

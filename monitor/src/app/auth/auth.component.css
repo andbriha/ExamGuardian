@@ -1,4 +1,5 @@
 .login {
+  --brand-mint: #56ddc9;
   display: grid;
   place-items: center;
   min-height: 100dvh;
@@ -17,7 +18,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 60px;
-  background: radial-gradient(ellipse at bottom left, #086e68, transparent 74%), #10283f;
+  background: var(--ink);
   color: white;
   padding: 44px;
 }
@@ -35,7 +36,7 @@ a {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #a4f6e2;
+  color: var(--brand-mint);
   text-decoration: none;
   font-weight: 600;
 }
@@ -65,7 +66,7 @@ input {
 .password button {
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--ink);
   font-weight: 600;
   position: absolute;
   right: 6px;
@@ -76,6 +77,13 @@ input {
   width: 100%;
   margin-top: 28px;
   padding: 13px;
+  background: var(--ink);
+}
+.action svg {
+  color: var(--brand-mint);
+}
+.action:hover:not(:disabled) {
+  background: #1b405f;
 }
 [role='alert'] {
   margin-top: 16px;

@@ -13,6 +13,8 @@ public:
     explicit MediaValidator(QObject *parent = nullptr);
     bool isVirtualCamera(const QString &cameraName);
     void setVideoSink(QVideoSink *sink);
+    QImage calibrationImage() const;
+    quint64 frameNumber() const { return m_frameNumber; }
 
     void startVerificationSession();
     void stopVerificationSession();
@@ -49,6 +51,7 @@ private:
     QString m_currentTask;
     QDateTime m_sessionStartTime;
     QElapsedTimer m_sessionClock;
+    quint64 m_frameNumber = 0;
     QElapsedTimer m_frameClock;
     int m_startOffset = 0;
 };

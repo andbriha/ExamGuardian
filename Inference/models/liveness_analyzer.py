@@ -1,5 +1,6 @@
 # models/liveness_analyzer.py
 from core.pose_coordinates import anatomical_yaw, relative_pitch
+from models.gaze import eye_features
 from models.frame_quality import landmark_image, quality_reason
 import threading
 import cv2
@@ -66,7 +67,7 @@ class LivenessAnalyzer:
                 "violations": [{
                     "type": "face_missing",
                     "confidence": 1.0,
-                    "metadata": {"desc": "Обличчя не розпізнано у кадрі; потрібна перевірка запису та якості освітлення"}
+                    "metadata": {"desc": "Face unavailable. Check the recording and lighting."}
                 }]
             }
 
@@ -104,7 +105,7 @@ class LivenessAnalyzer:
                     "direction": "left",
                     "yaw": round(float(yaw), 3),
                     "pitch": round(float(pitch), 3),
-                    "desc": f"Поворот голови зміщено ліворуч (yaw: {round(float(yaw), 2)})"
+                    "desc": f"Head turned left (yaw: {round(float(yaw), 2)})"
                 }
             })
         # 2. Поворот голови праворуч (підказки справа / другий монітор)
@@ -117,7 +118,7 @@ class LivenessAnalyzer:
                     "direction": "right",
                     "yaw": round(float(yaw), 3),
                     "pitch": round(float(pitch), 3),
-                    "desc": f"Поворот голови зміщено праворуч (yaw: {round(float(yaw), 2)})"
+                    "desc": f"Head turned right (yaw: {round(float(yaw), 2)})"
                 }
             })
 
@@ -130,12 +131,14 @@ class LivenessAnalyzer:
                 "metadata": {
                     "direction": "down",
                     "pitch": round(float(pitch), 3),
-                    "desc": f"Позначено нахил голови вниз (pitch: {round(float(pitch), 2)})"
+                    "desc": f"Head tilted down (pitch: {round(float(pitch), 2)})"
                 }
             })
 
         return {
             "has_face": True,
+            "face_box": [x1/w, y1/h, x2/w, y2/h],
+            "eyes": None if quality else eye_features(lm, shapes, yaw, pitch),
             "quality_reason": quality,
             "gesture_pitch": round(relative_pitch(lm[1].y, lm[10].y, lm[152].y), 4),
             "smile": min(shapes.get("mouthSmileLeft", 0), shapes.get("mouthSmileRight", 0)),

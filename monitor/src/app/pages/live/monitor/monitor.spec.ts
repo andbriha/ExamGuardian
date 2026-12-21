@@ -1,62 +1,29 @@
 import { of, Subject, throwError } from 'rxjs';
-import { HttpResponse } from '@angular/common/http';
 import { MonitorComponent } from './monitor';
 
-describe('Camera preview polling', () => {
-  const frame = new HttpResponse({body: new Blob(['frame'])});
-  function setup() {
-    const getPreview = jasmine.createSpy('getPreview');
-    const component = new MonitorComponent({} as never, {} as never,
-      {getVideoChunks: () => of([]), getBySession: () => of([])} as never,
-      {getPreview} as never, {detectChanges: () => {}} as never);
-    return {component, getPreview};
-  }
-
-  it('cancels a pending preview when switching participants', () => {
-    const {component, getPreview} = setup();
-    const pending = new Subject<HttpResponse<Blob>>();
-    getPreview.and.returnValues(pending, of(frame));
-    component.selectSession({sessionId: 1} as never);
-    component.refreshPreview();
-    expect(pending.observed).toBeTrue();
-    component.selectSession({sessionId: 2} as never);
-    expect(pending.observed).toBeFalse();
-    component.refreshPreview();
-    expect(getPreview.calls.mostRecent().args).toEqual([2]);
-    component.ngOnDestroy();
-  });
-
-  it('retries a failed final frame and stops polling after success', () => {
-    const {component, getPreview} = setup();
-    getPreview.and.returnValues(throwError(() => new Error()), of(frame));
-    component.selectedSession = {sessionId: 1, isFinished: true} as never;
-    component.refreshPreview();
-    component.refreshPreview();
-    component.refreshPreview();
-    expect(getPreview).toHaveBeenCalledTimes(2);
-    expect(component.previewUrl).toBeTruthy();
-    component.ngOnDestroy();
-  });
-
-  it('fetches a final frame even if the last live request finishes after submission', () => {
-    const {component, getPreview} = setup();
-    const pending = new Subject<HttpResponse<Blob>>();
-    getPreview.and.returnValues(pending, of(frame));
-    component.selectedSession = {sessionId: 1, isFinished: false} as never;
-    component.refreshPreview();
-    component.selectedSession = {sessionId: 1, isFinished: true} as never;
-    component.refreshPreview();
-    expect(getPreview).toHaveBeenCalledTimes(1);
-    pending.next(frame);
-    pending.complete();
-    component.refreshPreview();
-    component.refreshPreview();
-    expect(getPreview).toHaveBeenCalledTimes(2);
-    component.ngOnDestroy();
-  });
-});
-
 describe('Monitor session integrity', () => {
+  it('refreshes the roster every eight seconds and stops when the monitor closes', () => {
+    const getLiveAttempts = jasmine.createSpy().and.returnValue(of([{ id: 7, examId: 5, studentId: 'one' }]));
+    const route = { snapshot: { paramMap: { get: () => '5' }, queryParamMap: { get: () => null } } };
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const page = new MonitorComponent(route as never, {getById: () => of({})} as never,
+      api as never, {getLiveAttempts} as never, {detectChanges: () => {}} as never);
+    jasmine.clock().install();
+    try {
+      page.ngOnInit();
+      jasmine.clock().tick(7999);
+      expect(getLiveAttempts).toHaveBeenCalledTimes(1);
+      jasmine.clock().tick(1);
+      expect(getLiveAttempts).toHaveBeenCalledTimes(2);
+      expect(page.selectedSession?.sessionId).toBe(7);
+      page.ngOnDestroy();
+      jasmine.clock().tick(8000);
+      expect(getLiveAttempts).toHaveBeenCalledTimes(2);
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
   it('retains the last roster on failure and clears it after a successful empty response', () => {
     const getLiveAttempts = jasmine.createSpy().and.returnValues(
       of([{ id: 7, studentId: 'one', examId: 5 }, { id: 8, studentId: 'two', examId: 6 }]),

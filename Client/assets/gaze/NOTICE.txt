@@ -1,0 +1,11 @@
+MobileGaze MobileNetV2 INT8 (Arm), Apache License 2.0
+Source: https://huggingface.co/Arm/mobilegaze-mobilenet-v2-int8-onnx/tree/7e48ffa8eaa1e970f98d11204adea4f72b0954a3
+Original file: l2cs_mobilegaze_mobilenetv2-a8w8-2-ort-quantized.onnx
+Renamed to mobilegaze.onnx without modification. Upstream model: yakhyo/gaze-estimation.
+SHA-256: 7367559b5d95ca3d74d85cb117b38ccd6bb0f0ca5eb0311ecef4129baa9b8fbc
+
+MediaPipe palm detection (OpenCV Zoo), Apache License 2.0
+Source: https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe
+Original file: palm_detection_mediapipe_2023feb.onnx
+Renamed to palm.onnx without modification.
+SHA-256: 78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c

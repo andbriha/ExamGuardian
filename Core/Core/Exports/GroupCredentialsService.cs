@@ -13,16 +13,16 @@ public sealed class GroupCredentialsService(AppDbContext db, IssuedCredentials c
     public async Task<byte[]> Export(Guid examiner, string group, Guid[]? confirmedStudents, string format = "csv")
     {
         if (!await access.CanGroup(examiner, group)) throw new UnauthorizedAccessException();
-        if (format is not ("csv" or "pdf")) throw new InvalidOperationException("Невідомий формат документа.");
+        if (format is not ("csv" or "pdf")) throw new InvalidOperationException("Unknown document format.");
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var students = await db.Users.Where(u => u.Role == SystemRoles.Student && (u.Group ?? "") == group)
             .OrderBy(u => u.FullName).ToListAsync();
-        if (students.Count == 0) throw new InvalidOperationException("У групі немає студентів.");
+        if (students.Count == 0) throw new InvalidOperationException("There are no students in this group.");
         var reset = confirmedStudents is not null;
         if (reset && !students.Select(s => s.Id).ToHashSet().SetEquals(confirmedStudents!))
-            throw new InvalidOperationException("Склад групи змінився. Оновіть список і повторіть підтвердження.");
+            throw new InvalidOperationException("The roster changed. Refresh the list and confirm again.");
         if (reset && await db.Sessions.AnyAsync(s => !s.IsFinished && students.Select(u => u.Id).Contains(s.StudentId)))
-            throw new InvalidOperationException("У групі триває іспит. Завершіть активні спроби перед перевипуском паролів.");
+            throw new InvalidOperationException("Finish active attempts before resetting passwords.");
         var csv = new StringBuilder("group,full_name,username" + (reset ? ",password" : "") + "\r\n");
         var document = new List<CredentialLine>();
         foreach (var student in students)

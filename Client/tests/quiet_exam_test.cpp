@@ -61,6 +61,32 @@ private slots:
         QVERIFY(!button->isEnabled());
     }
 
+    void extraTimeLocksInputUntilPermissionArrives() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/../../tests/quiet_exam_model.qml"));
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        model->setProperty("disconnectPolicy", "Lenient");
+        for (const auto *name : {"ExamVM", "MediaVM", "ProcessVM", "mainWindow"})
+            engine.rootContext()->setContextProperty(name, model.data());
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/ExamScreen.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "examLoaded"));
+        QVERIFY(page->property("canAnswer").toBool());
+        model->setProperty("durationSeconds", 0);
+        QVERIFY(QMetaObject::invokeMethod(page.data(), "submitExam"));
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "extensionPending"));
+        QVERIFY(!page->property("canAnswer").toBool());
+        QVERIFY(model->property("isExamActive").toBool());
+        model->setProperty("durationSeconds", 120);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "extensionGranted"));
+        QVERIFY(page->property("canAnswer").toBool());
+        model->setProperty("durationSeconds", 0);
+        QVERIFY(QMetaObject::invokeMethod(page.data(), "submitExam"));
+        QVERIFY(!model->property("isExamActive").toBool());
+    }
+
     void screensRemainUsableWithoutProctoringAlerts() {
 #ifdef Q_OS_WIN
         QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot")+"/Fonts/segoeui.ttf");
@@ -70,7 +96,7 @@ private slots:
         QQmlComponent mock(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/../../tests/quiet_exam_model.qml"));
         QScopedPointer<QObject> model(mock.create());
         QVERIFY2(model, qPrintable(mock.errorString()));
-        for (const auto *name : {"ExamVM", "ProcessVM", "mainWindow"}) engine.rootContext()->setContextProperty(name,model.data());
+        for (const auto *name : {"ExamVM", "MediaVM", "ProcessVM", "mainWindow"}) engine.rootContext()->setContextProperty(name,model.data());
         QQuickWindow window; window.resize(1024,768); window.show();
         for (const auto *screen : {"ExamScreen", "AgreementScreen"}) {
             QQmlComponent component(&engine,QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/"+screen+".qml"));

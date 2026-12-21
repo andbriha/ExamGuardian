@@ -3,8 +3,14 @@ param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEn
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera)
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity)
 $ErrorActionPreference='Stop'
+if ($PaperActivity) {
+    if ($Students -and $Students -ne 2) { throw 'Use -PaperActivity with two students.' }
+    $Students = 2
+    $DeskCamera = $true
+    $Questions = [Math]::Max(3, $Questions)
+}
 if ($AdaptiveFrames -and ($FrameInterval -ne 1 -or $FaceTransitions -or $RestartInference -or !($Students -or $TwoStudents))) {
     throw 'Use -AdaptiveFrames with a classroom test and no fixed interval or scripted face transitions.'
 }
@@ -102,6 +108,7 @@ try {
         if (!$ready) { docker logs --tail 35 $ai; throw 'Test Inference not ready.' }
         $env:EXAMGUARDIAN_TEST_AI_URL='http://127.0.0.1:55112'
         $env:EXAMGUARDIAN_TEST_DESK_CAMERA=[int]$DeskCamera.IsPresent
+        $env:EXAMGUARDIAN_TEST_PAPER_ACTIVITY=[int]$PaperActivity.IsPresent
         $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"
         $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
         $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"

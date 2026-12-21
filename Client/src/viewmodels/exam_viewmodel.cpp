@@ -99,18 +99,19 @@ void ExamViewModel::loadExam() {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
             const auto response = QJsonDocument::fromJson(reply->readAll()).object();
             if (response["code"].toString() == "resume_required")
                 emit resumeRequired(response["sessionId"].toInt());
-            const auto error = response["message"].toString(reply->errorString());
+            const auto error = response["message"].toString(tr("Could not start the exam. Check your connection and try again."));
             emit examLoadFailed(error); reply->deleteLater(); return;
         }
         auto session = QJsonDocument::fromJson(reply->readAll()).object();
         m_sessionId = session["id"].toInt();
+        m_lastObservation.clear();
 #ifdef EXAMGUARDIAN_DEVELOPMENT
         if(DevelopmentViewModel::current) DevelopmentViewModel::current->started(m_sessionId);
 #endif
@@ -123,6 +124,7 @@ void ExamViewModel::loadExam() {
         m_serverElapsed = m_examStartTime.msecsTo(serverTime)/1000.0;
         m_sessionClock.start();
         m_durationSeconds = qMax(0, int(serverTime.secsTo(deadline)));
+        m_editTimes.clear();
         m_submitted = false;
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/"+QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16))+"/"+session["studentId"].toString();
         QDir().mkpath(directory);
@@ -137,8 +139,13 @@ void ExamViewModel::loadExam() {
         detail.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
         auto *detailReply = m_net.get(detail);
         connect(detailReply, &QNetworkReply::finished, this, [this,detailReply]() {
-            if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(detailReply->errorString()); detailReply->deleteLater(); return; }
+            if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(tr("Could not load the exam questions. Check your connection and try again.")); detailReply->deleteLater(); return; }
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
+            m_recordScreen = exam["recordScreen"].toBool(true);
+            m_disconnectPolicy = exam["disconnectPolicy"].toString("Balanced");
+            m_extended = false;
+            m_recordQuestionActivity = exam["recordQuestionActivity"].toBool();
+            m_estimateGaze = exam["estimateGaze"].toBool();
             m_requireDeskCamera = exam["requireDeskCamera"].toBool();
             m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
             m_examTitle = exam["title"].toString();
@@ -193,6 +200,10 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     QJsonObject body;
     body["sessionId"] = m_sessionId;
     body["answers"] = answersJson;
+    if (m_disconnectPolicy == "Lenient" && !m_extended && durationSeconds() <= 0)
+        body["requestExtraTime"] = true;
+    if (m_disconnectPolicy == "Balanced" && m_recordQuestionActivity && !m_editTimes.isEmpty())
+        body["editTimes"] = QJsonObject::fromVariantMap(m_editTimes);
 
     QNetworkReply *reply = m_net.post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, attempt = m_attemptToken]() {
@@ -203,6 +214,26 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
         if (reply->error() == QNetworkReply::NoError) {
             QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
             const auto session = doc.object()["session"].toObject();
+            if (session["id"].toInt() == m_sessionId && !session["isFinished"].toBool(true)
+                && m_disconnectPolicy == "Lenient" && !m_extended) {
+                const auto status = session["status"].toString();
+                if (status == "ExtraTimeRequested") {
+                    emit extensionPending();
+                    reply->deleteLater();
+                    return;
+                }
+                if (status == "Extended") {
+                    const auto now = QDateTime::fromString(session["serverTimeUtc"].toString(), Qt::ISODateWithMs);
+                    const auto deadline = QDateTime::fromString(session["deadlineUtc"].toString(), Qt::ISODateWithMs);
+                    if (now.isValid() && deadline > now) {
+                        m_extended = true;
+                        m_durationSeconds = int(m_sessionClock.elapsed()/1000 + now.secsTo(deadline));
+                        emit extensionGranted();
+                        reply->deleteLater();
+                        return;
+                    }
+                }
+            }
             if (session["id"].toInt() != m_sessionId || !session["isFinished"].toBool()
                 || !session["savedAnswers"].isObject() || !session["scoreCalculated"].isBool()) {
                 emit submitFinished(false, tr("The server did not confirm this submission."));
@@ -211,8 +242,14 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
             }
             m_submitted = true;
             m_answerSync.finish(session["savedAnswers"].toObject());
+            const bool timedOut = session["status"].toString().startsWith("TimedOut");
+            const QString confirmation = timedOut
+                ? (m_disconnectPolicy == "Balanced" && m_recordQuestionActivity
+                    ? tr("Time expired. Ask your teacher to check for any late changes.")
+                    : tr("Time expired. Only answers saved before the deadline count."))
+                : tr("Answers accepted.");
             if (session["status"].toString().endsWith("PendingGrading")) {
-                emit submitFinished(true, "Responses submitted. Your instructor will grade the written answers.");
+                emit submitFinished(true, confirmation + tr(" Your instructor will grade the written answers."));
                 reply->deleteLater();
                 return;
             }
@@ -223,13 +260,16 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
             int score = doc.object()["score"].toInt();
             int total = m_questions.size();
             emit examScoreReceived(score, total);
-            emit submitFinished(true, QString("Answers accepted. Result: %1 / 100. The teacher will provide the proctoring verdict.").arg(score));
+            emit submitFinished(true, confirmation + tr(" Result: %1 / 100. The teacher will provide the proctoring verdict.").arg(score));
         } else {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403) {
                 m_submitted = true;
                 emit sessionTerminated();
             } else {
-                emit submitFinished(false, reply->errorString());
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                emit submitFinished(false, status > 0
+                    ? tr("Submission was not confirmed (HTTP %1). Try again or contact your teacher.").arg(status)
+                    : tr("Submission was not confirmed. Check your connection and try again."));
             }
         }
         reply->deleteLater();

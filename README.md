@@ -11,7 +11,7 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 | Stage | Student | Teacher |
 | --- | --- | --- |
 | Before the exam | Signs in, reads the rules and checks the camera and microphone. | Chooses a group, sets a start time and decides whether students can use paper. |
-| During the exam | Listens to the clip and answers questions. The app saves answers and records the screen and camera. | Sees who has started, checks connection problems and opens recent camera images. |
+| During the exam | Listens to the clip and answers questions. The app saves answers and records the camera. The teacher can turn off screen recording. | Sees who has started, checks connection problems and opens recent camera images. |
 | After an interruption | Can explain what happened and attach a photo. | Reviews the interruption and decides whether to allow the student to continue. |
 | After the exam | Submits answers for grading. | Grades written answers, reviews flagged moments and exports approved results. |
 
@@ -26,6 +26,8 @@ In a short test, **15 simulated students** took the exam at the same time with f
 ## Can students use paper?
 
 The teacher can allow paper and require a second camera. Students check both views before starting. The teacher can compare the desk, face and screen recordings at the same moment. Optional analysis highlights possible phones for human review.
+
+**Experimental gaze estimates** are off by default. A student can skip calibration. When enabled and calibrated, the teacher can compare the face video with a rough gaze area, even without screen recording. Looking down does not establish what the student was doing. Gaze estimates never change a grade or close an attempt.
 
 A phone can be missed, and an ordinary object can be flagged by mistake. [Camera setup and detection tests](web-site/reference/desk-camera.md) explain what to check.
 
@@ -89,8 +91,8 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 
 | Who uses it | What it does |
 |---|---|
-| Student desktop app | Shows questions, saves answers and captures camera, microphone and screen data. |
-| Teacher web panel | Manages groups and exams, shows recent previews and lets teachers review recordings and results. |
+| Student desktop app | Shows questions, saves answers and captures camera, microphone and optional screen data. |
+| Teacher web panel | Manages groups and exams, tracks session status and lets teachers review recordings and results. |
 | Exam server | Checks access, controls deadlines, saves answers, calculates scores and records teacher decisions. |
 | AI service | Checks identity and analyses camera frames and audio samples for moments worth reviewing. |
 | Database and file storage | Keep accounts, attempts and decisions in PostgreSQL, with photos and recordings in file storage. |
@@ -119,7 +121,7 @@ The **ExamGuardian** name and logo identify the original project. The [trademark
 
 ## How the services communicate
 
-The diagram shows the main data paths. In the standard deployment, Nginx routes requests to Core and Inference. The teacher panel periodically asks Core for updates. A camera preview shows the last received image and can become stale during a connection loss.
+The diagram shows the main data paths. In the standard deployment, Nginx routes requests to Core and Inference. The teacher panel periodically asks Core for updates.
 
 ```mermaid
 flowchart TD

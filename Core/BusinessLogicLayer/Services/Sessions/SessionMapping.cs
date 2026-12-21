@@ -28,6 +28,7 @@ internal static class SessionMapping
         Id = s.Id,
         ActiveClientId = s.ActiveClientId,
         EvidenceClientId = s.EvidenceClientId,
+        CorrectiveGlassesAllowed = s.CorrectiveGlassesAllowed,
         StudentId = s.StudentId,
         StudentName = s.Student?.FullName ?? "",
         ExamId = s.ExamId,

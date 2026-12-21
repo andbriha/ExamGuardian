@@ -11,7 +11,7 @@ export function groupResults(students: StudentDto[], sessions: ExamSessionDto[],
     if (session.examId === examId) attemptsByStudent.get(session.studentId)?.push(session);
   }
 
-  roster.sort((a, b) => a.fullName.localeCompare(b.fullName, 'uk'));
+  roster.sort((a, b) => a.fullName.localeCompare(b.fullName, 'en'));
   return roster.map(student => {
     const attempts = attemptsByStudent.get(student.id)!;
     attempts.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime) || b.id - a.id);

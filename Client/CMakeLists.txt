@@ -111,11 +111,24 @@ qt_add_qml_module(appClient
         qml/screens/CameraPreview.qml
         qml/screens/AgreementScreen.qml
         ${client_process_qml}
+        qml/screens/GazeMath.js
+        qml/screens/GazeCalibration.qml
+        qml/screens/QuestionTimeline.qml
+        qml/screens/GazeTimeline.qml
+        qml/screens/DeskCheck.qml
         qml/screens/MediaCheckScreen.qml
         qml/screens/Scratchpad.qml
         qml/screens/InteractionFields.qml
         qml/screens/ExamScreen.qml
     SOURCES
+        src/media/gaze_worker.cpp
+        src/media/gaze_worker.h
+        src/media/local_onnx_model.h
+        src/media/desk_analysis.h
+        src/media/desk_analysis.cpp
+        src/media/palm_detector.cpp
+        src/media/mobile_gaze.cpp
+        src/media/mobile_gaze.h
         src/media/exam_audio_session.h
         src/media/exam_audio_session.cpp
         src/core/audio_capture.h
@@ -146,6 +159,8 @@ target_include_directories(appClient PRIVATE
     src/media
     src/viewmodels
 )
+
+include(cmake/MobileGaze.cmake)
 
 qt_add_resources(appClient pronunciation PREFIX "/pronunciation" BASE "assets/pronunciation"
     FILES assets/pronunciation/MA.wav assets/pronunciation/MI.wav assets/pronunciation/MU.wav)

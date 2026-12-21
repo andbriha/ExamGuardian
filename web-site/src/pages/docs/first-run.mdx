@@ -45,7 +45,7 @@ Check the actual `APP_PORT` and `DOCS_PORT` in `.env.dev`. The documentation por
 
 1. Sign in with `BOOTSTRAP_EXAMINER_LOGIN` and `BOOTSTRAP_EXAMINER_PASSWORD` from `.env.dev`. Keep the file private.
 2. Open **Groups**, enter a name and choose **Create group**. Select **Create student account** and assign the student to that group. Supply a reference photo for normal identity verification. Give the tester only their own login and password.
-3. Open **Exams → Create exam** and [schedule an exam](/guide#2-configure-the-exam) for that group with one single-choice question. Note the correct answer. Choose a window that is open now and leave enough time for setup. Keep the paper option off for this first run.
+3. Open **Exams → Create exam** and [schedule an exam](/guide#2-configure-the-exam) for that group with one single-choice question. Note the correct answer. Choose a window that is open now and leave enough time for setup. Keep screen recording enabled and the paper option off for this first run.
 4. On Windows with the [Qt toolchain](/start#native-client), run `./scripts/Start-Client.ps1` in another PowerShell terminal. The script selects the DEV server. If using a packaged client, verify its environment and server address.
 5. Sign in as the student. Complete the environment and identity checks. Using [DEV identity bypass](/start#skip-ai-identity-verification-in-development) marks the attempt as unverified and excludes its score from grade export.
 
@@ -58,7 +58,7 @@ Check the actual `APP_PORT` and `DOCS_PORT` in `.env.dev`. The documentation por
 
 ## 4. Check both sides
 
-Answer the question and wait for the save confirmation. Keep the attempt open long enough to capture at least one complete clip. In **Live monitoring**, select **Monitor sessions**, choose the student and check the preview time. Submit and keep the client running until uploads finish.
+Answer the question and wait for the save confirmation. Keep the attempt open long enough to capture at least one complete clip. In **Live monitoring**, select **Monitor sessions**, choose the student and check the connection and camera analysis status. Submit and keep the client running until uploads finish.
 
 | What to inspect | Where to look | What proves the step worked |
 | --- | --- | --- |
@@ -70,8 +70,8 @@ A score can appear before the last upload. [Delivery, grading and the teacher’
 
 ## 5. Repeat with one change
 
-- **Paper exam:** enable the second camera, [check both views](/guide#paper-and-a-second-camera) and compare the same moment in all three recordings.
-- **Another student:** use a separate client and account. Choose a different answer and check that previews, scores and recordings stay separate.
-- **Network interruption:** keep the desktop app open during a brief disconnect, then reconnect and [check recovery](/docs/08-runtime-view#if-the-connection-fails).
+- **Paper exam** — enable the second camera and [check both views](/guide#paper-and-a-second-camera). Repeat [Maya’s geometry example](/docs/one-exam#the-glance). Ask the tester to calculate two lengths on paper and enter the result in the app. Compare the same moment in all three recordings. What could the face camera alone explain?
+- **Another student** — use a separate client and account. Choose a different answer and check that observations, scores and recordings stay separate.
+- **Network interruption** — keep the desktop app open during a brief disconnect, then reconnect and [check recovery](/docs/08-runtime-view#if-the-connection-fails).
 
 Stop development with `./run.ps1 --stop` or `bash run.sh --stop`. Stopping preserves accounts and recordings. Before a graded session, review [production configuration](/start#production) and [rehearsal limits](/docs/performance).

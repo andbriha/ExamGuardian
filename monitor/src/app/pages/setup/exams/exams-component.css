@@ -36,14 +36,14 @@ label,
 }
 .filters button[aria-pressed='true'] {
   background: var(--tint);
-  color: #05665c;
+  color: var(--accent);
 }
 .filters span {
   font-size: 12px;
   margin-left: 3px;
 }
 label {
-  border: 1px solid #cbd7e2;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 12px;
   color: var(--muted);
@@ -70,7 +70,7 @@ input:focus {
 }
 .legend {
   padding-block: 12px;
-  background: #f8fafc;
+  background: var(--paper);
   font-size: 12px;
   color: var(--muted);
   font-weight: 650;
@@ -129,7 +129,7 @@ strong {
 .active,
 [role='status']:not(:empty) {
   background: var(--tint);
-  color: #086353;
+  color: var(--accent);
 }
 .upcoming {
   background: #e9f1ff;
@@ -153,8 +153,8 @@ strong {
   border-radius: 7px;
 }
 .actions button:hover {
-  color: #b91c37;
-  background: #fff1f1;
+  color: var(--danger);
+  background: var(--danger-tint);
 }
 [role='status']:not(:empty) {
   padding: 8px 24px;

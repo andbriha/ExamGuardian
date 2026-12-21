@@ -46,33 +46,13 @@ public sealed class GroupPdfWriter
         using var stream = new MemoryStream(); renderer.PdfDocument.Save(stream, false); return stream.ToArray();
     }
     public byte[] Credentials(string group, IReadOnlyList<CredentialLine> students) {
-        var doc = Start("Доступи студентів", $"Група: {group} | Студентів: {students.Count}");
+        var doc = Start("Student credentials", $"Group {group}   ·   {students.Count} students");
         var section = doc.LastSection;
-        section.AddParagraph("Примірник для викладача. Передавайте кожному студенту тільки його рядок; не надсилайте цей документ усій групі.");
-        section.AddParagraph("Повторне завантаження не змінює паролі. «Не збережено» означає, що потрібен окремий перевипуск доступів.");
-        var table = Table(section, ["Студент", "Логін", "Пароль"], [7, 5.5, 5.5]);
-        foreach (var student in students) Row(table, student.Name, student.Login, student.Password ?? "Не збережено");
+        section.AddParagraph("Teacher copy. Give each student only their own row. Never share this document with the entire group.");
+        section.AddParagraph("Downloading again keeps existing passwords. Reissue credentials separately for any password marked Unavailable.");
+        var table = Table(section, ["Student", "Username", "Password"], [7, 5.5, 5.5]);
+        foreach (var student in students) Row(table, student.Name, student.Login, student.Password ?? "Unavailable");
         return Render(doc);
     }
-    public byte[] Results(GroupResultDocument result) {
-        var doc = Start("Результати групи", $"{result.Exam} | Іспит #{result.ExamId} | Група: {result.Group}", true);
-        var section = doc.LastSection;
-        section.AddParagraph("Остання спроба кожного студента. Склад групи - поточний. Бали публікуються лише після підтвердження викладачем. Це відомість для групи, не файл імпорту до LMS.");
-        var categories = result.Students.SelectMany(s => s.Categories).Select(c => c.Category).Distinct().Order().ToArray();
-        var chunks = categories.Length == 0 ? new[] { Array.Empty<string>() } : categories.Chunk(4).ToArray();
-        foreach (var chunk in chunks) {
-            if (chunks.Length > 1) section.AddParagraph("Категорії: " + string.Join(", ", chunk)).Format.KeepWithNext = true;
-            var widths = chunk.Length == 0 ? new[] { 8.0, 4.0, 4.0, 10.7 } : new[] { 6.0, 2.7, 2.7, 4.3 }.Concat(chunk.Select(_ => 11.0 / chunk.Length)).ToArray();
-            var detail = Table(section, new[] { "Студент", "Разом / макс.", "Оцінка / 100", "Статус" }.Concat(chunk).ToArray(), widths);
-            foreach (var s in result.Students) Row(detail, new[] { s.Name,
-                s.Grade.HasValue && s.Categories.Length > 0 ? $"{s.Categories.Sum(c => c.Earned)} / {s.Categories.Sum(c => c.Maximum)}" : "-",
-                s.Grade?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "-", s.Status }.Concat(chunk.Select(category => {
-                var mark = s.Categories.FirstOrDefault(c => c.Category == category);
-                return mark is null ? "-" : $"{mark.Earned} / {mark.Maximum}";
-            })).ToArray());
-            section.AddParagraph();
-        }
-        if (categories.Length == 0) section.AddParagraph("Розподіл за категоріями з'явиться після підтвердження результатів із збереженим складом завдань.");
-        return Render(doc);
-    }
+    public byte[] Results(GroupResultDocument result) => GradeReport.Render(result);
 }

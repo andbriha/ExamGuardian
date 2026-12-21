@@ -23,6 +23,7 @@ class CoreApiClient : public QObject {
     void finalizeEvidence(int sessionId, int cameraLast, int screenLast, int deskLast = -1);
     void fetchNextChunkIndex(int sessionId, bool includeDesk = false);
     int pendingUploads() const { return m_store.entries.size(); }
+    void queueTimeline(int sessionId, const QJsonArray &rows);
     void reportViolation(int sessionId, const QString &violationType, double confidence,
                          int relativeTimestampSeconds, const QString &metadata = "{}");
 
@@ -41,6 +42,9 @@ class CoreApiClient : public QObject {
     RecordingRecovery m_recovery;
     QHash<QString, int> m_startingIndices;
     QSet<QString> m_deferredManifests;
+    QTimer m_timelineRetry;
+    int m_timelineRetrySeconds = 1;
+    void retryUpload(int httpStatus);
     void fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk);
     QNetworkAccessManager *m_manager;
     QString m_authToken;

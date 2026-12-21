@@ -37,7 +37,7 @@ internal static class SessionGrading
         var marks = questions.Where(q => !q.Written).ToDictionary(q => q.Id,
             q => answers.TryGetValue(q.Id, out var selected) &&
                 (q.Interaction?.IsCorrect(selected) ?? (selected.GetInt32() == q.CorrectIndex)) ? q.Points : 0);
-        s.SavedAnswersJson = JsonSerializer.Serialize(answers);
+        if (!timedOut) QuestionJournal.SaveAnswers(s, answers);
         s.QuestionScoresJson = JsonSerializer.Serialize(marks);
         if (marks.Count < questions.Count)
         {

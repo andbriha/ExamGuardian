@@ -1,0 +1,128 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "What the recordings can tell you"
+---
+
+# What happened during an answer?
+
+Start with a question you can check. **Was the student using the permitted sheet when they looked down?** Find that moment in the face recording, select **Desk**, then watch the hands and paper before and after the movement. If the writing area is hidden, record that limitation. A head turn alone cannot answer the question.
+
+For a visual example, [compare the same downward glance with a pencil, a phone and a missing desk clip](/docs/one-exam#the-glance).
+
+## Choose what you need to see
+
+These are examples of how to combine the [exam settings](/guide). Tell students what will be recorded and which materials they may use before they prepare their workspace.
+
+| Exam | Settings to consider | What the teacher can check |
+| --- | --- | --- |
+| Short quiz without paper | Leave paper off. Enable screen recording if reviewing what appeared on the computer matters. | Face video and, if enabled, the captured display. A phone outside the camera view can go unseen. |
+| Calculations on paper | Enable paper and the second camera. Consider clearing **Flag prolonged head turns or tilts for review**. | Compare the face with the writing area. Clearing the flag affects other prolonged turns too. It does not create a special permitted direction. |
+| Typed working | Allow the built-in text scratchpad. Record the screen if seeing the temporary notes matters. | Opening the pad and seeing its contents are different. The activity log never contains the text of notes. |
+| Listening question | Rehearse playback and microphone capture together. Set the speech rule for the exam. | Compare the audio request, if available, with the recording. The microphone can pick up speakers. A request alone cannot establish what the student heard. |
+
+Paper and the second camera share one setting. Screen recording, gaze estimation and head movement reporting have separate controls. A desk camera does not automatically change the head movement rule.
+
+## Rehearse both views
+
+Use [the student setup instructions](/docs/07-student-portal#position-two-cameras-for-paper-exams) and run a practice attempt with the same equipment. Check the **saved recording** at normal playback size. A clear preview can still produce an unreadable clip.
+
+1. **Read.** Centre the front camera above the display. Check that the whole face and shoulders fit, including when the student leans forward. Move a bright window out of the background or add diffuse frontal light.
+2. **Write.** Mount the desk camera high on the side opposite the writing hand. Include all four corners, the pen tip, both hands, the edge of the keyboard and the surrounding work area. A close-up of the sheet can hide a device beside it.
+3. **Reach and return.** Write a line, type an answer and turn the page. The front view should retain the head as the student bends down. The side view should show the route from page to keyboard. If the forearm hides the pen, change the side angle. If the whole head disappears, widen the front view.
+4. **Check the limits.** Can you see the area where hands approach the display? Is ink visible without glare? Remove unrelated personal items from view. If a required view is impossible, agree on an alternative with the organizer before the graded attempt.
+
+Qt checks exposure, looks for page edges and can check open palms on supported builds. The hands and page can pass in different frames. Manual confirmation is possible. These checks cannot certify the full desk, a clear background or continuous visibility. Exposure is measured in the image, not in room lux.
+
+## Review a question
+
+**Example.** At 08:12 the student opens Q4. At 08:29 the face turns down. The desk comparison spans 08:30–08:31. Q5 opens within that interval. At 08:34 the student edits an answer.
+
+1. Check the exam rules and whether the required recordings arrived. **Delivered** describes file delivery. A delivered clip can still be dark or obstructed.
+2. In the recording player select **Desk → Paper changes**. Use **Before** and **After** to pause both views. Replay the surrounding seconds to distinguish writing from a page turn.
+3. Read **Q4 → Q5** as a change in the open question. An edit is a client action, not confirmation of a saved answer. The student could still have been finishing Q4 on paper. A partial timeline leaves part of the interval unknown.
+4. Switch to **Screen** at the same time if available. Compare the captured prompt and answer area with the submitted work. Use the student’s submitted answer for grading. The paper detector neither reads handwriting nor compares it with the answer.
+5. Record only what you can support. For example, “Writing visible while Q4 changed to Q5. Pen and page visible. No device visible in either view.” If the key moment is missing, explain the gap. Use the insufficient evidence decision where appropriate.
+
+## Read the attempt timeline
+
+Daniel wants to see what happened just before an edit. In **Live monitoring** he selects Maya’s attempt, opens **Review by question** and selects the edit time. The same timeline appears when he opens an observation in Reports.
+
+1. **Find the moment.** Move the slider or select a mark on a track. The clock counts from the start of the attempt. Switching between **Desk** and **Screen** keeps the same time, even when the clips start at different times.
+2. **Check the view.** At 0:29 the face recording has a gap in this example while the desk and screen recordings are available. Select a covered track to inspect it. An empty stretch on every video track means the player has no timed footage there. Use **Refresh** after a late upload.
+3. **Watch the lead-in.** Select **Play from 3s earlier** to see what led up to the current moment. If there is a gap, check another view before moving to the next recording.
+4. **Read the question.** The journal follows the video while the open question is known. Select a question to keep it open during playback. Choose **Follow playback** to resume following. During a gap the previous prompt may remain available for reference. Check the label under the slider before associating it with the video.
+
+<figure class="guide-example"><a aria-label="Open the attempt timeline example in a new tab" href="/guides/live-monitor.png" rel="noopener" target="_blank"><img alt="At 0:29 the face recording has a gap while the desk and screen recordings continue." height="1100" loading="lazy" src="/guides/live-monitor.png" width="1366"/></a><figcaption>Practice exam with fictional students. The cursor crosses a gap in Face and Questions at 0:29. Check Desk or Screen before moving on. <a href="/guides/live-monitor.png">View full size</a></figcaption></figure>
+
+| Track | What Daniel can check |
+| --- | --- |
+| **Face**, **Desk**, **Screen** | A bar locates a file with timing information. Play it to check visibility. A camera pointed at the wrong spot can still produce a full bar. |
+| **Questions**, **Actions** | Visits, local changes and other reported actions. Blue marks locate the last server save for each answer. An edit and a save can be far apart. |
+| **Paper** | A change between two samples. In **Desk → Paper changes**, compare the before and after images. |
+| **Face AI**, **Desk AI** | Solid bars identify clips checked on selected frames. Stripes indicate pending or unavailable analysis. A sampled clip can still contain missed events. |
+| **Review** | Orange marks locate observations and findings such as an unclear image. Expand **Review moments** to distinguish nearby marks. A numbered observation can receive a decision on its detail page. |
+
+Tracks depend on the exam settings and the data received. The right edge shows the latest known time, including the server duration for a finished attempt. A face clip without timing can be watched separately under **Face clips**. It cannot provide a synchronized view.
+
+## Choose what happens at the deadline
+
+The exam builder asks what to do if a student loses connection. The server freezes that choice for each attempt. A connection gap alone does not establish why the student went offline.
+
+| Policy | What the student sees | What the teacher can do |
+| --- | --- | --- |
+| **Strict** (builder default) | Answer entry closes at the deadline. Only the last server save counts. | Review the attempt without accepting offline changes. |
+| **Balanced** | Keep the app open to send the last draft after reconnection. | Review each changed answer separately. Selecting this policy enables question logging. |
+| **Lenient** | The same running client can request extra time automatically. It locks answers and keeps recording while waiting. | In **Live monitoring**, open **Resume & extra time**, select the student and give a reason. Grant 1–15 minutes once or keep the saved answers. |
+
+For **Lenient**, the server must have missed at least ten seconds of contact at the deadline. Both reconnection and approval must occur within five minutes of that deadline. If nobody approves, the server grades the last saved answers. Approval starts a new countdown immediately for that student only. The student can edit the local draft and submit again. Closing the client does not grant access to a new attempt.
+
+## Review an answer received after the deadline
+
+In **Balanced** mode, Maya saved A, lost her connection and selected B. The exam ended before her app could send B. The server initially grades A. With **Log question activity** enabled, the same client can retry submission with the changed response and its reported edit time. Keep the app running until the server responds. The journal alone cannot recover the answer text.
+
+**Five minutes to reconnect.** The server must process the late submission within five minutes of the deadline for review. This does not extend the exam. After that, the saved answer stands. The limit applies to the submission, not the teacher's decision.
+
+**What can you verify?** If the deadline was 10:00 and B first reached the server at 10:02, the server can confirm the two-minute delay. A device timestamp of 09:59 and a matching offline video still come from the same device. Neither independently proves that B existed by 10:00. If your rules require proof, keep the saved answer. Accepting B is a documented exception.
+
+1. Open **Live monitoring** and select the attempt. Open **Review by question** and choose a question marked **Review late answer**.
+2. Compare both versions. **View recording** opens the time reported by the client. Check surrounding footage and the server receipt. The reported time alone cannot establish when the student wrote the answer.
+3. Enter a reason. To accept, explicitly authorize an exception for unverified timing. **Keep original** leaves the answer unchanged. **Accept late answer** replaces that response and recalculates automatic marks. Resolve pending decisions before grading written work or accepting the attempt.
+4. Reopen the question to check the reviewer, decision time and reason. Each decision is final. The first late submission from the active client fixes the proposed changes, even if there are none. Review before recordings expire.
+
+## Review by question
+
+Maya says she answered question 4 before the connection dropped. Daniel opens her session and selects **Review by question → Q4**. He can start here even if there are no observations or video clips.
+
+| What Daniel sees | What he can conclude |
+| --- | --- |
+| Q4 from 08:10 to 08:20, then Q5, then Q4 again | The client reported a return to Q4. The prompt comes from this attempt. It is not an image of Maya’s screen. |
+| **Answer edited** at 08:17 | Maya’s app reported a local change. It could still be waiting for a connection. |
+| **Last change at 09:12** | The server stored the latest changed answer at that time. An unchanged retry keeps the earlier time. The receipt cannot identify which local edit arrived. |
+| A gap before 09:12 | The app may still have been running. Refresh after uploads finish. The missing time is excluded from the total. |
+| **Final answer** after submission | Daniel can read the response used for grading. A saved response can include blank fields. The journal does not expose live draft text. |
+
+Times use minutes and seconds since the attempt began. Select a time to play the corresponding clip. Question coverage ends at the last reported point in each interval. A gap longer than six seconds starts another interval. Two intervals for Q4 count as a return only when another question was observed between them. Coverage cannot measure thinking time.
+
+Enable **Log question activity** when creating the exam. If it was off, Daniel can still check the prompt and saved state, but cannot recover visits or change times from a final answer. Desk and gaze playback may have their own limited context.
+
+## Without a screen recording
+
+| Available context | What remains |
+| --- | --- |
+| Desk camera, gaze off | The client logs question activity. The desk player links nearby actions to paper changes. A change marker is not required for a student to have done work. |
+| Active gaze calibration | **Gaze** shows an approximate layout, available actions and estimates. Missing samples and calibration error limit interpretation. |
+| Question logging on | Review prompts, returns, client actions and the last saved change without gaze or a desk camera. |
+| Question logging off, no desk or active gaze | Review the submitted work, face footage and available observations. No visit history is available. |
+
+Screen video adds a record of visible content on the captured display. The recording worker does not automatically read it. Disabling capture removes this way to resolve disputes about displayed content. It does not turn off the client’s environment checks. Neither screen video nor gaze coordinates can show a phone outside the camera views, establish attention or measure thinking time.
+
+## Triage observations
+
+| Signal | Useful next step |
+| --- | --- |
+| Possible phone | Check the original object, hand movement and other view. Look around the marker. A [small phone can be missed](/docs/performance#phone-detection), particularly between sampled frames. |
+| Face missing or gaze unavailable | Check posture, lighting, permitted writing and camera coverage. A shoulder movement or a glance toward the display does not identify an object. |
+| Virtualization check or restricted app | Check whether the attempt was interrupted or coverage changed. Ask technical support to interpret the environment signal. It does not establish which app was used to answer a question. |
+| Missing recording or delayed analysis | Check delivery separately from analysis. Revisit after upload or processing. Missing evidence cannot establish misconduct. |
+
+For an unresolved question about authorship, follow the course’s published procedure. If allowed, ask the student to explain a specific step in their submitted work. Keep grading, technical problems and conduct decisions separate.

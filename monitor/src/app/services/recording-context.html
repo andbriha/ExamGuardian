@@ -1,0 +1,187 @@
+<div class="stream-selector">
+  <button [attr.aria-pressed]="view === 'camera'" (click)="select('camera')">Face only</button>
+  @if (screen) { <button [attr.aria-pressed]="view === 'screen'" (click)="select('screen')">Screen</button> }
+  @if (gaze) { <button [attr.aria-pressed]="view === 'gaze'" (click)="select('gaze')">Gaze</button> }
+  @if (desk) { <button [attr.aria-pressed]="view === 'desk'" (click)="select('desk')">Desk</button> }
+</div>
+<div class="pair" [class.split]="view !== 'camera'">
+  <div class="video-player-wrap">
+    @if (!expired && player.hasVideo && !player.inGap) {
+      <div class="video-container">
+        <video #face class="main-video" playsinline [src]="player.url"
+          (loadedmetadata)="player.onMetadataLoaded(); sync()"
+          (timeupdate)="player.onTimeUpdate(); sync()"
+          (play)="player.isPlaying = true; sync()" (pause)="player.isPlaying = false; sync()"
+          (ended)="faceEnded()" (error)="player.onVideoError()"></video>
+        @if (marker && time != null && Math.abs(time - marker.relativeTimestampSeconds) < 2) {
+          <span class="video-overlay">{{ observationLabel(marker.violationType) }}</span>
+        }
+        <span class="video-timestamp">Face · {{ time == null ? 'Timing unknown' : stamp(time) }}</span>
+      </div>
+    } @else {
+      <div class="video-placeholder">
+        <svg aria-hidden="true"><use href="ui.svg#live"/></svg>
+        <p>{{ expired ? 'Recording expired' : player.loading ? 'Loading recording…' : player.inGap ? 'No face clip at this time' : 'Waiting for a recording' }}</p>
+        <span>{{ expired ? 'The retention period has ended.' : 'Check the tracks below or refresh after upload.' }}</span>
+      </div>
+    }
+  </div>
+  @if (view === 'gaze') {
+    <section>
+      @if (heat) {
+        <div class="map density">
+          @for (cell of density; track $index) { <i [style.opacity]="cell"></i> }
+        </div>
+        <small>{{ selectedQuestion ? 'Question ' + selectedQuestion : 'All questions' }} · Darker areas have more samples</small>
+      } @else if (context; as row) {
+        <div class="map" [style.aspect-ratio]="row.aspect">
+          <strong>Question {{ row.question }}</strong>
+          <div class="prompt" [style.top.%]="row.promptTop*100" [style.height.%]="(row.promptBottom-row.promptTop)*100">Question area</div>
+          <div class="answers" [style.top.%]="row.promptBottom*100">Response area</div>
+          <ng-container *ngTemplateOutlet="gazeMarker" />
+        </div>
+        <small>{{ labels[row.activity] }} · Scroll {{ row.scroll*100 | number:'1.0-0' }}% · Schematic view</small>
+      } @else {
+        <p>{{ loading ? 'Loading samples…' : 'No samples at this time' }}</p>
+      }
+    </section>
+  } @else if (view !== 'camera') {
+    <section>
+      @if (url && !failed) {
+        <div class="map" [style.aspect-ratio]="ratio">
+          <video #companion [src]="url" [muted]="true" playsinline (loadedmetadata)="metadata(companion)"
+            (timeupdate)="companionTick(companion)" (ended)="companionTick(companion)" (error)="renew()"></video>
+          @if (view === 'screen' && gaze && overlay) { <ng-container *ngTemplateOutlet="gazeMarker" /> }
+        </div>
+      } @else { <p>{{ loading ? 'Loading recording…' : 'No synchronized video at this time' }}</p> }
+    </section>
+  }
+</div>
+@if (sessionId && !expired) {
+  <div class="controls-panel">
+    <div class="controls-bar">
+      <div class="cb-left">
+        <button class="ctrl-btn" (click)="toggle()" [disabled]="player.inGap ? !url || failed : !player.hasVideo">
+          {{ playing ? 'Ⅱ Pause' : '▶ Play' }}
+        </button>
+        @if (player.hasVideo && !player.inGap && time == null) {
+          <span>Clip {{ stamp(player.currentTime) }} / {{ stamp(player.duration) }}</span>
+        }
+        <button class="cs-btn" (click)="refresh()">Refresh</button>
+      </div>
+      <div class="cb-right">
+        @for (rate of [1, 1.5, 2]; track rate) {
+          <button class="speed-btn" [class.active]="rate === player.playbackRate"
+            [attr.aria-pressed]="rate === player.playbackRate" (click)="player.setSpeed(rate); sync()">{{ rate }}×</button>
+        }
+      </div>
+    </div>
+    @if (player.hasVideo && !player.inGap && time == null && player.duration) {
+      <input type="range" aria-label="Time in this clip" min="0" step="0.1" [max]="player.duration"
+        [value]="player.currentTime" (input)="player.seekToSeconds(+$any($event.target).value, false)">
+    }
+    @if (listError) { <p role="status">{{ listError }}</p> }
+    <app-attempt-timeline [time]="time" [duration]="duration" [camera]="player.chunks"
+      [desk]="desk ? deskClips : undefined" [screen]="screen ? screenClips : undefined"
+      [observations]="observations" [questions]="questions" [logging]="logging"
+      (seek)="seek($event)" (review)="review.emit($event)" />
+    @if (availableView; as other) {
+      <button class="cs-btn" (click)="select(other)">Show {{ other }} at {{ stamp(time!) }}</button>
+    } @else if (nextRecording; as next) {
+      <button class="cs-btn" (click)="seek({time: next, play: true})">Next available recording · {{ stamp(next) }}</button>
+    }
+    @if (player.chunks.length > 1 || (player.chunks.length && time == null)) {
+      <details>
+        <summary>Face clips · {{ player.chunks.length }}</summary>
+        <div class="cs-list">
+          @for (clip of player.chunks; track clip.chunkIndex) {
+            <button class="cs-btn" [class.active]="!player.inGap && player.index === clip.chunkIndex"
+                    (click)="navigated.emit(); player.selectChunk(clip.chunkIndex); sync()">
+              #{{ clip.chunkIndex }} · {{ clip.metadata?.startOffsetSeconds != null ? stamp(clip.metadata!.startOffsetSeconds!) : 'Timing unknown' }}
+            </button>
+          }
+        </div>
+      </details>
+    }
+  </div>
+  <app-question-review [sessionId]="sessionId" [finished]="!live" [logging]="logging"
+    [playbackQuestion]="currentQuestion" (history)="setHistory($event)"
+    (seek)="seek({time: $event, play: true})" />
+}
+@if (!expired && view === 'desk' && !loading) {
+  <div class="tools">
+    <span>Review both hands and the page alongside the face video. Only selected frames are checked for phones.</span>
+    @if (incompleteDeskReview) { <small>Desk analysis or timing is incomplete.</small> }
+    @for (event of deskPhones; track $index) {
+      <button type="button" class="cs-btn" (click)="jump({time: event.start})">Possible phone · {{ stamp(event.start) }}–{{ stamp(event.end) }}</button>
+    }
+  </div>
+  <details>
+    <summary>Paper changes ({{ paperChanges.length }})</summary>
+    <p>Before and After pause both videos. Select an action to replay it. The open question may differ from the task on paper.</p>
+    @if (missingPaperClips || incompleteDeskReview) {
+      <small>Some desk segments have no usable analysis or timing.</small>
+    }
+    @if (!paperComparisons) {
+      <p>No page comparisons available. Check the recording manually.</p>
+    } @else {
+      <small>{{ paperComparisons }} comparisons within individual clips. Hands, shadows and page turns can hide changes or create false markers.</small>
+    }
+    <div class="events">
+      @for (change of paperChanges.slice(0, paperLimit); track $index) {
+        <div class="paper-change">
+          <div class="paper-moments">
+            <strong>{{ change.questions.length ? 'Q' + change.questions.join(' → Q') : 'Question unknown' }}</strong>
+          @if (change.partial && change.questions.length) { <small>Partial timeline</small> }
+          <button type="button" (click)="jump({time: change.before}, false)">Before · {{ stamp(change.before) }}</button>
+          <button type="button" (click)="jump({time: change.after}, false)">After · {{ stamp(change.after) }}</button>
+          </div>
+          @for (action of change.actions; track $index) {
+            <button type="button" (click)="jump(action)">{{ stamp(action.time) }} · Q{{ action.question }} · {{ labels[action.activity] }}</button>
+          } @empty {
+            <small>No actions logged in this interval</small>
+          }
+        </div>
+      }
+      @if (paperLimit < paperChanges.length) {
+        <button type="button" (click)="paperLimit = paperLimit + 30">Show more changes</button>
+      }
+    </div>
+  </details>
+}
+<ng-template #gazeMarker>
+  @if (point; as p) {
+    <span class="dot" [style.left.%]="p.x!*100" [style.top.%]="p.y!*100" [style.width.%]="p.error!*200"></span>
+  }
+</ng-template>
+@if (!expired && gaze && (view === 'gaze' || view === 'screen')) {
+  <div class="tools">
+    @if (view === 'screen') {
+      <label><input type="checkbox" [checked]="overlay" (change)="overlay = !overlay"> Show gaze overlay</label>
+    } @else {
+      <label><input type="checkbox" [checked]="heat" (change)="heat = !heat"> Heatmap</label>
+      @if (heat) {
+        <label><input type="checkbox" [checked]="segmentOnly" (change)="segmentOnly = !segmentOnly; summarize()"> Current segment</label>
+        <button class="cs-btn" [disabled]="!selectedQuestion && !context"
+          (click)="selectedQuestion = selectedQuestion ? 0 : context?.question || 0; summarize()">
+          {{ selectedQuestion ? 'All questions' : 'Current question' }}
+        </button>
+      }
+    }
+    @if (view !== "gaze" || !heat) { <strong>{{ direction }}</strong> }
+    @if (availability != null) { <span>{{ availability | number:'1.0-0' }}% usable samples · {{ calibrations }} alignment {{ calibrations === 1 ? "check" : "checks" }}</span> }
+    @if (meanError != null) { <span>Calibration error ≈ {{ meanError | number:'1.0-1' }}% in normalized coordinates</span> }
+  </div>
+  @if (events.length) {
+    <details>
+      <summary>Question activity · {{ events.length }} {{ events.length === 1 ? "event" : "events" }}</summary>
+      <div class="events">
+        @for (row of shownEvents; track $index) {
+          <button (click)="jump(row)">{{ stamp(row.time) }} · Q{{ row.question }} · {{ labels[row.activity] }}</button>
+        }
+        @if (shownEvents.length < events.length) { <button (click)="showMore()">More events</button> }
+      </div>
+    </details>
+  }
+  <small>Experimental estimate. Missing samples, posture and camera angle affect accuracy. Review the video before drawing conclusions.</small>
+}

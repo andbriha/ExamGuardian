@@ -44,8 +44,15 @@ details {border-top:1px solid var(--line);padding:16px 0}
 summary {cursor:pointer;font-weight:650}
 details p {max-width:75ch;margin-top:10px;color:var(--muted)}
 footer {border-top:1px solid var(--line);justify-content:space-between;color:var(--muted)}
+#cameras {background:#f2f7fb}
+.camera-intro,.camera-pair p,.rehearsal p {color:var(--muted);margin-top:12px}
+.camera-intro {max-width:80ch}
+.camera-pair {display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-block:28px}
+.camera-pair article {padding:clamp(18px,3vw,32px);background:white;border:1px solid var(--line);border-radius:18px}
+.viewfinder {display:block;width:100%;color:var(--accent);margin-bottom:24px}
+.rehearsal {border-left:4px solid var(--accent);padding-inline:22px;max-width:92ch}
 @media(max-width:800px){
-  .start,ol {grid-template-columns:minmax(0,1fr);gap:32px}
+  .start,ol,.camera-pair {grid-template-columns:minmax(0,1fr);gap:32px}
   nav {gap:10px 18px}
   .brand {width:100%}
 }

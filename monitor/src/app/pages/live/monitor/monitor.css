@@ -4,9 +4,22 @@
 .stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  padding: 10px;
+  gap: 6px;
 }
+.stats button {
+  padding: 8px 10px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.stats strong { margin-left: 4px; }
+.stats button[aria-pressed=true] {
+  background: var(--ink);
+  color: white;
+}
+.diagnostics { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.diagnostics summary { cursor: pointer; }
+.alert-card .diagnostics { margin: 6px 0; }
 .h-sub,
 .stats {
   font-size: 13px;
@@ -27,7 +40,7 @@
 .session-search {
   padding: 9px 11px;
   width: 100%;
-  border: 1px solid #cbd7e2;
+  border: 1px solid var(--line);
   border-radius: 7px;
   margin-bottom: 12px;
 }
@@ -57,27 +70,27 @@
 .panel h3 {
   margin: 0 0 14px 0;
   font-size: 15px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--line);
   padding-bottom: 10px;
-  color: #1e293b;
+  color: var(--ink);
 }
 
 .student-card {
   padding: 12px;
   border-radius: 8px;
-  border: 1px solid #f1f5f9;
-  background: #f8fafc;
+  border: 1px solid var(--paper);
+  background: var(--paper);
   margin-bottom: 8px;
   cursor: pointer;
   transition: 0.15s;
 }
 .student-card:hover {
-  border-color: #cbd5e1;
-  background: #f1f5f9;
+  border-color: var(--line);
+  background: var(--paper);
 }
 .student-card.selected {
-  border-color: #08766d;
-  background: #e6f7f3;
+  border-color: var(--accent);
+  background: var(--tint);
 }
 
 .s-top {
@@ -96,22 +109,22 @@
   border-radius: 50%;
 }
 .dot.ok {
-  background: #10b981;
+  background: var(--accent);
 }
 .dot.warn {
   background: #d97706;
 }
 .dot.offline {
-  background: #d1d5db;
+  background: var(--line);
 }
 .name {
   font-weight: 600;
   font-size: 13px;
-  color: #1e293b;
+  color: var(--ink);
 }
 .badge-v {
   font-size: 11px;
-  background: #fee2e2;
+  background: var(--danger-tint);
   color: #991b1b;
   padding: 2px 6px;
   border-radius: 4px;
@@ -123,16 +136,16 @@
   justify-content: space-between;
   margin-top: 6px;
   font-size: 11px;
-  color: #64748b;
+  color: var(--muted);
 }
 .score {
   font-weight: 600;
-  color: #08766d;
+  color: var(--accent);
 }
 .empty-msg {
   padding: 24px;
   text-align: center;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -156,17 +169,17 @@
 }
 .session-meta {
   font-size: 12px;
-  color: #64748b;
+  color: var(--muted);
 }
 .quick-violations {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--paper);
 }
 .quick-violations h4 {
   margin: 0 0 8px 0;
   font-size: 12px;
-  color: #475569;
+  color: var(--muted);
   font-weight: 600;
 }
 .qv-tags {
@@ -179,33 +192,33 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--paper);
+  border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
   font-size: 12px;
   transition: 0.15s;
 }
 .qv-tag:hover {
-  background: #fee2e2;
+  background: var(--danger-tint);
   border-color: #fca5a5;
 }
 .qv-tag.active {
-  background: #fee2e2;
-  border-color: #ef4444;
+  background: var(--danger-tint);
+  border-color: var(--danger);
   font-weight: 600;
 }
 .qvt-time {
   font-family: monospace;
   font-weight: 700;
-  color: #ef4444;
+  color: var(--danger);
 }
 .qvt-type {
-  color: #1e293b;
+  color: var(--ink);
 }
 
 .alert-panel {
-  background: #f9fafb;
+  background: var(--paper);
 }
 .alert-card {
   background: #fff;
@@ -221,24 +234,20 @@
   transform: translateX(3px);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
 }
+.alert-card .a-actions { margin-top: 8px; }
 .a-top {
   display: flex;
   justify-content: space-between;
   font-size: 11px;
-  color: #64748b;
+  color: var(--muted);
   margin-bottom: 4px;
 }
 
 .a-title {
   font-weight: 700;
-  color: #334155;
+  color: var(--ink);
   font-size: 13px;
   margin-bottom: 2px;
-}
-.a-student {
-  font-size: 12px;
-  color: #475569;
-  margin-bottom: 8px;
 }
 .a-actions {
   display: flex;
@@ -261,7 +270,7 @@
   background: #fffbeb;
 }
 .alert-card[data-priority='Intervention'] {
-  border-left-color: #dc2626;
+  border-left-color: var(--danger);
 }
 
 .priority-label {

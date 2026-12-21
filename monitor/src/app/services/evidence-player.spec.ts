@@ -23,6 +23,59 @@ describe('EvidencePlayer', () => {
     return { player, api, video, play, pause };
   }
 
+  it('advances across a clip boundary without skipping missing time', () => {
+    const {player, api, video} = setup();
+    api.getVideoChunks.and.returnValue(of([clip(1, 'one', 5), clip(2, 'two', 65), clip(5, 'after', 150)]));
+    player.load(1, 'camera');
+    player.advance();
+    expect(player.url).toBe('two');
+    expect(player.attemptTime).toBe(65);
+    player.onMetadataLoaded();
+    player.advance();
+    expect(player.inGap).toBeTrue();
+    expect(player.attemptTime).toBe(125);
+    player.followCompanion(124.997, true);
+    expect(player.inGap).toBeTrue();
+    expect(player.attemptTime).toBe(125);
+    player.followCompanion(142, true);
+    expect(player.attemptTime).toBe(142);
+    player.followCompanion(152, true);
+    expect(player.inGap).toBeFalse();
+    expect(player.url).toBe('after');
+    player.onMetadataLoaded();
+    expect(video.currentTime).toBe(2);
+  });
+
+  it('restores the same clip after an uncovered seek and waits for metadata', () => {
+    const {player, api, video, pause} = setup();
+    api.getVideoChunks.and.returnValue(of([clip(1, 'face', 12)]));
+    player.load(1, 'camera');
+    player.onMetadataLoaded();
+    expect(player.seekToEvent(9, false)).toBeFalse();
+    expect(pause).toHaveBeenCalled();
+    expect(player.seekToEvent(20, false)).toBeTrue();
+    expect(player.attemptTime).toBe(20);
+    player.onMetadataLoaded();
+    expect(video.currentTime).toBe(8);
+    player.clear();
+    expect(player.attemptTime).toBeUndefined();
+  });
+
+  it('pauses paper comparisons across segments even when the clip list arrives late', () => {
+    const {player, api, video, pause, play} = setup();
+    const listing = new Subject<VideoChunkDto[]>();
+    api.getVideoChunks.and.returnValue(listing);
+    player.load(7, 'camera');
+    player.seekToEvent(65, false);
+    listing.next([clip(1, 'first'), clip(2, 'second', 60)]);
+    player.onMetadataLoaded();
+    expect(video.currentTime).toBe(5);
+    expect(pause).toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+    player.seekToEvent(66);
+    expect(play).toHaveBeenCalled();
+  });
+
   it('aligns the desk view by time even when its chunk numbers differ', () => {
     const {player, api, video} = setup();
     api.getVideoChunks.and.returnValues(of([clip(1, 'face', 60)]), of([clip(4, 'desk', 77)]));
@@ -33,6 +86,16 @@ describe('EvidencePlayer', () => {
     expect(api.getVideoChunks).toHaveBeenCalledWith(7, 'desk');
     expect(player.index).toBe(4);
     expect(video.currentTime).toBe(15);
+  });
+
+  it('keeps the cursor when a refresh removes the current recording', () => {
+    const {player, api} = setup();
+    api.getVideoChunks.and.returnValues(of([clip(1, 'face', 5)]), of([clip(2, 'next', 70)]));
+    player.load(1, 'camera', 34);
+    player.onMetadataLoaded();
+    player.refresh();
+    expect(player.inGap).toBeTrue();
+    expect(player.attemptTime).toBe(34);
   });
 
   it('waits for metadata before seeking into the next recording', () => {
@@ -137,7 +200,7 @@ describe('EvidencePlayer', () => {
     const complete = of([first, clip(2, 'second', 60)]);
     api.getVideoChunks.and.returnValues(of([first]), complete, complete);
     player.load(9, 'camera', 73);
-    expect(player.error).not.toBe('');
+    expect(player.inGap).toBeTrue();
     player.refresh();
     player.onMetadataLoaded();
     expect(player.url).toBe('second');

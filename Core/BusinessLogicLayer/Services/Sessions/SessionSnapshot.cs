@@ -4,7 +4,7 @@ using DataAccessLayer.Entities;
 
 namespace BusinessLogicLayer.Services.Sessions;
 
-public record SessionQuestion(int Id, int Points, int CorrectIndex, int OptionCount, string? Text = null, string[]? Options = null, string ReportCategory = "Тестові завдання", bool MultipleAnswers = false, string? AudioHash = null, InteractionKey? Interaction = null, string[]? ShuffledChoices = null)
+public record SessionQuestion(int Id, int Points, int CorrectIndex, int OptionCount, string? Text = null, string[]? Options = null, string ReportCategory = "General", bool MultipleAnswers = false, string? AudioHash = null, InteractionKey? Interaction = null, string[]? ShuffledChoices = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Written => OptionCount == 0 && Interaction == null;
@@ -18,6 +18,11 @@ internal static class SessionSnapshot
         exam.Description,
         exam.DurationMinutes,
         exam.PassingScore,
+        exam.RecordScreen,
+        exam.EstimateGaze,
+        ActivityPolicyVersion = 1,
+        exam.DisconnectPolicy,
+        exam.RecordQuestionActivity,
         exam.RequireDeskCamera,
         exam.AllowDigitalScratchpad,
         exam.AllowSpeech,

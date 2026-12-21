@@ -47,7 +47,7 @@ export class AttemptDecisions {
 
   terminate(id: number): void {
     if (this.saving || id !== this.selectedId) return;
-    this.save(id, this.api.terminate(id), 'Не вдалося припинити спробу.');
+    this.save(id, this.api.terminate(id), 'Could not stop the attempt.');
   }
 
   private save(id: number, request: Observable<unknown>, failure: string): void {

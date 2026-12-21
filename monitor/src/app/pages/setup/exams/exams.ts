@@ -1,4 +1,5 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Confirmation } from '../../../confirmation';
+import { ViewChild, Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 
@@ -18,11 +19,12 @@ export interface ExamSummary {
 @Component({
   selector: 'app-exams',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [Confirmation, CommonModule, RouterModule],
   templateUrl: './exams-component.html',
   styleUrl: './exams-component.css',
 })
 export class ExamsComponent implements OnInit, OnDestroy {
+  @ViewChild(Confirmation) private confirmation!: Confirmation;
   exams: ExamSummary[] = [];
   readonly filters = [
     { key: 'all', label: 'All' },
@@ -147,17 +149,20 @@ export class ExamsComponent implements OnInit, OnDestroy {
 
   deleteExam(id: number) {
     this.notice = '';
-    if (confirm(`Delete exam #${id}? This cannot be undone.`)) {
+    this.confirmation.ask({
+      title: `Delete exam #${id}?`, message: 'This action cannot be undone.', action: 'Delete exam', destructive: true
+    }, () => {
       this.examService.delete(id).subscribe({
         next: () => {
           this.exams = this.exams.filter((e) => e.id !== id);
           this.cdr.detectChanges();
         },
         error: (err) => {
-          alert('Error deleting the exam: ' + (err.error?.message ?? err.message));
+          this.notice = err.error?.message || 'Could not delete the exam.';
+          this.cdr.markForCheck();
         },
       });
-    }
+    });
   }
 
   async copyLink(id: number) {

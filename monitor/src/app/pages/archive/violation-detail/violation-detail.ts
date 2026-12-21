@@ -1,8 +1,9 @@
 import { Decision, nextObservation, ObservationReview } from './observation-review';
-import { EvidenceMarkersPipe } from '../../../services/evidence-markers.pipe';
-import { observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
+import { RecordingContext } from '../../../services/recording-context';
+import { attemptLength } from '../../../services/evidence-timeline';
+import { confidenceLabel, getViolationLabel, getViolationDetail, observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { EvidencePlayer, EvidenceStream } from '../../../services/evidence-player';
-import { Component, OnInit, ViewChild, ElementRef, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { Component, OnInit, ViewChild, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule, Location } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -15,7 +16,7 @@ import { ExamService } from '../../../services/exam.service';
 @Component({
   selector: 'app-violation-detail',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, EvidenceMarkersPipe],
+  imports: [CommonModule, RouterModule, FormsModule, RecordingContext],
   templateUrl: './violation-detail.html',
   styleUrls: ['./violation-detail.css']
 })
@@ -25,7 +26,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
   episodeLabel = episodeLabel;
   decisionLabel = decisionLabel;
 
-  @ViewChild('videoPlayer') videoRef?: ElementRef<HTMLVideoElement>;
+  @ViewChild(RecordingContext) context?: RecordingContext;
   readonly Math = Math;
 
   private readonly destroyed=new Subject<void>();
@@ -62,8 +63,8 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     this.review = new ObservationReview(violationService, this.destroyed, () => this.cdr.detectChanges());
     this.player = new EvidencePlayer(
       violationService,
-      () => this.videoRef?.nativeElement,
-      () => this.cdr.detectChanges(),
+      () => this.context?.face?.nativeElement,
+      () => { this.context?.sync(); this.cdr.detectChanges(); },
     );
   }
 
@@ -109,6 +110,13 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     // 2. Load session info to get student name and exam title
     this.sessionService.getById(sessionId).pipe(takeUntil(this.destroyed)).subscribe({
       next: (session: ExamSessionDto) => {
+        this.recordScreen = session.recordScreen !== false;
+        this.logging = !!session.recordQuestionActivity;
+        this.expired = session.evidenceStatus === 'Expired';
+        this.live = !session.isFinished;
+        this.duration = attemptLength(session.startTime, session.endTime);
+        this.estimateGaze = !!session.estimateGaze;
+        this.correctiveGlassesAllowed = session.correctiveGlassesAllowed;
         this.requireDeskCamera = !!session.requireDeskCamera;
         this.sessionExamId = session.examId;
         const studentName = session.studentName || `Student #${session.studentId.substring(0, 8)}`;
@@ -143,12 +151,15 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     }
   }
 
-  selectChunk(index: number): void {
-    this.player.selectChunk(index);
-    this.activeMarker = null;
-  }
+  logging = false;
+  expired = false;
+  live = false;
+  duration = 0;
 
   private evidenceRequest?: Subscription;
+  recordScreen = true;
+  estimateGaze = false;
+  correctiveGlassesAllowed?: boolean | null;
   requireDeskCamera = false;
   sessionExamId: number | null = null;
   readonly review: ObservationReview;
@@ -202,62 +213,18 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     if (this.review.busy) return;
     this.selectObservation(v);
     this.evidenceError = '';
+    this.activeMarker = v;
+    if (this.context) { this.context.jump({time: v.relativeTimestampSeconds}); return; }
     if (!this.player.seekToEvent(v.relativeTimestampSeconds)) {
       this.player.error = 'The segment for this moment is missing or its time is unknown.';
       return;
     }
-    this.activeMarker = v;
   }
 
 
-  confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Object detector score: ${Math.round(v.confidence*100)}%` : 'Context review required'; }
-  getViolationLabel(type: string): string {
-    const map: Record<string, string> = {
-      'identity_uncertain': 'Identity needs to be rechecked',
-      'cell_phone': 'Object resembling a phone',
-      'book': 'Object resembling a book',
-      'laptop': 'Object resembling a laptop',
-      'extra_person': 'Possible additional person in the frame',
-      'analysis_unavailable': 'Prolonged insufficient frame quality',
-      'micro_earpiece': 'Micro-earpiece in ear',
-      'earphone_detected': 'Headphones detected',
-      'looking_away_left': 'Head turned left',
-      'looking_away_right': 'Head turned right',
-      'looking_down': 'Head tilted down',
-      'looking_away': 'Looking away',
-      'multiple_faces': 'Multiple faces detected: check the context',
-      'face_missing': 'Face not recognized in the frame',
-      'voice_detected': 'Speech activity',
-      'voice_activity': 'Speech activity',
-      'background_noise': 'Background noise',
-      'app_switched': 'Window switching',
-      'prohibited_app': 'Prohibited program (Discord/Telegram etc)',
-      'discord_detected': 'Discord in the background',
-      'telegram_detected': 'Telegram in the background',
-      'remote_control': 'Remote access (AnyDesk/TeamViewer)',
-      'virtual_machine': 'Running in a virtual machine (VM)',
-      'vm_detected': 'Virtual machine (VM)',
-      'spoofed_process': 'Attempt to disguise a process (Spoofing)',
-      'virtual_camera': 'Virtual camera (OBS/ManyCam)',
-      'multiple_monitors': 'Multiple monitors connected'
-    };
-    return map[type] || `${type}`;
-  }
-
-  getViolationDetail(v: ViolationAlertDto | null): string {
-    if (!v?.metadata) return '';
-    try {
-      const meta = JSON.parse(v.metadata);
-      if (meta.desc) return meta.desc;
-      if (meta.app) return `Program: ${meta.app}`;
-      if (meta.details) return `Details: ${meta.details}`;
-      if (meta.direction && meta.yaw !== undefined) return `Turn: ${meta.direction} (yaw: ${meta.yaw}, pitch: ${meta.pitch})`;
-      if (meta.earpiece_type) return `Earpiece: ${meta.earpiece_type} (${meta.side || 'ear'})`;
-      if (meta.speech_seconds) return `Speech duration: ${meta.speech_seconds} s`;
-    } catch {}
-    return '';
-  }
-
+  readonly confidenceLabel = confidenceLabel;
+  readonly getViolationLabel = getViolationLabel;
+  readonly getViolationDetail = getViolationDetail;
   formatTime(sec: number): string {
     const total = Math.floor(sec || 0);
     const m = Math.floor(total / 60);

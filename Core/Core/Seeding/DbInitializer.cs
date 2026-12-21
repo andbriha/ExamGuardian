@@ -49,8 +49,8 @@ public static class DbInitializer
             var adminUser = context.Users.FirstOrDefault(u => u.Role == SystemRoles.Examiner);
             var exam = new Exam
             {
-                Title = "Тестовий іспит: Комп'ютерні мережі та безпека",
-                Description = "Базовий іспит для тестування системи автоматизованого прокторингу",
+                Title = "Practice exam · Networks and security",
+                Description = "A sample exam for trying ExamGuardian",
                 RawContent = "",
                 CreatorId = adminUser?.Id ?? Guid.NewGuid(),
                 CreatedAt = DateTime.UtcNow,
@@ -60,44 +60,44 @@ public static class DbInitializer
                 {
                     new Question
                     {
-                        Text = "На якому рівні моделі OSI працює протокол TLS/SSL?",
+                        Text = "Which option best describes the placement of TLS in the OSI model?",
                         Points = 1,
                         CorrectIndex = 1,
                         OrderIndex = 0,
                         Options = new List<QuestionOption>
                         {
-                            new QuestionOption { Text = "Application layer (Прикладний)", OrderIndex = 0 },
-                            new QuestionOption { Text = "Transport / Presentation layer (Транспортний/Представницький)", OrderIndex = 1 },
-                            new QuestionOption { Text = "Network layer (Мережевий)", OrderIndex = 2 },
-                            new QuestionOption { Text = "Data Link layer (Канальний)", OrderIndex = 3 },
+                            new QuestionOption { Text = "Application layer", OrderIndex = 0 },
+                            new QuestionOption { Text = "Transport / Presentation layer", OrderIndex = 1 },
+                            new QuestionOption { Text = "Network layer", OrderIndex = 2 },
+                            new QuestionOption { Text = "Data link layer", OrderIndex = 3 },
                         }
                     },
                     new Question
                     {
-                        Text = "Який тип криптографічного алгоритму використовує RSA?",
+                        Text = "What type of algorithm is RSA?",
                         Points = 1,
                         CorrectIndex = 1,
                         OrderIndex = 1,
                         Options = new List<QuestionOption>
                         {
-                            new QuestionOption { Text = "Симетричне блокове шифрування", OrderIndex = 0 },
-                            new QuestionOption { Text = "Асиметричне шифрування з відкритим ключем", OrderIndex = 1 },
-                            new QuestionOption { Text = "Одностороннє гешування", OrderIndex = 2 },
-                            new QuestionOption { Text = "Стеганографія", OrderIndex = 3 },
+                            new QuestionOption { Text = "Symmetric block cipher", OrderIndex = 0 },
+                            new QuestionOption { Text = "Asymmetric public-key encryption", OrderIndex = 1 },
+                            new QuestionOption { Text = "One-way hashing", OrderIndex = 2 },
+                            new QuestionOption { Text = "Steganography", OrderIndex = 3 },
                         }
                     },
                     new Question
                     {
-                        Text = "Який механізм захисту використовується для запобігання атакам SQL Injection?",
+                        Text = "Which practice helps prevent SQL injection?",
                         Points = 1,
                         CorrectIndex = 0,
                         OrderIndex = 2,
                         Options = new List<QuestionOption>
                         {
-                            new QuestionOption { Text = "Параметризовані запити (Prepared Statements)", OrderIndex = 0 },
-                            new QuestionOption { Text = "Конкатенація рядків SQL", OrderIndex = 1 },
-                            new QuestionOption { Text = "Збільшення таймауту бази даних", OrderIndex = 2 },
-                            new QuestionOption { Text = "Відключення індексації таблиць", OrderIndex = 3 },
+                            new QuestionOption { Text = "Parameterized queries (prepared statements)", OrderIndex = 0 },
+                            new QuestionOption { Text = "SQL string concatenation", OrderIndex = 1 },
+                            new QuestionOption { Text = "Increasing the database timeout", OrderIndex = 2 },
+                            new QuestionOption { Text = "Disabling table indexing", OrderIndex = 3 },
                         }
                     }
                 }

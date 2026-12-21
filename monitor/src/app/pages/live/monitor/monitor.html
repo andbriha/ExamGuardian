@@ -2,11 +2,14 @@
   <div class="page-heading">
     <div class="h-left">
       <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
-      <div class="h-sub">Live monitoring · Updates every 8 seconds</div>
+      <div class="h-sub">Session list and review queue update every 8 seconds</div>
     </div>
-    <div class="stats surface">
-      <span>Participants: <strong>{{ students.length }}</strong></span>
-      <span>Signals for review: <strong style="color: #ef4444;">{{ queue.alerts().length }}</strong></span>
+    <div class="stats" role="group" aria-label="Filter participant sessions">
+      @for (filter of filters; track filter.key) {
+        <button [attr.aria-pressed]="sessionFilter === filter.key" (click)="filterSessions(filter.key)">
+          {{ filter.label }} <strong>{{ counts[filter.key] }}</strong>
+        </button>
+      }
     </div>
   </div>
 
@@ -16,8 +19,8 @@
     <!-- 1. Left Panel: Students & Sessions -->
     <div class="surface panel students-panel">
       <h3>Participant sessions</h3>
-      <input #sessionFilter type="search" class="session-search" aria-label="Search by student or session ID"
-             placeholder="Student or session ID" (input)="sessionSearch = sessionFilter.value">
+      <input #searchBox type="search" class="session-search" aria-label="Search by student or session ID"
+             placeholder="Student or session ID" (input)="sessionSearch = searchBox.value">
       <div class="list">
         @for (s of matchingSessions; track s.sessionId) {
           <div class="student-card" role="button" tabindex="0" (keydown.enter)="selectSession(s)" (keydown.space)="$event.preventDefault(); selectSession(s)"
@@ -29,11 +32,12 @@
                 <span class="dot" [class]="s.status"></span>
                 <span class="name">{{ s.name }}</span>
               </div>
-              <span class="badge-v" *ngIf="s.violationCount > 0">{{ s.violationCount }} ⚠️</span>
+              <span class="badge-v" *ngIf="s.pending">{{ s.pending }} pending</span>
             </div>
+            @if (s.lateAnswerCount) { <span class="badge-v">Late answers to review · {{ s.lateAnswerCount }}</span> }
             <div class="s-bottom">
-              <span class="progress">Session #{{ s.sessionId }} &bull; {{ s.progress }}{{ s.resumeRequested ? ' · Permission requested' : '' }}<br>{{ s.analysisStatus }}. {{ s.audioStatus }}.<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
-              <span class="score" *ngIf="s.score !== undefined && s.progress === 'Completed'">{{ s.score }}/100</span>
+              <span class="progress">Session #{{ s.sessionId }} &bull; {{ s.progress }}<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
+              <span class="score" *ngIf="s.score !== undefined && s.progress === 'Finished'">{{ s.score }}/100</span>
             </div>
           </div>
         } @empty {
@@ -48,7 +52,10 @@
     <div class="surface panel player-panel evidence-player">
       <div class="pp-header">
         <div>
-          <h3>Recording · {{ selectedSession ? selectedSession.name : 'Select a session' }}</h3>
+          <h3>Attempt · {{ selectedSession ? selectedSession.name : 'Select a session' }}</h3>
+      @if (selectedSession?.correctiveGlassesAllowed != null) {
+        <div><small>{{ selectedSession?.correctiveGlassesAllowed ? 'Corrective glasses approved' : 'No glasses approved' }} · No smart glasses · Mirrors must be removed or covered</small></div>
+      }
           <span class="session-meta" *ngIf="selectedSession">
             Session #{{ selectedSession.sessionId }} &bull; Observations in session: {{ sessionViolations.length }}
           </span>
@@ -60,126 +67,38 @@
         </div>
       </div>
 
-      <div *ngIf="previewUrl"><h3>Latest camera frame</h3><img [src]="previewUrl" alt="Latest received frame for the selected session" style="max-width:100%;max-height:240px"><p>Received at: {{ previewCapturedAt ? (previewCapturedAt | date:'dd.MM.yyyy HH:mm:ss') : 'unknown' }}. The frame may be outdated if the connection is lost.</p></div>
       <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" class="stop-attempt" (click)="terminateSelected()">Stop attempt</button>
-      <div class="stream-selector"><button class="cs-btn" [attr.aria-pressed]="player.stream === 'camera'" (click)="changeStream('camera')">Camera recording</button><button class="cs-btn" [attr.aria-pressed]="player.stream === 'screen'" (click)="changeStream('screen')">Screen recording</button>@if (exam?.requireDeskCamera) {
-        <button class="cs-btn" [attr.aria-pressed]="player.stream === 'desk'" (click)="changeStream('desk')">Desk camera</button>
-      }</div>
       <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
+      @if (selectedSession; as student) {
+        @if (student.extensionUntil) {
+          <app-extension-decision [student]="student" [unavailable]="!!rosterError" (changed)="reloadAfterDecision()" />
+        }
+      }
       @if (selectedSession?.resumeRequested) {
-        <button [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(selectedSession!.sessionId)">Review interruption</button>
+        <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(selectedSession!.sessionId)">Review interruption</button>
         @if (decisions.appeal && decisions.appeal.id === selectedSession?.sessionId) {
           <p>{{ decisions.appeal.at | date:'medium' }} · {{ decisions.appeal.reason }}</p>
-          @if (decisions.appeal.photo) { <img [src]="'data:image/jpeg;base64,' + decisions.appeal.photo" alt="Student attachment" style="max-width:100%;max-height:240px"> }
-          <button [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, true)">Allow continuation</button>
-          <button [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, false)">Fail and close access</button>
+          @if (decisions.appeal.photo) { <img [src]="'data:image/jpeg;base64,' + decisions.appeal.photo" alt="Student attachment" class="attachment"> }
+          <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, true)">Allow continuation</button>
+          <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, false)">Fail and close access</button>
         }
       }
-      @for (clip of player.chunks; track clip.chunkIndex) {
-        @if (clip.chunkIndex === player.index ? clip.cameraReview : null; as review) {
-          <section aria-label="Recorded camera analysis">
-            <p>Camera sample review · {{ review.status }} · check the screen recording before deciding.</p>
-            @for (interval of review.intervals; track interval.start) {
-              <span>{{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.start) }} –
-                {{ formatTime((clip.metadata?.startOffsetSeconds ?? 0) + interval.end) }}
-                {{ interval.reason === 'cell_phone' ? 'Possible phone on desk' : interval.reason === 'no_face' ? 'Face not detected' : interval.reason === 'multiple_faces' ? 'Multiple faces' : 'Image unclear' }} · </span>
-            }
-          </section>
-        }
+      @if (selectedSession; as session) {
+        <details class="diagnostics">
+          <summary>{{ evidenceLabel(session.evidenceStatus) }} · Device status</summary>
+          {{ session.analysisStatus }}. {{ session.audioStatus }}.
+        </details>
+        <app-recording-context [player]="player" [sessionId]="session.sessionId"
+          [screen]="exam?.recordScreen !== false" [gaze]="!!exam?.estimateGaze" [desk]="!!exam?.requireDeskCamera"
+          [logging]="!!exam?.recordQuestionActivity" [live]="!session.isFinished" [duration]="session.duration"
+          [expired]="session.evidenceStatus === 'Expired'" [marker]="activeViolationMarker"
+          [observation]="activeViolationMarker?.violationType" [observations]="sessionViolations"
+          (navigated)="activeViolationMarker = null" (review)="seekToViolation($event)" />
       }
-      <!-- Chunk selector -->
-      <div class="chunk-selector" *ngIf="player.chunks.length > 1">
-        <span class="cs-label">Segments:</span>
-        <div class="cs-list">
-          @for (c of player.chunks; track c.chunkIndex) {
-            <button class="cs-btn" 
-                    [class.active]="player.index === c.chunkIndex"
-                    (click)="selectChunk(c.chunkIndex)">
-              {{ c.metadata?.startOffsetSeconds != null ? formatTime(c.metadata!.startOffsetSeconds!) : 'Time unknown' }}
-            </button>
-          }
-        </div>
-      </div>
-
-      <!-- Video element -->
-      <div class="video-player-wrap">
-        <div class="video-container" *ngIf="player.hasVideo">
-          <video #dispatcherVideo
-                 [src]="player.url"
-                 (loadedmetadata)="player.onMetadataLoaded()"
-                     (error)="player.onVideoError()"
-                 (timeupdate)="player.onTimeUpdate()"
-                 (play)="player.isPlaying = true"
-                 (pause)="player.isPlaying = false"
-                 playsinline
-                 class="main-video">
-          </video>
-
-          <!-- Marker Overlay on Video -->
-          <div class="video-overlay" *ngIf="activeViolationMarker">
-            <div class="video-overlay-dot"></div>
-            <span>{{ getViolationLabel(activeViolationMarker.violationType) }} &bull; {{ confidenceLabel(activeViolationMarker) }}</span>
-          </div>
-
-          <div class="video-timestamp">
-            {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
-          </div>
-        </div>
-
-        <div class="video-placeholder" *ngIf="!player.hasVideo">
-          <div class="ve-content">
-            <svg aria-hidden="true"><use href="ui.svg#live"/></svg>
-            <p>{{ player.loading ? 'Loading video stream...' : 'Waiting for a recording' }}</p>
-            <span style="font-size: 12px; color: #94a3b8;">During an exam, the app uploads video every minute.</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Timeline with Markers -->
-      <div class="controls-panel" *ngIf="player.hasVideo">
-        <div class="timeline-container">
-          <div class="timeline-track" (click)="player.onTimelineClick($event)">
-            <div class="timeline-progress" [style.width.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
-            <div class="timeline-thumb" [style.left.%]="(player.currentTime / (player.duration || 60)) * 100"></div>
-
-            <!-- Violation pins -->
-            @for (marker of sessionViolations | evidenceMarkers:player.chunks:player.index:player.duration; track marker.event.id) {
-              @let v = marker.event;
-              <div class="timeline-pin" role="button" tabindex="0" [attr.aria-label]="getViolationLabel(v.violationType) + ' at ' + formatTime(marker.offset)" (keydown.enter)="seekToViolation(v)" (keydown.space)="$event.preventDefault(); seekToViolation(v)"
-                   [class.active]="activeViolationMarker?.id === v.id"
-                   [style.left.%]="marker.percent"
-                   (click)="$event.stopPropagation(); seekToViolation(v)">
-                <div class="pin-popup">
-                  {{ formatTime(marker.offset) }} &bull; {{ getViolationLabel(v.violationType) }}
-                </div>
-              </div>
-            }
-          </div>
-        </div>
-
-        <!-- Controls Bar -->
-        <div class="controls-bar">
-          <div class="cb-left">
-            <button class="ctrl-btn play-btn" (click)="player.togglePlay()">
-              {{ player.isPlaying ? '⏸ Pause' : '▶ Play' }}
-            </button>
-            <span class="ctrl-time">
-              {{ formatTime(player.currentTime) }} / {{ formatTime(player.duration) }}
-            </span>
-          </div>
-
-          <div class="cb-right">
-            <span class="speed-label">Speed:</span>
-            <button class="speed-btn" [class.active]="player.playbackRate === 1.0" (click)="player.setSpeed(1.0)">1x</button>
-            <button class="speed-btn" [class.active]="player.playbackRate === 1.5" (click)="player.setSpeed(1.5)">1.5x</button>
-            <button class="speed-btn" [class.active]="player.playbackRate === 2.0" (click)="player.setSpeed(2.0)">2x</button>
-          </div>
-        </div>
-      </div>
 
       <!-- Quick Session Violations List -->
       <div class="quick-violations" *ngIf="sessionViolations.length > 0">
-        <h4>Observation timeline ({{ sessionViolations.length }}):</h4>
+        <h4>Observations ({{ sessionViolations.length }}):</h4>
         <div class="qv-tags">
           @for (v of sessionViolations; track v.id) {
             <button class="qv-tag" 
@@ -195,29 +114,47 @@
 
     <!-- 3. Right Panel: AI Feed -->
     <div class="surface panel alert-panel review-queue">
-      <h3>Observations for review</h3>
-      <p>Priority helps you decide what to review first. Only teachers see these signals.</p>
+      <h3>Observations for review · {{ queue.alerts().length }}</h3>
+      <p>Review the recording and the exam rules before deciding.</p>
       <label>Search<input [(ngModel)]="queue.search" placeholder="Student or observation"></label>
-      <label>Queue<select [(ngModel)]="queue.filter"><option value="new">New</option><option value="waiting">Awaiting evidence</option><option value="all">All open</option></select></label>
-      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button (click)="queue.refresh()" [disabled]="queue.loading">Retry</button></p>
+      <label>Queue
+        <select [(ngModel)]="queue.filter">
+          <option value="new">New observations</option>
+          <option value="device">Device checks ({{ queue.deviceCount() }})</option>
+          <option value="waiting">Awaiting evidence</option>
+          <option value="all">All open</option>
+        </select>
+      </label>
+      @if (queue.deviceCount() && queue.filter() === 'new') {
+        <button class="secondary" (click)="queue.filter.set('device')">Device checks · {{ queue.deviceCount() }}</button>
+      }
+      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button class="secondary" (click)="queue.refresh()" [disabled]="queue.loading">Retry</button></p>
       <p *ngIf="queue.updatedAt">Updated: {{ queue.updatedAt | date:'HH:mm:ss' }}</p>
       <p *ngIf="queue.loading && !queue.updatedAt" role="status">Loading queue…</p>
       <div class="list">
         @for (a of queue.visible(); track a.id) {
           <div class="alert-card" [attr.data-priority]="observationPriority(a.raw)" (click)="onAlertClicked(a)">
-            <div class="priority-label">{{ priorityLabel(a.raw) }}</div>
+            <div class="priority-label">{{ a.studentName }} · {{ priorityLabel(a.raw) }}</div>
             <div class="a-top">
               <span class="time">{{ a.time }} &bull; {{ formatTime(a.relativeSec) }}</span>
-              <span class="conf">{{ confidenceLabel(a.raw) }}</span>
+              @if (!deviceContext(a.raw.violationType)) {
+                <span class="conf">{{ confidenceLabel(a.raw) }}</span>
+              }
             </div>
             <div class="a-title">{{ a.type }}</div><p>{{ decisionLabel(a.raw.reviewDecision) }}</p>
             <p *ngIf="episodeLabel(a.raw)">{{ episodeLabel(a.raw) }}</p>
-            @if (getViolationDetail(a.raw)) {
-              <div style="font-size: 0.8rem; color: #64748b; margin-top: 2px;">{{ getViolationDetail(a.raw) }}</div>
+            @if (deviceContext(a.raw.violationType); as explanation) {
+              <p>{{ explanation }}</p>
+              @if (getViolationDetail(a.raw)) {
+                <details class="diagnostics" (click)="$event.stopPropagation()">
+                  <summary>Technical details</summary>{{ getViolationDetail(a.raw) }}
+                </details>
+              }
+            } @else if (getViolationDetail(a.raw)) {
+              <div class="observation-detail">{{ getViolationDetail(a.raw) }}</div>
             }
-            <div class="a-student">{{ a.studentName }}</div>
             <div class="a-actions">
-              <button class="action" (click)="$event.stopPropagation(); onAlertClicked(a)">▶ View in player</button>
+              <button class="action" (click)="$event.stopPropagation(); onAlertClicked(a)">View in player</button>
               <a [routerLink]="['/violation', a.id]" class="secondary" (click)="$event.stopPropagation()">
                 Details ➔
               </a>
@@ -225,11 +162,12 @@
           </div>
         }
         @if (queue.visible().length === 0 && !queue.error && !queue.loading) {
-          <div style="padding: 32px; text-align: center; color: #64748b;">
-            There are no observations matching these criteria in the selected queue. Check recording completeness separately.
+          <div class="empty-msg">
+            No matching observations in this queue.
           </div>
         }
       </div>
     </div>
   </div>
 </div>
+<app-confirmation />

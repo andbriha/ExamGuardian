@@ -23,8 +23,8 @@ export interface StudentView {
 })
 export class StudentsComponent implements OnInit {
   students: StudentView[] = [];
-  groups: string[] = ['Всі групи'];
-  selectedGroup: string = 'Всі групи';
+  groups: string[] = ['All groups'];
+  selectedGroup: string = 'All groups';
   searchText = '';
   viewMode: 'list' | 'grouped' = 'grouped';
   isLoading = true;
@@ -47,7 +47,7 @@ export class StudentsComponent implements OnInit {
         this.students = (data || []).map((s) => ({
           id: s.id,
           fullName: s.fullName,
-          groupName: s.group || 'Основна група',
+          groupName: s.group || 'Ungrouped',
           login: s.login,
           hasPhoto: !!s.photoUrl,
           isActive: s.isActive ?? true,
@@ -55,16 +55,16 @@ export class StudentsComponent implements OnInit {
 
         // Extract unique groups
         const uniqueGroups = Array.from(new Set(this.students.map(s => s.groupName))).filter(Boolean);
-        this.groups = ['Всі групи', ...uniqueGroups.sort()];
+        this.groups = ['All groups', ...uniqueGroups.sort()];
 
         this.cdr.detectChanges();
       },
       error: (err) => {
         this.isLoading = false;
         if (err.status === 401 || err.status === 403) {
-          this.errorMessage = 'Для перегляду бази студентів потрібно авторизуватися як викладач .';
+          this.errorMessage = 'Sign in as a teacher to view students.';
         } else {
-          this.errorMessage = 'Помилка завантаження списку студентів: ' + (err.error?.message ?? err.message);
+          this.errorMessage = 'Could not load students. ' + (err.error?.message ?? err.message);
         }
         this.students = [];
         this.cdr.detectChanges();
@@ -77,16 +77,16 @@ export class StudentsComponent implements OnInit {
       const matchSearch = s.fullName.toLowerCase().includes(this.searchText.toLowerCase()) || 
                           s.login.toLowerCase().includes(this.searchText.toLowerCase()) ||
                           s.groupName.toLowerCase().includes(this.searchText.toLowerCase());
-      const matchGroup = this.selectedGroup === 'Всі групи' || s.groupName === this.selectedGroup;
+      const matchGroup = this.selectedGroup === 'All groups' || s.groupName === this.selectedGroup;
       return matchSearch && matchGroup;
     });
   }
 
   get activeGroups(): string[] {
-    if (this.selectedGroup !== 'Всі групи') {
+    if (this.selectedGroup !== 'All groups') {
       return [this.selectedGroup];
     }
-    return this.groups.filter(g => g !== 'Всі групи');
+    return this.groups.filter(g => g !== 'All groups');
   }
 
   getStudentsInGroup(groupName: string): StudentView[] {

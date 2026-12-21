@@ -25,6 +25,12 @@ Item {
             PathSvg {
                 path: {
                     switch (icon.symbol) {
+                    case "sliders": return "M3 7 H7 M11 7 H21 M3 17 H13 M17 17 H21 M7 5 H11 V9 H7 Z M13 15 H17 V19 H13 Z"
+                    case "cube": return "M12 2 L21 7 V17 L12 22 L3 17 V7 Z M3 7 L12 12 L21 7 M12 12 V22"
+                    case "process": return "M2 12 H6 L10 4 L14 20 L18 12 H22"
+                    case "display": return "M3 4 H21 V17 H3 Z M12 17 V21 M8 21 H16"
+                    case "keyboard": return "M2 5 H22 V19 H2 Z M6 9 H6.2 M10 9 H10.2 M14 9 H14.2 M18 9 H18.2 M6 12 H6.2 M10 12 H10.2 M14 12 H14.2 M18 12 H18.2 M8 15 H16"
+                    case "focus": return "M3 9 V3 H9 M15 3 H21 V9 M21 15 V21 H15 M9 21 H3 V15 M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12"
                     case "shield": return "M12 2 L21 5 V11 Q21 18 12 22 Q3 18 3 11 V5 Z M8 11 L11 14 L16 9"
                     case "clock": return "M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M12 6 V12 L16 14"
                     case "camera": return "M3 6 H16 V18 H3 Z M16 10 L22 7 V17 L16 14"
