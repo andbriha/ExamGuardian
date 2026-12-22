@@ -1,5 +1,6 @@
 #include "process_viewmodel.h"
 #include "environment_detector.h"
+#include "vm_policy.h"
 #include "../core/camera_policy.h"
 #ifdef EXAMGUARDIAN_DEVELOPMENT
 #include "development_viewmodel.h"
@@ -84,8 +85,13 @@ void ProcessViewModel::apply() {
     if (checkPrograms) {
         if (incomplete()) warning = tr("System check incomplete. Retrying automatically.");
         else if (!suspiciousApps().isEmpty()) warning = tr("Close restricted apps: %1").arg(suspiciousApps().join(", "));
-        else if (!spoofedProcesses().isEmpty()) warning = tr("A system program could not be verified. Contact support.");
+        else if (!spoofedProcesses().isEmpty()) warning = tr("A system program could not be verified. You may continue; this note may be reviewed by your teacher.");
     }
-    safe = pause.isEmpty() && warning.isEmpty();
+    const auto decision = evaluateEnvironmentAdmission({
+        checkPrograms, checkVm, checkCamera, checkDisplays,
+        remoteSession(), displays, isVmDetected(), activeRuntime(),
+        !cameras.isEmpty(), incomplete(), !suspiciousApps().isEmpty(), !spoofedProcesses().isEmpty()
+    });
+    safe = !decision.blocked;
     emit scanCompleted();
 }

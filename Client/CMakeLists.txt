@@ -142,6 +142,7 @@ qt_add_qml_module(appClient
         src/system/environment_detector.cpp
         src/system/vm_windows.cpp
         src/system/vm_windows.h
+        src/system/smbios_parser.h
         src/system/vm_policy.h
         ${inference_sources}
         ${recording_sources}

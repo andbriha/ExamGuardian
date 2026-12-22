@@ -79,13 +79,13 @@ Page {
                         }
                     }
 
-                    // 2. Process spoofing
+                    // 2. Process spoofing (non-blocking notice)
                     RowLayout {
                         spacing: 10
                         AppIcon {
                             readonly property bool clear: ProcessVM.spoofedProcesses.length === 0
                             symbol: clear ? "check" : "alert"
-                            tint: clear ? "#08766d" : "#b42336"
+                            tint: clear ? "#08766d" : "#D97706"
                         }
                         Label {
                             text: "System program identity:"
@@ -95,9 +95,9 @@ Page {
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: ProcessVM.spoofedProcesses.length === 0 ? "Approved" : "Suspicious activity"
+                            text: ProcessVM.spoofedProcesses.length === 0 ? "Approved" : "Note for teacher"
                             font.bold: true
-                            color: ProcessVM.spoofedProcesses.length === 0 ? "#16A34A" : "#DC2626"
+                            color: ProcessVM.spoofedProcesses.length === 0 ? "#16A34A" : "#D97706"
                         }
                     }
 
@@ -201,16 +201,6 @@ Page {
                         }
                     }
 
-                    // List of spoofed processes
-                    Repeater {
-                        model: ProcessVM.spoofedProcesses
-                        delegate: Label {
-                            text: "• Could not verify system program: " + modelData
-                            color: "#991B1B"
-                            font.pixelSize: 13
-                        }
-                    }
-
                     // Warning about VM
                     Label {
                         visible: ProcessVM.isVmDetected
@@ -259,6 +249,47 @@ Page {
                         font.pixelSize: 12
                         font.bold: true
                         color: "#B91C1C"
+                    }
+                }
+            }
+
+            // Amber non-blocking notice for unverified system programs
+            Rectangle {
+                Layout.fillWidth: true
+                visible: !ProcessVM.scanning && ProcessVM.spoofedProcesses.length > 0
+                color: "#FFFBEB"
+                radius: 10
+                border.color: "#FDE68A"
+                Layout.preferredHeight: noticeCol.implicitHeight + 24
+
+                ColumnLayout {
+                    id: noticeCol
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 6
+
+                    Label {
+                        text: qsTr("System program notice (does not block start)")
+                        font.bold: true
+                        font.pixelSize: 14
+                        color: "#92400E"
+                    }
+
+                    Repeater {
+                        model: ProcessVM.spoofedProcesses
+                        delegate: Label {
+                            text: "• " + modelData
+                            color: "#92400E"
+                            font.pixelSize: 13
+                        }
+                    }
+
+                    Label {
+                        text: qsTr("You may continue. This note may be reviewed by your teacher.")
+                        font.pixelSize: 12
+                        color: "#B45309"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
                     }
                 }
             }

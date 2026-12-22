@@ -20,3 +20,35 @@ inline bool guestDetected(const VmEvidence &e) {
            (e.devices && guestTools) ||
            (e.runningGuestDrivers && e.runningGuestService);
 }
+
+struct EnvironmentAdmissionInput {
+    bool checkPrograms = true;
+    bool checkVm = true;
+    bool checkCamera = true;
+    bool checkDisplays = true;
+    bool remoteSession = false;
+    bool multipleDisplays = false;
+    bool vmDetected = false;
+    bool activeRuntime = false;
+    bool restrictedCamera = false;
+    bool incomplete = false;
+    bool hasRestrictedApps = false;
+    bool hasSpoofedProcesses = false;
+};
+
+struct EnvironmentAdmissionDecision {
+    bool blocked = false;
+    bool paused = false;
+    bool advisoryOnly = false;
+};
+
+inline EnvironmentAdmissionDecision evaluateEnvironmentAdmission(const EnvironmentAdmissionInput &in) {
+    const bool paused = (in.checkPrograms && in.remoteSession) ||
+                        (in.checkDisplays && in.multipleDisplays) ||
+                        (in.checkVm && (in.vmDetected || in.activeRuntime)) ||
+                        (in.checkCamera && in.restrictedCamera);
+    const bool blockedByPrograms = in.checkPrograms && (in.incomplete || in.hasRestrictedApps);
+    const bool blocked = paused || blockedByPrograms;
+    const bool advisoryOnly = !blocked && in.checkPrograms && in.hasSpoofedProcesses;
+    return {blocked, paused, advisoryOnly};
+}

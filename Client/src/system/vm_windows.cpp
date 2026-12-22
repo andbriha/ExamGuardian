@@ -1,4 +1,5 @@
 #include "vm_windows.h"
+#include "smbios_parser.h"
 
 #include <QByteArray>
 #ifdef Q_OS_WIN
@@ -30,13 +31,10 @@ WindowsVmEvidence collectWindowsVmEvidence() {
     if (size > 8 && size <= 1024 * 1024) {
         QByteArray data(size, '\0');
         if (GetSystemFirmwareTable(rawSmbios, 0, data.data(), size) == size) {
-            data = data.toLower();
-            for (const auto *vendor : {"vmware", "virtualbox", "innotek", "qemu", "bochs", "parallels", "virtual machine", "xen"}) {
-                if (data.contains(vendor)) {
-                    result.firmware = true;
-                    result.details << QString("[SMBIOS guest marker: %1]").arg(vendor);
-                    break;
-                }
+            const QString vendor = detectSmbiosGuestVendor(data);
+            if (!vendor.isEmpty()) {
+                result.firmware = true;
+                result.details << QString("[SMBIOS guest marker: %1]").arg(vendor);
             }
         } else result.details << "[SMBIOS probe unavailable]";
     } else result.details << "[SMBIOS probe unavailable]";
