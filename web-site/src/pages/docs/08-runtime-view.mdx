@@ -17,14 +17,18 @@ At start, Core checks the group, remaining attempts, signed admission and exam r
 
 ## If the connection fails
 
-| Event | Student action | What the examiner can verify |
+How an attempt behaves near the deadline depends on the exam's frozen **reconnection policy** (`Strict`, `Balanced` or `Lenient`). See [Choose what happens at the deadline](/docs/review-evidence#choose-what-happens-at-the-deadline) for the teacher decision flow.
+
+| Event | Student action | What the teacher can verify |
 | --- | --- | --- |
 | App stays open | Continue in view of the required cameras. Watch save confirmations and leave the app open for upload. | Last contact, recovered clips, recording gaps and the answers Core received before the deadline |
 | App closes or machine loses power | Sign in again and request continuation if prompted. Include the reason and an optional JPEG. | The explanation, attachment, last heartbeat, camera and audio timestamps and available footage |
-| Recorder stops or disk fills | Report the technical warning immediately. Preserve the local queue. | Which view ended and whether any later upload restored coverage |
-| Time runs out offline | Allow outstanding evidence to upload when possible. | Core grades the previously saved answers. Late evidence cannot change the answers. |
+| Recorder stops or disk fills | Report the technical warning immediately. Preserve the local queue; the client logs a `recording_gap` and retries the failing stream independently without ending the exam. | Which view ended and whether any later upload restored coverage |
+| Time runs out offline (**Strict**) | Allow outstanding evidence to upload when possible. | Core grades the answers received by the deadline. Late edits are excluded. |
+| Time runs out offline (**Balanced**) | Keep the app open to submit unsent edits within 5 minutes of the deadline. | Core grades the server-saved answers first, then shows proposed late edits with an **Unverified edit time** warning. Accepting an edit requires an explicit teacher exception and recalculates automatic marks. |
+| Time runs out offline (**Lenient**) | The running client locks answers, keeps recording and requests one extension (1–15 minutes) within 5 minutes of the deadline when server-measured silence was ≥ 10 s (or a server outage ≥ 15 s occurred). | In **Resume &amp; extra time**, the teacher approves once with a reason (`Extended`) or keeps the saved answers. |
 
-The explanation can contain up to 1,000 characters and the optional JPEG up to 2,000,000 bytes. The examiner records a reason when granting or denying continuation. Only the requesting login can consume approval. The student repeats verification. Denial closes access to this exam, including unused attempts. An unresolved or unused continuation at expiry also closes access.
+The interruption explanation can contain up to 1,000 characters and the optional JPEG up to 2,000,000 bytes. The teacher records a reason when granting or denying continuation. Only the requesting login can consume approval. The student repeats verification. **Explicit denial** closes access to this exam, including unused attempts. If a continuation request is still **unresolved** when the deadline arrives, Core does not silently destroy the student's work: it grades the answers already saved on the server and moves the attempt to `UnderReview` for human review.
 
 ## How Core checks delivery
 
@@ -38,20 +42,22 @@ For example, a student has paper and screen recording enabled and finishes after
 {"camera": 2, "screen": 2, "desk": 2}
 ```
 
-If desk clip 2 is missing, the result is **Partial**. After it arrives, finalization checks all streams again. Core checks consecutive indices, offsets, measured durations and the end of the attempt. Coverage allows a three-second tolerance and can account for a documented approved interruption. The examiner still needs to review the gap.
+If desk clip 2 is missing, the result is **Partial**. After it arrives, finalization checks all streams again. Core checks consecutive indices, offsets, measured durations and the end of the attempt. Coverage allows a three-second tolerance and can account for a documented approved interruption. The teacher still needs to review the gap, and can record `AcceptedWithGap` with a written justification if a technical loss cannot be recovered.
 
 ## What the statuses mean
 
 | Field | Example | Meaning |
 | --- | --- | --- |
 | Attempt status | `TimedOutPendingGrading` | Time expired. Written work still needs marks. |
+| Attempt status | `Extended` | Teacher approved a one-time **Lenient** extension (1–15 minutes) after a measured connection or server gap. |
 | Academic score | `scoreCalculated: false` | Wait before displaying a final grade. |
 | Delivery | `Delivered` | Required file coverage passed. The scene may still be unusable. |
 | Clip analysis | `review` | Open the indicated interval. The system has not decided misconduct. |
-| Integrity | `UnderReview` | An examiner decision is outstanding. New evidence can reopen an earlier review. |
+| Integrity | `UnderReview` | A teacher decision is outstanding. Late evidence arrives here without altering answers. |
+| Integrity | `Accepted` / `Rejected` / `Retake` | Finalized teacher verdict. Late recordings or delayed alerts are logged as `LateEvidenceReceived` in review history instead of auto-reopening the verdict. |
 
 See [Core API and grading](/docs/04-core-api) for answer formats, [AI observations](/docs/05-ai-engine) for clip findings and [Run an exam](/guide) for review and export.
 
 ## Continuation path
 
-<Mermaid source={"stateDiagram-v2\n[*] --> InProgress: Verified start\nInProgress --> InProgress: Network returns with same client\nInProgress --> ResumeRequested: Student requests continuation\nResumeRequested --> ResumeApproved: Examiner allows\nResumeApproved --> InProgress: Same login verifies again\nResumeRequested --> AccessClosed: Denied or expired\nResumeApproved --> AccessClosed: Approval expires\nInProgress --> Completed: Submit objective answers\nInProgress --> TimedOut: Deadline with objective answers\nInProgress --> PendingGrading: Submit with written work\nInProgress --> TimedOutPendingGrading: Deadline with written work\nPendingGrading --> Completed: Examiner saves marks\nTimedOutPendingGrading --> TimedOut: Examiner saves marks\nInProgress --> TerminatedByProctor: Examiner terminates"} />
+<Mermaid source={"stateDiagram-v2\n[*] --> InProgress: Verified start\nInProgress --> InProgress: Network returns with same client\nInProgress --> ResumeRequested: Student requests continuation\nResumeRequested --> ResumeApproved: Teacher allows\nResumeApproved --> InProgress: Same login verifies again\nResumeRequested --> AccessClosed: Teacher denies\nResumeRequested --> TimedOut: Deadline passes unresolved (saved answers graded, UnderReview)\nResumeApproved --> TimedOut: Approval expires unused (saved answers graded, UnderReview)\nInProgress --> Extended: Lenient extra time approved\nExtended --> Completed: Submit objective answers\nExtended --> PendingGrading: Submit with written work\nExtended --> TimedOut: Extended deadline reached\nInProgress --> Completed: Submit objective answers\nInProgress --> TimedOut: Deadline with objective answers\nInProgress --> PendingGrading: Submit with written work\nInProgress --> TimedOutPendingGrading: Deadline with written work\nPendingGrading --> Completed: Teacher saves marks\nTimedOutPendingGrading --> TimedOut: Teacher saves marks\nInProgress --> TerminatedByProctor: Teacher terminates"} />

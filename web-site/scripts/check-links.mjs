@@ -30,8 +30,9 @@ for (const file of files) {
       navigationErrors.push('Missing or incorrect current chapter: ' + path);
     }
     const headings = [...article.querySelectorAll('h2[id]')].map(h => '#' + h.id);
-    const outline = [...article.querySelectorAll('.chapter-outline a')].map(a => a.getAttribute('href'));
-    if (headings.length > 1 && headings.join('\n') !== outline.join('\n')) {
+    const desktopToc = [...document.querySelectorAll('.chapter-toc a')].map(a => a.getAttribute('href'));
+    const mobileToc = [...article.querySelectorAll('.chapter-outline-mobile a')].map(a => a.getAttribute('href'));
+    if (headings.length > 1 && (headings.join('\n') !== desktopToc.join('\n') || headings.join('\n') !== mobileToc.join('\n'))) {
       navigationErrors.push('Page outline does not match headings: ' + path);
     }
   }

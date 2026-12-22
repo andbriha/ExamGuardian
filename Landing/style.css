@@ -25,6 +25,13 @@ h3 {font-size:1.25rem;margin-bottom:10px}
 .download {padding:14px 24px;background:var(--accent);color:white;border-radius:9px;text-decoration:none}
 .download:hover {background:#075850}
 .portable {margin-top:15px;font-size:14px}
+.verify-box {margin-top:16px;padding:12px 16px;background:white;border:1px solid var(--line);border-radius:10px;font-size:13px;max-width:52ch}
+.verify-box summary {font-size:13px;color:#102c44}
+.verify-box p {margin-top:8px;color:var(--muted)}
+.hashes {margin:10px 0 0}
+.hashes dt {font-weight:650;color:#102c44;margin-top:8px}
+.hashes dd {margin:2px 0 0;color:var(--muted);word-break:break-all}
+.footer-links {display:inline-flex;flex-wrap:wrap;gap:12px 24px}
 aside {background:white;border-radius:18px;padding:clamp(22px,3vw,40px);box-shadow:0 14px 42px #18344b12;border:1px solid var(--line)}
 aside h2 {font-size:25px}
 ul,ol {list-style:none;padding:0;color:var(--muted)}

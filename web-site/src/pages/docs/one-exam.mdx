@@ -91,12 +91,12 @@ She checks that the app confirms the save before moving on. The answer reaches t
 
 <details>
   <summary>What if the laptop shuts down?</summary>
-  <p>Recording stops. Maya signs in again and can request permission to continue, explaining what happened. Daniel checks the available evidence and records a reason for his decision. If he approves, Maya verifies again and works within the original deadline. Nothing can recreate the missing video.</p>
+  <p>Recording stops. Maya signs in again and can request permission to continue, explaining what happened. Daniel checks the available evidence and records a reason for his decision. If he approves, Maya verifies again and works within the original deadline. If the deadline passes before Daniel can respond, Core still scores the answers already saved on the server and holds the attempt in <code>UnderReview</code>. Nothing can recreate the missing video.</p>
 </details>
 
 <details>
   <summary>What if the deadline passes first?</summary>
-  <p>The server uses the answers it received in time. A later recording can help explain what happened. It cannot add the sentence that stayed on the laptop to the graded answer.</p>
+  <p>It depends on the exam’s <a href="/docs/review-evidence#choose-what-happens-at-the-deadline">reconnection policy</a>. In <strong>Strict</strong> mode, only answers received by the server before the deadline count. In <strong>Balanced</strong> mode, Maya’s open app can send the offline edit within five minutes for Daniel to accept or reject with a written reason and an unverified-time warning. In <strong>Lenient</strong> mode, Daniel can grant a one-time extension (1–15 minutes) within five minutes of the deadline.</p>
 </details>
 
 </div>

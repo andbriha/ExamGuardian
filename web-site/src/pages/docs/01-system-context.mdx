@@ -7,22 +7,22 @@ import Mermaid from '../../components/Mermaid.astro';
 
 # Who can do what in ExamGuardian?
 
-ExamGuardian runs on infrastructure managed by the school or university. A student needs the desktop app and a teacher needs a browser. For a first rehearsal, follow [Run an exam](/guide). This page explains what each person can rely on.
+ExamGuardian runs on infrastructure managed by the school or university. A student needs the desktop app and a teacher needs a browser. For the core philosophy and blind spots, read [Why ExamGuardian works this way](/why). For a first rehearsal, follow [Run an exam](/guide). This page explains what each person can rely on.
 
 ## Three questions to answer separately
 
 | Question | Where to look | Who decides |
 | --- | --- | --- |
-| How well did the student answer? | Saved responses, question weights and awarded marks | Core grades objective questions. An examiner marks written work. |
-| Did the recordings arrive? | Delivery status, timestamps and gaps for every required view | Core checks file continuity. The examiner checks whether the scene is usable. |
-| Should the result be accepted? | Observations, interruption history and the recordings around each event | The examiner records a verdict and a reason. |
+| How well did the student answer? | Saved responses, question weights and awarded marks | Core grades objective questions. A teacher marks written work. |
+| Did the recordings arrive? | Delivery status, timestamps and gaps for every required view | Core checks file continuity. The teacher checks whether the scene is usable. |
+| Should the result be accepted? | Observations, interruption history and the recordings around each event | The teacher records a verdict and a reason. |
 
 A student can earn full marks while the attempt still needs review. A complete set of recordings can show an obstructed camera. A student looking down may be reading permitted notes or resting. Review these cases in context.
 
 ## Responsibilities
 
 - **Students** use their own account, check equipment, read the exam rules and keep the client running. The catalog shows availability before the attempt starts. It does not supply the questions.
-- **Examiners** assign groups, define permitted materials and question formats, review requests to continue and release eligible results. Access is scoped to the resources the examiner can manage.
+- **Teachers** (API role `examiner`) assign groups, define permitted materials and question formats, review requests to continue and release eligible results. Access is scoped to the resources the teacher can manage.
 - **Operators** deploy matching releases, manage storage and access, check capacity, test restoration and decide how long evidence is kept. See [deployment and storage](/docs/09-deployment-view).
 - **Teachers using a learning management system (LMS)** can import supported QTI questions into ExamGuardian and [export approved grades as CSV](/guide#6-export-approved-grades-to-an-lms). Importing a roster, importing questions and exporting approved grades are separate operations. See [QTI limits](/guide#7-import-existing-qti-questions).
 
@@ -38,7 +38,7 @@ A student can earn full marks while the attempt still needs review. A complete s
 
 ## Before collecting real student data
 
-Explain which cameras will record, how microphone audio is captured and whether the exam includes screen recording. Provide a practice check and a way to report equipment or accessibility problems. Remove private items from the desk and close unrelated windows. Set access and retention rules for reference photos, recordings, observations, appeals, exported reports and backups. Verify them with a disposable account. The software cannot decide institutional policy.
+Explain which cameras will record, how microphone audio is captured and whether the exam includes screen recording. Provide a practice check and a way to report equipment or accessibility problems. Remove private items from the desk and close unrelated windows. Set access and retention rules for reference photos, recordings, observations, appeals, exported reports and backups — see [Data and privacy](/docs/privacy) for a sample student notice and retention details. Verify them with a disposable account. The software cannot decide institutional policy.
 
 ## System boundary
 

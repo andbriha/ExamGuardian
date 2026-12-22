@@ -1,7 +1,11 @@
 ---
-import { sections, sectionFor, pagePath } from '../data/navigation'
+import { pagePath } from '../data/navigation'
 const pathname = pagePath(Astro.url)
-const docs = pathname === '/docs' || !!sectionFor(pathname)
+const isWhy = pathname === '/why' || pathname === '/docs/privacy' || pathname === '/docs/one-exam'
+const isGuide = pathname === '/guide'
+const isStudent = pathname === '/docs/07-student-portal'
+const isTutorials = pathname === '/tutorials'
+const isDocs = pathname === '/docs' || (!isWhy && !isGuide && !isStudent && !isTutorials && pathname !== '/')
 ---
 <header class="site-header">
   <a class="site-brand" href="/">
@@ -9,17 +13,11 @@ const docs = pathname === '/docs' || !!sectionFor(pathname)
     ExamGuardian
   </a>
   <nav aria-label="Main navigation">
-    {docs ? <>
-      <a href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>All guides</a>
-      {sections.map(section => <a href={section.items[0].href} aria-current={sectionFor(pathname) === section ? 'location' : undefined}>{section.title}</a>)}
-    </> : <>
-      <a href="/" aria-current={pathname === '/' ? 'page' : undefined}>Overview</a>
-      <a href="/docs/one-exam">How it works</a>
-      <a href="/docs">Documentation</a>
-      <a href="/docs/07-student-portal">Student setup</a>
-    </>}
-    <a href="/tutorials" aria-current={pathname === '/tutorials' ? 'page' : undefined}>Tutorials</a>
-    <a href="/guide" aria-current={pathname === '/guide' ? 'page' : undefined}>Teacher guide</a>
-    {!docs && <a href="https://github.com/andbriha/ExamGuardian">GitHub ↗</a>}
+    <a href="/why" aria-current={pathname === '/why' ? 'page' : isWhy ? 'location' : undefined}>Why &amp; limits</a>
+    <a href="/guide" aria-current={isGuide ? 'page' : undefined}>Teachers</a>
+    <a href="/docs/07-student-portal" aria-current={isStudent ? 'page' : undefined}>Students</a>
+    <a href="/tutorials" aria-current={isTutorials ? 'page' : undefined}>Tutorials</a>
+    <a href="/docs" aria-current={pathname === '/docs' ? 'page' : isDocs ? 'location' : undefined}>Docs</a>
+    <a href="https://github.com/andbriha/ExamGuardian">GitHub ↗</a>
   </nav>
 </header>

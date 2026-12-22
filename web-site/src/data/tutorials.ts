@@ -1,8 +1,13 @@
+export type TutorialRole = 'teacher' | 'student' | 'admin'
+
 export type Tutorial = {
   tab?: string
+  role: TutorialRole
+  duration: string
   height: number
   title: string
   description: string
+  steps: string[]
   image: string
   alt: string
   guide: string
@@ -12,39 +17,127 @@ export type Tutorial = {
 export const tutorials: Tutorial[] = [
   {
     tab: 'Groups',
+    role: 'teacher',
+    duration: '10 min',
     height: 900,
-    title: 'Prepare a class',
-    description: 'Import a class list, check group membership and distribute individual logins before exam day.',
+    title: 'Prepare a class and first exam',
+    description: 'Import a class list, enroll reference photos, pick safe exam defaults and verify the flow on your own laptop before exam day.',
+    steps: [
+      'Import student names (and LMS usernames if exporting grades) and download the Group credentials PDF.',
+      'Enroll a clear frontal JPEG reference photo for each student.',
+      'Create a 3-question practice exam with Balanced reconnection policy and run through it once as a student.',
+    ],
     image: '/guides/group-members.png',
     alt: 'Student accounts in the English B2 group',
     guide: '/guide#1-prepare-participants',
   },
   {
     tab: 'Exams',
+    role: 'teacher',
+    duration: '6 min',
     height: 850,
-    title: 'Schedule an exam',
-    description: 'Choose the class, set the deadline and add questions. Use audio clips for listening tasks or let students write a longer response.',
+    title: 'Configure rules, shuffling and reconnection policy',
+    description: 'Choose the group, deadline, optional per-attempt shuffling and whether Wi-Fi drops near the deadline use Strict, Balanced or Lenient rules.',
+    steps: [
+      'Set scheduled start, waiting room (default 15 minutes) and duration.',
+      'Pick Strict (server-only), Balanced (teacher reviews late edits) or Lenient (1–15 min one-time extension).',
+      'Enable optional question/option shuffling and approve corrective glasses before saving.',
+    ],
     image: '/guides/exam-list.png',
     alt: 'Exam schedule with status filters and links to student sessions',
     guide: '/guide#2-configure-the-exam',
   },
   {
     tab: 'Monitoring',
+    role: 'teacher',
+    duration: '6 min',
     height: 1100,
-    title: 'Monitor a session',
-    description: 'At 0:29 the face recording has a gap. Check the same moment on the desk and screen tracks, then compare it with the question journal.',
+    title: 'Handle a Wi-Fi drop, late answer or recording gap',
+    description: 'At 0:29 the face recording has a gap. Inspect Desk and Screen tracks, respond to Resume & extra time requests, and review late Balanced edits safely.',
+    steps: [
+      'Open Live monitoring → Resume & extra time to approve continuation or a Lenient extension with a reason.',
+      'In Balanced mode, open Review by question → Review late answer, check the Unverified edit time notice and compare both versions.',
+      'Compare gaps across Face, Desk and Screen tracks; if a technical gap cannot be recovered, use AcceptedWithGap with a written justification.',
+    ],
     image: '/guides/live-monitor.png',
     alt: 'A gap in the face track at 0:29 with desk and screen recordings available',
-    guide: '/guide#4-monitor-the-attempt',
+    guide: '/docs/review-evidence#choose-what-happens-at-the-deadline',
+  },
+  {
+    role: 'teacher',
+    duration: '7 min',
+    height: 904,
+    title: 'Inspect an AI observation without jumping to conclusions',
+    description: 'An AI observation is a prompt to replay 15 seconds of surrounding footage — never an automatic verdict.',
+    steps: [
+      'Open the flagged moment on the Attempt timeline and click Play from 3s earlier.',
+      'Check Desk and Screen views alongside the question journal before interpreting a downward glance or voice spike.',
+      'Confirm or dismiss the observation with a concise factual note; keep academic grading separate from integrity review.',
+    ],
+    image: '/guides/attempt-timeline.png',
+    alt: 'Attempt timeline showing question visits, local answer edits and server save time',
+    guide: '/docs/review-evidence#triage-observations',
   },
   {
     tab: 'Grading',
+    role: 'teacher',
+    duration: '7 min',
     height: 900,
-    title: 'Grade written answers',
-    description: 'Read each response, assign points and check the total. Record a separate decision about exam integrity.',
+    title: 'Grade written work and record the final verdict',
+    description: 'Read each typed response, enter points once, record a separate integrity verdict and export approved grades to your LMS.',
+    steps: [
+      'Open Reports → Grade responses and assign whole points for every written answer (including 0 for blank responses).',
+      'Review evidence delivery and observations separately, then save a reasoned verdict (Accepted, AcceptedWithGap, Rejected, Inconclusive or Retake).',
+      'Download the approved-grade CSV for your LMS or the shareable group PDF.',
+    ],
     image: '/guides/written-marks.png',
-    alt: 'Examiner grading two written answers with separate point limits',
+    alt: 'Teacher grading two written answers with separate point limits',
     guide: '/guide#written-responses-and-instructor-grading',
+  },
+  {
+    role: 'student',
+    duration: '5 min',
+    height: 880,
+    title: 'Check your computer and two cameras a day early',
+    description: 'Download your school’s matching installer, verify lighting and camera placement, and resolve any environment check warnings before exam day.',
+    steps: [
+      'Download ExamGuardian from your school’s /landing/ portal and verify the server address.',
+      'Close messaging, remote-access and screen-recording apps; disconnect extra monitors (standard Windows security features stay on).',
+      'For paper exams, mount the desk camera on the side opposite your writing hand and test a sample line in Check two cameras.',
+    ],
+    image: '/story/geometry.webp',
+    alt: 'Student working on a geometry exam with permitted paper and front camera',
+    guide: '/docs/07-student-portal#before-exam-day',
+  },
+  {
+    role: 'student',
+    duration: '4 min',
+    height: 760,
+    title: 'What to do if entry is blocked or Wi-Fi drops',
+    description: 'Stay calm when a pre-exam check warns you or the connection drops mid-exam: your saved work is protected.',
+    steps: [
+      'If a program or display check blocks entry, close the app or unplug the extra monitor and click Check again — or ask your teacher for an audited override if it is a hardware quirk.',
+      'If Wi-Fi drops during the exam, keep the desktop app open and stay in view so recordings and drafts queue locally.',
+      'If the laptop shuts down, sign back in and submit a continuation explanation; even if time expires before approval, server-saved answers are preserved for review.',
+    ],
+    image: '/story/answer.webp',
+    alt: 'Student typing a geometry proof in the ExamGuardian desktop app',
+    guide: '/docs/07-student-portal#if-the-computer-check-blocks-entry',
+  },
+  {
+    role: 'admin',
+    duration: '15 min',
+    height: 760,
+    title: 'Run a 15-student rehearsal, backup and restore test',
+    description: 'Validate real hardware, TLS certificates, live identity matching and checkpoint recovery before running a graded exam.',
+    steps: [
+      'Launch production with run.ps1 --production or bash run.sh --production and verify Landing/ packages with Test-ClientRelease.ps1.',
+      'Rehearse with real cameras, faces and a deliberate 5-minute Wi-Fi drop to measure live latency and clip recovery.',
+      'Create a checkpoint with scripts/backup.sh --production (or Backup.ps1) and test scripts/restore-checkpoint.sh into an isolated target.',
+    ],
+    image: '/story/teacher.webp',
+    alt: 'Teacher reviewing completed student submissions in the browser monitor',
+    guide: '/start#existing-data-backups-and-rollback',
   },
 ]
 

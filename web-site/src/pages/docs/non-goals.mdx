@@ -1,0 +1,38 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "What we do not build"
+---
+
+# What we intentionally do not build
+
+In a proctoring system, what you refuse to build matters as much as what you ship. Each omission below is a deliberate architectural choice, not an unfinished task.
+
+## No kernel drivers or invasive OS hooks
+
+ExamGuardian runs as an ordinary user-space Qt desktop application. We do not build Windows kernel-mode drivers (`WHQL`-signed `.sys` modules), do not hook other applications' memory, do not terminate third-party processes on the student's machine, and do not ask students to disable built-in OS protections such as Windows VBS / Memory Integrity.
+
+**Why:** A student owns their hardware. Kernel anti-cheat software introduces system instability, security risk, high maintenance cost and severe privacy concerns — while still failing to stop a phone or second computer placed outside the camera frame. Server-enforced deadlines, randomized question orders, clear recording evidence and reasoned teacher review provide stronger institutional integrity without turning the student app into spyware.
+
+## No single suspicion score or automatic failing verdict
+
+ExamGuardian does not compute a combined "trust score" (such as `74% suspicious`) and never automatically fails, penalizes or locks out a student based on an AI output.
+
+**Why:** Combining heterogeneous heuristic signals (head pose, voice activity, object detections, client alerts) into one number hides uncertainty and biases reviewers toward rubber-stamping the number. Separating the **academic score**, **recording delivery** and **teacher integrity verdict** keeps accountability with the human reviewer. See [Why ExamGuardian works this way](/why).
+
+## No AI classifiers for process lists or endless `.exe` blacklists
+
+Environment checks use deterministic OS metadata, window/display rules and targeted checks for common remote-access, communication and screen-capture tools — reported as `source="client"` signals with `confidence=0`. We do not run machine-learning models over all running processes and do not log a full inventory of every application installed on a student's computer.
+
+**Why:** A determined cheater can rename or recompile a local binary faster than any blacklist can grow, while aggressive scanning creates false positives on legitimate developer tools, accessibility software and Windows security services.
+
+## No continuous speech-to-text on every live audio window
+
+Live exam audio runs lightweight WebRTC voice-activity detection (VAD). Automatic Vosk transcription of every live speech window is **disabled by default** (`LIVE_AUDIO_TRANSCRIPTION=false`).
+
+**Why:** Running CPU speech recognition continuously for an entire class consumes substantial CPU time, produces error-prone transcripts across accents and background noise, and cannot identify who spoke. When a teacher sees a voice-activity episode, listening to 10 seconds of the actual face recording is faster and far more reliable.
+
+## No premature distributed infrastructure
+
+ExamGuardian runs as a single Docker Compose stack (`PostgreSQL`, `ASP.NET Core`, `FastAPI Inference`, `Nginx`) with durable SQLite outboxes and bounded in-process queues. We deliberately do **not** introduce Kafka, RabbitMQ, Redis, Kubernetes, gRPC, CQRS or Event Sourcing.
+
+**Why:** A school or university department needs an exam platform that one IT administrator can install, back up, restore and troubleshoot in an afternoon. Every added infrastructure component multiplies failure modes without improving exam fairness for a 15–60 student classroom.

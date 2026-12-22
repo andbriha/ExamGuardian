@@ -1,0 +1,78 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Data and privacy"
+---
+
+# Data and privacy
+
+ExamGuardian handles sensitive personal data: reference photographs, video recordings of students and their workspaces, microphone audio and exam activity logs. Because the platform is **self-hosted**, your school or university is the data controller and decides who can access recordings and how long they are kept.
+
+## What ExamGuardian collects
+
+What is recorded depends on the rules the teacher sets for each exam. Students see the active policy on the exam card and agreement screen before starting.
+
+| Data category | Collected when | Where it is stored | Notes |
+| --- | --- | --- | --- |
+| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. |
+| **Face camera video and microphone audio** | Every proctored attempt | Video volume (`EXAM_VIDEO_PATH`) | Recorded in rotated MP4 clips (target 720p, 15 fps, 800 kbps). Audio is recorded with the face track; live voice-activity analysis checks for speech. Live speech-to-text transcription is **off by default**. |
+| **Screen recording** | Only when **Record the screen** is enabled for the exam | Video volume (`screen/` subdirectory) | Optional. Teachers can disable screen capture to reduce storage and privacy footprint. |
+| **Desk camera video** | Only when **Allow paper and require a second camera** is enabled | Video volume (`desk/` subdirectory) | No second audio track. Used to verify permitted paper work. |
+| **Live analysis evidence frames** | Only when an AI observation episode is emitted | Shared image volume | Saved per event ID so the teacher can inspect what triggered an alert. Previews are overwritten in place. |
+| **Question activity log** | When **Log question activity**, paper mode or `Balanced` mode is enabled | Video/timeline storage and PostgreSQL | Records open question transitions, edit timestamps, audio playback requests and scratchpad open/close times. **Never logs typed answer text, scratchpad contents or raw keystrokes.** |
+| **Environment check alerts** | When a pre-exam or in-exam environment check detects a policy issue | PostgreSQL (observations) | Stores only rule-relevant events (`source="client"`). **Full lists of all running programs on the student's computer are not saved to disk by default.** |
+| **Answers, grades and review decisions** | Every exam attempt | PostgreSQL | Stored permanently unless removed by the institution's own database administration policy. |
+
+## Who can see the data
+
+- **Teachers** can view recordings, timelines, answers and observations only for exams and groups they manage.
+- **Students** cannot browse other students' attempts or server media storage.
+- **Network isolation:** In the standard dev and production Compose deployments, PostgreSQL and the Python AI service have no public ports. All student and teacher traffic passes through Nginx (HTTPS in production).
+- **No external cloud uploads:** AI inference (MediaPipe, DeepFace, YOLO, WebRTC VAD and the optional local phoneme model) runs on your own server. No student video, image or audio is sent to an external API.
+
+## Retention and deletion
+
+> **Important default:** Automatic deletion is **disabled by default**. Recordings remain on disk until an administrator explicitly configures a retention period, previews the maintenance plan and applies it.
+
+Retention is implemented by `RetentionMaintenance` in Core:
+
+1. An administrator configures the retention window and runs a **preview** first to see which attempts qualify.
+2. Only **old, finished, reviewed attempts** qualify for media expiration. Active or unreviewed attempts are skipped.
+3. Applying retention deletes video clips, thumbnails, observation evidence images, timeline event files and answer receipt timestamps for expired attempts.
+4. Academic records — student accounts, submitted answers, final scores and the teacher's integrity decision history — are **preserved** so transcripts and audit trails stay intact. Expired attempts remain eligible for approved grade export.
+
+## Backups and credential keys
+
+Server backups include PostgreSQL, video storage, shared images, Inference SQLite state and the ASP.NET Data Protection key ring (`credential_keys`). Because `credential_keys` decrypts recoverable institution-issued student passwords for printable access sheets, treat backups with the same confidentiality controls as production storage.
+
+When deleting expired student media under an institutional retention policy, remember to apply your school's rotation schedule to archived backups as well. See [Deployment and storage](/docs/09-deployment-view#persistence-backup-and-retention).
+
+## Sample notice for students
+
+> *Have your school's legal counsel or data-protection officer review and adapt this notice to your jurisdiction (for example, GDPR, FERPA or local university regulations) before publishing it.*
+
+```text
+Exam Recording and Data Notice
+
+This exam uses ExamGuardian, hosted on [Institution Name]'s own servers.
+Before starting, the desktop app checks your camera, microphone and basic
+exam-environment rules, and compares your face with your enrolled student photo.
+
+During this exam, the following streams are recorded:
+- Face camera and microphone: Yes (required)
+- Screen recording: [Yes / No — match exam settings]
+- Second desk camera for paper work: [Yes / No — match exam settings]
+- Question activity timeline (without keystrokes or draft text): [Yes / No]
+
+All recordings and analysis stay on [Institution Name]'s servers and are
+accessible only to authorized course teachers and system administrators.
+Automated signals are used only to highlight moments for human review;
+a teacher makes every decision about your exam.
+
+Retention: Recordings and analysis frames are deleted [N] days after final
+exam review and appeal deadlines. Your exam answers, marks and final
+review record are retained according to [Institution Name]'s academic
+record policy.
+
+If you have an accessibility need, hardware limitation or privacy question,
+contact [Teacher / Department Contact] before the exam starts.
+```

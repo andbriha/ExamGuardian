@@ -5,13 +5,13 @@ title: "Run an exam"
 
 # Run an exam
 
-This guide takes teachers and organizers from a class list to reviewed results. If your school has an installation, use the address it gave you. If you are setting one up yourself, [start with a practice exam](/docs/first-run) or open [installation and configuration](/start).
+This guide takes teachers from a class list to reviewed results. Short on time? Follow the [first practice exam](/docs/first-run) or the [step-by-step tutorials](/tutorials) to run your first class in 10 minutes. If you are deploying the server yourself, open [installation and configuration](/start).
 
-Before choosing exam settings, [compare recording options and walk through a sample answer](/docs/review-evidence). The guide shows how to review a student who looks down to write, and what remains visible when screen recording is off.
+Before choosing exam settings, read [Why ExamGuardian works this way](/why) and [compare recording options](/docs/review-evidence).
 
 ## 1. Prepare participants
 
-1. Open `/login` on the **application origin**, and sign in as an examiner.
+1. Open `/login` on the **application origin**, and sign in with your teacher account.
 2. Open **Students → Import list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
 3. Enroll a JPEG reference photograph for each student. Identity checks compare the student against this enrolled reference.
 4. Provide students with their credentials, the correct server origin, and the matching client installer from `/landing/` on that origin.
@@ -46,11 +46,26 @@ Open **Exams → Create exam**. Enter the subject and choose the participant gro
 | Duration | Core enforces the attempt deadline. Reopening a client does not reset it. |
 | Attempt limit | Limits how many attempts the participant can start. |
 | Passing score | Determines the academic outcome from answers. |
+| Reconnection policy | Chooses what happens if a student loses Wi-Fi near the deadline: **Strict**, **Balanced** or **Lenient** (see table below). |
+| Shuffle questions &amp; options | Off by default. When enabled, Core stores a deterministic per-attempt order in the session snapshot so nearby students see different layouts while reconnects keep the same order. |
 | Record the screen | On by default. Turn it off to save bandwidth and disk space. Face recording remains required. |
-| Log question activity | Off by default. Review question visits, edits and save times even with just the face camera. Students see the setting before entry. |
+| Log question activity | Off by default. Review question visits, edits and save times even with just the face camera. Students see the setting before entry. Automatically enabled in **Balanced** mode and paper exams. |
 | Estimate gaze direction | Off by default. Offers optional calibration and a synchronized question activity view. |
 | Built-in text scratchpad | Lets students type temporary notes and calculations during the attempt. Off by default. |
 | Speech, objects, and head-movement policy | Determines which observations are relevant to this exam. |
+| Environment overrides | Per-exam, per-student audited exceptions (`vm`, `displays`, `camera`, `programs`) when a verified student device hits a pre-exam check. |
+
+### Reconnection policy (Strict / Balanced / Lenient)
+
+Choose how the server handles a connection drop near the deadline **before** the exam starts. The policy is frozen per attempt.
+
+| Policy | What happens at the deadline | When to choose it |
+| --- | --- | --- |
+| **Strict** (default) | Only answers saved on the server before the deadline count. | High-stakes exams where server-verified timing is mandatory. |
+| **Balanced** | If the app stayed open, it can submit offline changes within 5 minutes after the deadline. The teacher sees both versions with an **Unverified edit time** warning and accepts or keeps the original with a written reason. | Standard university and school exams where you want fair review without auto-trusting device clocks. |
+| **Lenient** | After a server-measured gap of at least 10 seconds (or server outage ≥ 15 s), the running client can request one extra-time extension (1–15 minutes) within 5 minutes of the deadline. Answers lock while waiting for teacher approval. | Classes on unstable Wi-Fi, when a teacher is actively watching **Live monitoring** to respond within 5 minutes. |
+
+**If you are unsure:** use **Balanced** for routine graded exams, **Strict** for certification or high-stakes tests, and **Lenient** only when a teacher will actively monitor the final five minutes. See the full [deadline and late-answer review walkthrough](/docs/review-evidence#choose-what-happens-at-the-deadline).
 
 If you allow the scratchpad, ask students to check their exam listing for the notice before the exam. They can select **Notes** during the exam, hide the panel and reopen it while switching questions. The panel holds up to 8,000 characters. Students must enter their answers separately.
 
@@ -91,7 +106,7 @@ The desktop client saves text as the student writes. If the local draft and serv
 1. In **Reports**, find the attempt marked **Awaiting marks** and select **Grade responses**.
 2. Enter whole points for every written response, including zero for a blank answer. Check the marks carefully. **Save final marks** can be used only once per attempt.
 3. The server combines these marks with automatically scored questions. For example, two points out of three on a written answer and one correct one-point question yield 75%.
-4. Review the proctoring evidence separately. Saving marks does not approve an attempt. The examiner must complete grading before accepting the result.
+4. Review the proctoring evidence separately. Saving marks does not approve an attempt. The teacher must complete grading before accepting the result.
 
 <figure class="guide-example">
   <a href="/guides/written-marks.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the written response form with points for each question in a new tab">
@@ -108,7 +123,7 @@ In the exam builder, enable **Allow paper and require a second camera to record 
 
 Before the start time, open **Check two cameras** in the desktop app. Use the default camera for your face and a different camera for the whole sheet and both hands. Move private items and phones out of the picture. Start the preview and select **Use these cameras for paper exams** when both images are live. The local preview does not save or upload video and does not consume an attempt. If either device changes, repeat the check.
 
-During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. A desk camera failure interrupts recording. Contact the instructor if this happens.
+During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. If a desk or screen recorder hits a hardware error during an exam, the client logs a `recording_gap` and retries automatically without ending the exam; contact the teacher if the warning persists.
 
 In the monitor, select **Desk** to compare the desk and face views. If screen recording was enabled, switch to **Screen** to check the display at the same moment. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other required recordings arrived.
 
@@ -131,7 +146,7 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 
 **If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
-**If the app closes during an attempt**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If an approved attempt has not resumed by the deadline, access closes. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers.
+**If the app closes during an attempt**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve one continuation for the requesting login or close access to the exam. If the deadline passes while an interruption request is still waiting for a teacher response, Core preserves and scores the answers already saved on the server and moves the attempt to `UnderReview` so an honest student does not lose graded work. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers unless **Lenient** extra time is approved.
 
 ## 4. Monitor the attempt
 
@@ -150,7 +165,7 @@ Only newly processed desk clips include these comparisons. The server needs a cl
 Phone and downward-looking observations open the paired desk view when available. Check whether the student is writing before interpreting a downward glance. Identity observations open the face view. Check eyewear against the permission manually. Neither view can reliably identify hidden electronics.
 
 
-Open **Live monitoring → Monitor sessions**. Start with **Resume requests** if a student is waiting for permission. **Check delivery** lists partial or unknown recordings and finished attempts still awaiting upload. **Pending review** counts sessions with open observations. A single session can appear in several filters. The roster refreshes every eight seconds.
+Open **Live monitoring → Monitor sessions**. Start with **Resume &amp; extra time** if a student is waiting for continuation or a **Lenient** extension. **Check delivery** lists partial or unknown recordings and finished attempts still awaiting upload. **Pending review** counts sessions with open observations. A single session can appear in several filters. The roster refreshes every eight seconds.
 
 Search by student or session ID. Confirm the name and session number above the player. Expand **Device status** for camera and microphone analysis. Select **Review by question** to see the actual prompt and whether the server has a saved answer. Select a time to replay the recording. Use **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
 
@@ -163,7 +178,7 @@ Search by student or session ID. Confirm the name and session number above the p
   <figcaption>Practice exam with fictional students. Maya returned to Q1. The two edit markers show what her app reported. The saved time comes from the server. <a href="/guides/attempt-timeline.png">View full size</a></figcaption>
 </figure>
 
-Use **Device checks** to inspect focus changes, background programs or virtualization signals. Open **Technical details** if support needs the original report. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
+Use **Device checks** to inspect focus changes, background programs, camera placement notices (`camera_off_center`) or virtualization signals. Client-reported device events are marked `source="client"` with `confidence=0` and are rate-limited per student so one machine cannot flood the queue. Open **Technical details** if support needs the original report. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
 
 ### Review gaze estimates
 
@@ -193,16 +208,18 @@ Check these three outcomes independently.
 |---|---|
 | Academic score | Saved answers and calculated score |
 | Evidence delivery | Check delivery status and gaps in every required view, including the desk for paper exams |
-| Integrity verdict | Examiner decision based on observations and available evidence |
+| Integrity verdict | Teacher decision based on observations and available evidence |
 
 Confirm or dismiss observations after reviewing context. Choose a decision that the evidence supports.
 
 - **Accepted** requires completed grading, full delivery and resolution of every observation as a detection error or permitted behavior. Check flagged recordings and approved interruptions when prompted. A DEV bypass attempt cannot be accepted.
+- **Accepted with documented gap** (`AcceptedWithGap`) lets the teacher accept a graded attempt when a technical failure left an unrecoverable recording gap, after inspecting the remaining evidence and recording an explicit justification.
 - **Rejected** requires a confirmed observation.
 - **Inconclusive** records that the available evidence cannot support a decision.
+- **Retake** authorizes a fresh attempt when technical problems made fair review impossible.
 - **Close access** prevents the student from continuing or using remaining attempts for this exam. Check that you are reviewing the latest attempt.
 
-**Recordings delivered** in Live monitoring and **Fully delivered** in Reports describe file and time coverage. Check picture quality separately. Late recordings or observations can return an attempt to review without changing its academic score.
+**Recordings delivered** in Live monitoring and **Fully delivered** in Reports describe file and time coverage. Check picture quality separately. While an attempt is still open (`UnderReview` or `Inconclusive`), late recordings or observations appear for inspection. Once you record a **finalized verdict** (`Accepted`, `Rejected` or `Retake`), late media or delayed alerts are logged in the review history as `LateEvidenceReceived` instead of silently reopening the grade or status.
 
 Choose **Review** beside the finished attempt. The form loads its current evidence state, pending/confirmed observation counts and decision history. Follow the materials link to review recordings and dismiss or confirm signals. Refresh the attempt before saving, choose a verdict and provide a reason (up to 2,000 characters). The server rechecks eligibility when saving; a conflict preserves your entered reason. Review history records the reviewer ID and time.
 
@@ -251,7 +268,7 @@ ZIP packages need a root `imsmanifest.xml` with QTI item resources. Resources ar
 
 QTI 1.2/3.0, multiple-response questions, partial credit, custom scoring, adaptive/template questions, media and mathematical markup are unsupported. An unsupported item blocks the package instead of being silently omitted. A runnable sample is `tests/fixtures/qti-single-choice.xml` in the repository. The scope follows the [QTI 2.1 implementation guide](https://www.imsglobal.org/question/qtiv2p1/imsqti_implv2p1.html); this is not a claim of full QTI conformance.
 
-**Complete when:** the academic result, evidence state, and examiner verdict are understood and recorded. For exact behavior and testing boundaries, see [Current behavior & validation](/docs/11-current-contract).
+**Complete when:** the academic result, evidence state, and teacher verdict are understood and recorded. For exact behavior and testing boundaries, see [Current behavior &amp; validation](/docs/11-current-contract).
 
 
 ### QTI support matrix
