@@ -15,12 +15,15 @@ public static class ClientObservation
     public const string Overflow = "device_report_limit";
     public const int MaxPerAttempt = 120;
 
+    public static bool IsClientType(string violationType) =>
+        Types.Contains(violationType) || violationType == Overflow;
+
     public static void Normalize(CreateViolationDto dto)
     {
         if (dto.EventId == Guid.Empty || !Types.Contains(dto.ViolationType))
             throw new ArgumentException("Invalid device report.");
         dto.EvidenceUrl = null;
-        dto.Confidence = 1;
+        dto.Confidence = 0;
         string? details = null;
         if (!string.IsNullOrEmpty(dto.Metadata))
         {

@@ -21,4 +21,33 @@ public static class ObservationPolicy
                    revision.ValueKind == JsonValueKind.Number && revision.TryGetInt32(out var value) ? Math.Max(0, value) : 0;
         } catch (JsonException) { return 0; }
     }
+
+    public static bool HasNewEpisodeEvidence(string? existingMetadata, string? incomingMetadata)
+    {
+        static (bool HasLast, double Last, bool HasSamples, int Samples) ParseEpisode(string? metadata)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(metadata ?? "{}");
+                if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                    !doc.RootElement.TryGetProperty("episode", out var ep) ||
+                    ep.ValueKind != JsonValueKind.Object)
+                    return (false, 0, false, 0);
+                var hasLast = ep.TryGetProperty("last_observed", out var lastEl) &&
+                    lastEl.ValueKind == JsonValueKind.Number && lastEl.TryGetDouble(out var lastVal) && double.IsFinite(lastVal);
+                var hasSamples = ep.TryGetProperty("samples", out var samplesEl) &&
+                    samplesEl.ValueKind == JsonValueKind.Number && samplesEl.TryGetInt32(out var samplesVal);
+                return (hasLast, hasLast ? ep.GetProperty("last_observed").GetDouble() : 0,
+                        hasSamples, hasSamples ? ep.GetProperty("samples").GetInt32() : 0);
+            }
+            catch (JsonException) { return (false, 0, false, 0); }
+        }
+
+        var oldEp = ParseEpisode(existingMetadata);
+        var newEp = ParseEpisode(incomingMetadata);
+        if ((oldEp.HasLast && newEp.HasLast) || (oldEp.HasSamples && newEp.HasSamples))
+            return (oldEp.HasLast && newEp.HasLast && newEp.Last > oldEp.Last) ||
+                   (oldEp.HasSamples && newEp.HasSamples && newEp.Samples > oldEp.Samples);
+        return EpisodeRevision(incomingMetadata) > EpisodeRevision(existingMetadata);
+    }
 }

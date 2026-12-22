@@ -125,6 +125,12 @@ namespace DataAccessLayer.Migrations
                     b.Property<DateTime?>("ScheduledStartTime")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("ShuffleOptions")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShuffleQuestions")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(250)
@@ -258,8 +264,17 @@ namespace DataAccessLayer.Migrations
                     b.Property<DateTime?>("LastAudioAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("LastOutageSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LastOutageStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MeasuredOutageSeconds")
+                        .HasColumnType("integer");
 
                     b.Property<int>("PassingScoreAtStart")
                         .HasColumnType("integer");

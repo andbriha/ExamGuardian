@@ -41,6 +41,7 @@ def live_busy():
 
 
 _verifying = set()
+_audio_active = set()
 
 
 async def verification_slot(user: dict = Depends(get_current_user)):
@@ -57,9 +58,17 @@ async def verification_slot(user: dict = Depends(get_current_user)):
         _verifying.discard(student)
 
 
-async def audio_slot():
-    async with _gates["audio"].slot():
-        yield
+async def audio_slot(user: dict = Depends(get_current_user)):
+    gate = _gates["audio"]
+    student = user["id"]
+    if student in _audio_active:
+        raise gate.overloaded()
+    _audio_active.add(student)
+    try:
+        async with gate.slot():
+            yield
+    finally:
+        _audio_active.discard(student)
 
 
 def analysis_slot():

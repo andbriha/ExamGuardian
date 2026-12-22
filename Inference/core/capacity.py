@@ -35,3 +35,26 @@ class CapacityGate:
         finally:
             self.active -= 1
             self.semaphore.release()
+
+
+class StudentSlotGuard:
+    def __init__(self, name: str):
+        self.name = name
+        self._active: set[str] = set()
+
+    @asynccontextmanager
+    async def slot(self, student_id: str | None):
+        if not student_id:
+            yield
+            return
+        if student_id in self._active:
+            raise HTTPException(
+                429,
+                f"Another {self.name} request for this student is already in progress.",
+                headers={"Retry-After": "1"},
+            )
+        self._active.add(student_id)
+        try:
+            yield
+        finally:
+            self._active.discard(student_id)

@@ -45,7 +45,22 @@ export function episodeLabel(v: ViolationAlertDto): string {
   } catch { return ''; }
 }
 
-export function confidenceLabel(v: ViolationAlertDto): string { return ['cell_phone','book','laptop'].includes(v.violationType) ? `Object detector score: ${Math.round(v.confidence*100)}%` : 'Context review required'; }
+export function isClientReported(v: ViolationAlertDto): boolean {
+  if (v.source === 'client' || !!deviceContext(v.violationType)) return true;
+  if (!v.metadata) return false;
+  try {
+    return JSON.parse(v.metadata)?.source === 'client';
+  } catch {
+    return false;
+  }
+}
+
+export function confidenceLabel(v: ViolationAlertDto): string {
+  if (isClientReported(v)) return 'Reported by student client (unverified)';
+  return ['cell_phone', 'book', 'laptop'].includes(v.violationType)
+    ? `Object detector score: ${Math.round(v.confidence * 100)}%`
+    : 'Context review required';
+}
 export function getViolationLabel(type: string): string {
   const map: Record<string, string> = {
     'identity_uncertain': 'Identity needs to be rechecked',

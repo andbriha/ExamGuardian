@@ -537,6 +537,41 @@ private slots:
         QFile::remove(QFileInfo(path).absolutePath()+"/uploads.json");
         QFile::remove(QFileInfo(path).absolutePath()+"/evidence-tokens.json");
     }
+
+    void backoffGrowsBeyondFiveSecondsOnRepeatedErrors() {
+        QCoreApplication::setApplicationName("QueueBackoff-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto port = server.serverPort();
+        qputenv("EXAMGUARDIAN_URL", ("http://127.0.0.1:"+QString::number(port)).toUtf8());
+        QList<qint64> timestamps;
+        QElapsedTimer clock;
+        clock.start();
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                if (!socket->peek(8192).contains("\r\n\r\n")) return;
+                socket->readAll();
+                timestamps.append(clock.elapsed());
+                if (timestamps.size() == 1) {
+                    socket->write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    socket->disconnectFromHost();
+                } else {
+                    socket->abort();
+                }
+            });
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        });
+        CoreApiClient client;
+        client.setAuthToken(testToken());
+        client.setAttemptTokens(99, "attempt", "delivery");
+        client.reportViolation(99, "app_switched", 0.0, 0, R"({"source":"client"})");
+        QTRY_COMPARE_WITH_TIMEOUT(timestamps.size(), 2, 6000);
+        const qint64 waitMs = timestamps[1] - timestamps[0];
+        QVERIFY2(waitMs >= 1900, qPrintable(QString("Expected Retry-After >= 2s, got %1 ms").arg(waitMs)));
+        client.setAuthToken({});
+    }
 };
 
 QTEST_GUILESS_MAIN(UploadQueueTest)

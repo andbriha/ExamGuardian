@@ -116,4 +116,16 @@ class SecurityWorkflow(unittest.TestCase):
         self.assertEqual(jwks['keys'][0]['alg'],'RS256')
         self.assertTrue(set(jwks['keys'][0]).isdisjoint({'d','p','q','dp','dq','qi'}))
 
+    def test_login_lockout_is_scoped_to_login_and_ip(self):
+        _, login_a, pass_a = self.account()
+        _, login_b, pass_b = self.account()
+        for _ in range(10):
+            self.assertEqual(request('/api/Auth/login', 'POST', {'login': login_a, 'password': 'wrong-password'})[0], 401)
+        status, locked = request('/api/Auth/login', 'POST', {'login': login_a, 'password': pass_a})
+        self.assertEqual(status, 401)
+        self.assertIn('Too many attempts', ' '.join(locked.get('errors', [])))
+        # Another account from the same IP and repeated valid logins are unaffected.
+        for _ in range(12):
+            self.assertEqual(request('/api/Auth/login', 'POST', {'login': login_b, 'password': pass_b})[0], 200)
+
 if __name__=='__main__': unittest.main(verbosity=2)

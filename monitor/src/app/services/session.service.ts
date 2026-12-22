@@ -50,6 +50,9 @@ export type LiveAttempt = Pick<ExamSessionDto,
   lastSeenAt: string | null;
   lastAnalysisAt: string | null;
   lastAudioAt: string | null;
+  measuredOutageSeconds?: number;
+  lastOutageSeconds?: number;
+  concurrentOutageCount?: number;
   score: number | null;
   pendingObservationCount: number;
   confirmedObservationCount: number;

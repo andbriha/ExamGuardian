@@ -56,6 +56,7 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                 s.StartTime, s.EndTime, s.DeadlineUtc,
                 LateAnswerCount = BusinessLogicLayer.Services.Sessions.LateAnswerReview.PendingCount(s.LateAnswersJson),
                 s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt, s.EvidenceStatus,
+                s.MeasuredOutageSeconds, s.LastOutageSeconds, s.LastOutageStartedAt,
                 Score = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut")
                     ? (double?)s.Score : null,
                 ViolationCount = s.Violations.Count(),
@@ -63,6 +64,23 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                     v.ReviewDecision == "LegacyReviewed" || v.ReviewDecision == "InsufficientEvidence"),
                 ConfirmedObservationCount = s.Violations.Count(v => v.ReviewDecision == "Confirmed")
             }).ToListAsync(cancellationToken);
-        return Ok(attempts);
+        return Ok(attempts.Select(a =>
+        {
+            var concurrent = a.LastOutageStartedAt is DateTime start
+                ? attempts.Where(other => other.StudentId != a.StudentId &&
+                    ((other.LastOutageStartedAt is DateTime os && Math.Abs((os - start).TotalSeconds) <= 60) ||
+                     (!other.IsFinished && other.Status is "AwaitingReconnect" or "ExtraTimeRequested" &&
+                      other.LastSeenAt is DateTime ols && Math.Abs((ols - start).TotalSeconds) <= 60)))
+                    .Select(other => other.StudentId).Distinct().Count()
+                : 0;
+            return new
+            {
+                a.CorrectiveGlassesAllowed, a.Id, a.ExamId, a.StudentId, a.StudentName,
+                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount,
+                a.IsFinished, a.Status, a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt, a.EvidenceStatus,
+                a.MeasuredOutageSeconds, a.LastOutageSeconds, concurrentOutageCount = concurrent,
+                a.Score, a.ViolationCount, a.PendingObservationCount, a.ConfirmedObservationCount
+            };
+        }));
     }
 }

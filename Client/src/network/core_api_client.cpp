@@ -12,7 +12,20 @@
 #include <QNetworkReply>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QRandomGenerator>
 #include <QDebug>
+
+namespace {
+int jitteredDelayMs(int baseMs, int maxJitterMs) {
+    return baseMs + (maxJitterMs > 0 ? QRandomGenerator::global()->bounded(maxJitterMs + 1) : 0);
+}
+
+int retryAfterSeconds(const QNetworkReply *reply) {
+    bool ok = false;
+    const int value = QString::fromLatin1(reply->rawHeader("Retry-After")).trimmed().toInt(&ok);
+    return ok ? qBound(0, value, 60) : 0;
+}
+}
 
 CoreApiClient::CoreApiClient(QObject *parent) : QObject(parent) {
     m_manager = new QNetworkAccessManager(this);
@@ -220,7 +233,7 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool 
                     reply->deleteLater();
                     emit videoUploadFailed(tr("Could not verify the recording position. Check your connection."));
                     if (!status || status == 401 || status == 408 || status == 429 || status >= 500) {
-                        QTimer::singleShot(5000, this, [this, sessionId, attempt, includeDesk] {
+                        QTimer::singleShot(jitteredDelayMs(3000, 2000), this, [this, sessionId, attempt, includeDesk] {
                             if (attempt == m_attemptToken)
                                 fetchNextChunkIndex(sessionId, includeDesk);
                         });
@@ -262,13 +275,21 @@ void CoreApiClient::pumpUploads() {
         sendClip(queueIndex, entry, evidenceToken);
 }
 
-void CoreApiClient::retryUpload(int httpStatus) {
-    m_retryTimer.start(httpStatus == 0 ? qMin(5, m_retrySeconds) * 1000 : 15000);
-    m_retrySeconds = qMin(60, m_retrySeconds * 2);
+void CoreApiClient::retryUpload(int httpStatus, int retryAfterSec) {
+    if (httpStatus == 0) {
+        m_retryTimer.start(jitteredDelayMs(m_retrySeconds * 1000, qMin(1000, m_retrySeconds * 500)));
+    } else if (httpStatus == 429 || httpStatus >= 500) {
+        const int baseSec = qMin(30, qMax(retryAfterSec, qMax(2, m_retrySeconds)));
+        m_retryTimer.start(jitteredDelayMs(baseSec * 1000, 1500));
+    } else {
+        m_retryTimer.start(jitteredDelayMs(qMax(5, m_retrySeconds) * 1000, 1000));
+    }
+    m_retrySeconds = qMin(30, m_retrySeconds * 2);
 }
 
-void CoreApiClient::scheduleNextUpload() {
-    QTimer::singleShot(0, this, &CoreApiClient::pumpUploads);
+void CoreApiClient::scheduleNextUpload(bool pace) {
+    const int delay = (pace && m_store.entries.size() > 1) ? jitteredDelayMs(50, 200) : 0;
+    QTimer::singleShot(delay, this, &CoreApiClient::pumpUploads);
 }
 
 // A receipt is durable only after the updated queue reaches disk.
@@ -303,7 +324,10 @@ void CoreApiClient::sendObservation(int queueIndex, const QJsonObject &entry, co
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", evidenceToken);
     m_uploadInFlight = true;
-    if (timeline) req.setTransferTimeout(5000);
+    if (timeline) {
+        req.setTransferTimeout(5000);
+        req.setPriority(QNetworkRequest::LowPriority);
+    }
     auto *reply = m_manager->post(req, QJsonDocument(entry["payload"].toObject()).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, entry, queueIndex] {
         m_uploadInFlight = false;
@@ -314,21 +338,25 @@ void CoreApiClient::sendObservation(int queueIndex, const QJsonObject &entry, co
                 scheduleNextUpload();
         } else {
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const int retryAfter = retryAfterSeconds(reply);
             if (entry["kind"].toString() == "timeline") {
                 // Optional context must never block camera delivery or the manifest.
                 if (status == 400 || status == 403 || status == 404 || status == 409 || status == 413) {
                     if (commitReceipt(queueIndex)) scheduleNextUpload();
                 } else {
-                    // A disconnected client should catch up quickly, without polling a busy server.
-                    m_timelineRetry.start(status == 0 ? m_timelineRetrySeconds * 1000 : 30000);
-                    m_timelineRetrySeconds = qMin(5, m_timelineRetrySeconds * 2);
+                    // Exponential backoff with jitter prevents synchronized retry storms.
+                    if (status == 0)
+                        m_timelineRetry.start(jitteredDelayMs(m_timelineRetrySeconds * 1000, qMin(1000, m_timelineRetrySeconds * 500)));
+                    else
+                        m_timelineRetry.start(jitteredDelayMs(qMax(retryAfter, 10) * 1000, 2000));
+                    m_timelineRetrySeconds = qMin(30, m_timelineRetrySeconds * 2);
                     scheduleNextUpload();
                 }
                 reply->deleteLater();
                 return;
             }
             if (status == 429) {
-                m_eventRetry.start(1500);
+                m_eventRetry.start(jitteredDelayMs(qMax(retryAfter * 1000, 1500), 1500));
                 scheduleNextUpload();
                 reply->deleteLater();
                 return;
@@ -337,7 +365,7 @@ void CoreApiClient::sendObservation(int queueIndex, const QJsonObject &entry, co
             if (status == 400 || status == 403 || status == 404 || status == 409 || status == 413)
                 blockUpload(queueIndex);
             else if (status != 401)
-                retryUpload(status);
+                retryUpload(status, retryAfter);
         }
         reply->deleteLater();
     });
@@ -374,7 +402,7 @@ void CoreApiClient::sendManifest(int queueIndex, const QJsonObject &entry, const
             if (status == 409) {
                 const auto id = entry["sessionId"].toString();
                 m_deferredManifests.insert(id);
-                QTimer::singleShot(15000, this, [this, id, owner = m_store.path()] {
+                QTimer::singleShot(jitteredDelayMs(12000, 5000), this, [this, id, owner = m_store.path()] {
                     if (owner == m_store.path() && m_deferredManifests.remove(id))
                         pumpUploads();
                 });
@@ -382,7 +410,7 @@ void CoreApiClient::sendManifest(int queueIndex, const QJsonObject &entry, const
             } else if (status == 400 || status == 403 || status == 404) {
                 blockUpload(queueIndex);
             } else if (status != 401)
-                retryUpload(status);
+                retryUpload(status, retryAfterSeconds(reply));
         }
         reply->deleteLater();
     });
@@ -419,6 +447,7 @@ void CoreApiClient::sendClip(int queueIndex, const QJsonObject &entry, const QBy
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/video/upload-chunk"));
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", evidenceToken);
+    req.setPriority(QNetworkRequest::LowPriority);
     m_uploadInFlight = true;
     auto *reply = m_manager->post(req, multiPart);
     multiPart->setParent(reply);
@@ -439,7 +468,7 @@ void CoreApiClient::sendClip(int queueIndex, const QJsonObject &entry, const QBy
                     file->close();
                     QFile::remove(filePath);
                     emit videoUploadedSuccessfully(filePath);
-                    scheduleNextUpload();
+                    scheduleNextUpload(true);
                 } else {
                     emit videoUploadFailed("Video delivery not confirmed. The file has been saved for retry.");
                     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -447,7 +476,7 @@ void CoreApiClient::sendClip(int queueIndex, const QJsonObject &entry, const QBy
                     if (status == 400 || status == 403 || status == 404 || status == 409) {
                         blockUpload(queueIndex);
                     } else if (status != 401) {
-                        retryUpload(status);
+                        retryUpload(status, retryAfterSeconds(reply));
                     }
                 }
                 reply->deleteLater();

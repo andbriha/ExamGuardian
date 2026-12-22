@@ -19,6 +19,9 @@ export interface StudentSessionView {
   isFinished?: boolean;
   resumeRequested?: boolean;
   extensionUntil?: number;
+  measuredOutageSeconds?: number;
+  lastOutageSeconds?: number;
+  concurrentOutageCount?: number;
 }
 
 const freshnessMs = 30_000;
@@ -49,6 +52,9 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
     studentId: s.studentId,
     extensionUntil: s.status === 'ExtraTimeRequested' && s.deadlineUtc
       ? Date.parse(s.deadlineUtc) + 300_000 : undefined,
+    measuredOutageSeconds: s.measuredOutageSeconds,
+    lastOutageSeconds: s.lastOutageSeconds,
+    concurrentOutageCount: s.concurrentOutageCount,
     resumeRequested: s.status === 'ResumeRequested',
     name: s.studentName || `Student #${s.studentId.substring(0, 8)}`,
     progress: s.isFinished ? (s.status === 'AccessClosed' ? 'Access closed' : 'Finished')

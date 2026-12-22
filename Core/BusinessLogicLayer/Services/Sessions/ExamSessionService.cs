@@ -38,7 +38,6 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("Update the desktop client to use this exam's question formats.");
         var scheduledStart=exam.ScheduledStartTime ?? exam.CreatedAt;
         var scheduledEnd=scheduledStart.AddMinutes(exam.DurationMinutes);
-        if (now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");
         if (scheduledStart > now) throw new InvalidOperationException("The exam has not started yet.");
         var session = await Details.FirstOrDefaultAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && !s.IsFinished);
         if (session is not null) {
@@ -48,6 +47,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 throw new InvalidOperationException("Access to this exam has been closed.");
             if (session.IsFinished) session=null;
         }
+        if (session is null && now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");
         var activeOverride = await ActiveOverrideAsync(exam.Id, dto.StudentId);
         var overrideScopes = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
         if (session is null)
@@ -73,12 +73,14 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         else
         {
             if (session.DeadlineUtc <= now) throw new InvalidOperationException("The attempt has expired.");
+            var wasExtended = ExtraTime.WasExtended(session);
             var approvedInterruption = session.Status == "ResumeApproved"
                 && session.ActiveClientId == "resume:" + dto.LoginSession;
-            var sameClient = session.Status == "InProgress" && dto.CurrentClientId == session.ActiveClientId;
+            var sameClient = session.Status is "InProgress" or "Extended" && dto.CurrentClientId == session.ActiveClientId;
             if (!sameClient && !approvedInterruption)
                 throw new ResumeRequiredException(session.Id);
-            session.Status = "InProgress";
+            ExtraTime.RecordContact(session, now);
+            session.Status = wasExtended ? "Extended" : "InProgress";
             var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? new();
             history.Add(new { verdict = "Resumed", at = now, approvedInterruption, lastSeenAt = session.LastSeenAt,
                               lastCameraAt = session.LastAnalysisAt, lastAudioAt = session.LastAudioAt });
@@ -90,7 +92,9 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         // Once bypassed, a resumed attempt remains marked even after a normal verification.
         if (dto.AdmissionId?.StartsWith("dev_") == true) session.AdmissionId = dto.AdmissionId;
         session.AdmissionId ??= dto.AdmissionId;
-        if(session.DeadlineUtc is null || session.DeadlineUtc > scheduledEnd) session.DeadlineUtc=scheduledEnd;
+        var preserveExtended = ExtraTime.WasExtended(session);
+        if (session.DeadlineUtc is null) session.DeadlineUtc = scheduledEnd;
+        else if (!preserveExtended && session.DeadlineUtc > scheduledEnd) session.DeadlineUtc = scheduledEnd;
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
         if (!dto.SupportsRecordingOptions && !session.RecordsScreen())
             throw new InvalidOperationException("Update the desktop client before starting an exam with screen recording disabled.");
@@ -126,7 +130,9 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("The session no longer accepts answers.");
         SessionGrading.ValidateAnswers(SessionSnapshot.Questions(s.ExamSnapshotJson), answers);
         QuestionJournal.SaveAnswers(s, answers);
-        s.LastSeenAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        ExtraTime.RecordContact(s, now);
+        s.LastSeenAt = now;
         await db.SaveChangesAsync(); await tx.CommitAsync();
         return s.ToDto(includeWritten: true);
     }
@@ -195,7 +201,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
         var s = await OwnSession(studentId, sessionId);
         if (s.ActiveClientId != clientId) throw new InvalidOperationException("The attempt was resumed in another client.");
-        if (!s.IsFinished && s.DeadlineUtc > DateTime.UtcNow) { s.LastSeenAt = DateTime.UtcNow; await db.SaveChangesAsync(); }
+        var now = DateTime.UtcNow;
+        if (!s.IsFinished && s.DeadlineUtc > now) { ExtraTime.RecordContact(s, now); s.LastSeenAt = now; await db.SaveChangesAsync(); }
         var activeOverride = await ActiveOverrideAsync(s.ExamId, s.StudentId);
         await tx.CommitAsync();
         var dto = s.ToDto();

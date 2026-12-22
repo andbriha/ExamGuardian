@@ -235,6 +235,19 @@ export class ReportsHubComponent implements OnInit {
   get hasUnresolvedInterruption(): boolean {
     return this.reviewHistory.some((entry) => entry.verdict === 'InterruptionUnresolved');
   }
+  get hasLateEvidenceAfterVerdict(): boolean {
+    const s = this.review;
+    if (!s || !['Accepted', 'Rejected', 'Retake'].includes(s.integrityVerdict)) return false;
+    const finalizedAt = this.reviewHistory.find((entry) =>
+      ['Accepted', 'Rejected', 'Retake'].includes(entry.verdict)
+    )?.at;
+    const baseline = finalizedAt ? Date.parse(finalizedAt) : Date.parse(s.integrityReviewedAt || '');
+    return this.reviewHistory.some((entry) => {
+      if (entry.verdict !== 'LateEvidenceReceived') return false;
+      const at = Date.parse(entry.at);
+      return Number.isFinite(baseline) && Number.isFinite(at) ? at >= baseline : true;
+    });
+  }
   get hasIncompleteEvidence(): boolean {
     return !!this.review && !['Delivered', 'Expired'].includes(this.review.evidenceStatus);
   }

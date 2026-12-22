@@ -45,7 +45,7 @@ class CoreApiClient : public QObject {
     QTimer m_eventRetry;
     QTimer m_timelineRetry;
     int m_timelineRetrySeconds = 1;
-    void retryUpload(int httpStatus);
+    void retryUpload(int httpStatus, int retryAfterSec = 0);
     void fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk);
     QNetworkAccessManager *m_manager;
     QString m_authToken;
@@ -55,7 +55,7 @@ class CoreApiClient : public QObject {
     int m_retrySeconds = 1;
     bool persistQueue();
     void pumpUploads();
-    void scheduleNextUpload();
+    void scheduleNextUpload(bool pace = false);
     bool commitReceipt(int queueIndex);
     void blockUpload(int queueIndex);
     void sendObservation(int queueIndex, const QJsonObject &entry, const QByteArray &evidenceToken);

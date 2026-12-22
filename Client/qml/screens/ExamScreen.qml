@@ -208,7 +208,7 @@ Page {
         function onExtensionPending() {
             root.submitting = false
             root.saveStatus = qsTr("Waiting for your teacher to decide on extra time. Recording continues. Answers are locked.")
-            deadlineRetry.interval = 3000
+            deadlineRetry.interval = 3000 + Math.floor(Math.random() * 2000)
             deadlineRetry.restart()
         }
         function onExtensionGranted() {
@@ -227,6 +227,7 @@ Page {
             if (!success && ExamVM.durationSeconds <= 0) {
                 if (ExamVM.disconnectPolicy !== "Lenient") mainWindow.exitExamMode()
                 root.saveStatus = qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
+                deadlineRetry.interval = 8000 + Math.floor(Math.random() * 4000)
                 deadlineRetry.restart()
                 return
             }
@@ -250,7 +251,16 @@ Page {
     }
 
     Timer { id: saveDelay; interval: 10000; onTriggered: root.saveStatus = "Could not confirm that answers were saved. Check your connection; the client is retrying." }
-    Timer { interval: 5000; repeat: true; running: root.inProgress; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
+    Timer {
+        interval: 4500 + Math.floor(Math.random() * 1500)
+        repeat: true
+        running: root.inProgress
+        onTriggered: {
+            interval = 4500 + Math.floor(Math.random() * 1500)
+            ExamVM.saveAnswers(root.answers)
+            ExamVM.heartbeat()
+        }
+    }
     Component.onCompleted: {
         ExamVM.loadExam()
     }

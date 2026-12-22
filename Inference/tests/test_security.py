@@ -419,4 +419,18 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(admission["sub"],user["id"])
         with self.assertRaises(HTTPException): await verify(b"replayed")
 
+    async def test_new_challenge_replaces_previous_unused_challenge_and_reference(self):
+        from pathlib import Path
+        user = {"id": str(uuid4()), "login": "test"}
+        Path(_temporary.name, user["id"] + ".jpg").write_bytes(b"reference")
+        first = await self.routes.get_challenge(exam_id=9, user_info=user)
+        second = await self.routes.get_challenge(exam_id=9, user_info=user)
+        self.assertNotEqual(first["challenge_id"], second["challenge_id"])
+        refs = Path(_temporary.name) / "references"
+        self.assertFalse((refs / (first["challenge_id"] + ".jpg")).exists())
+        self.assertTrue((refs / (second["challenge_id"] + ".jpg")).exists())
+        with closing(sqlite3.connect(os.environ["VERIFICATION_STATE_PATH"])) as db:
+            rows = db.execute("SELECT id FROM challenges WHERE student=? AND used=0", (user["id"],)).fetchall()
+        self.assertEqual([r[0] for r in rows], [second["challenge_id"]])
+
 if __name__ == "__main__": unittest.main(verbosity=2)

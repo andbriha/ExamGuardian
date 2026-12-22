@@ -129,4 +129,20 @@ describe('ExamBuilderComponent', () => {
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(q.audio).toBeUndefined();
   });
+
+  it('defaults shuffling off and sends flags when enabled', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    expect(component.exam.shuffleQuestions).toBeFalse();
+    expect(component.exam.shuffleOptions).toBeFalse();
+    component.exam.title = 'Randomized exam';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.exam.shuffleQuestions = true;
+    component.exam.shuffleOptions = true;
+    component.questions[0].text = 'Pick one';
+    component.questions[0].options.forEach((option, index) => option.text = String(index));
+    component.createExam();
+    expect(create).toHaveBeenCalledWith(jasmine.objectContaining({
+      shuffleQuestions: true, shuffleOptions: true
+    }));
+  });
 });

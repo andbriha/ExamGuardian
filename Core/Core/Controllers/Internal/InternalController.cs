@@ -34,7 +34,7 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
         if (session.DeadlineUtc <= DateTime.UtcNow) return NotFound();
         var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId, HttpContext.RequestAborted);
         if (policy is null) return NotFound();
-        return Ok(new { session.Id, session.StudentId, session.StartTime, session.ExamId,
+        return Ok(new { session.Id, session.StudentId, session.StartTime, serverTimeUtc = DateTime.UtcNow, session.ExamId,
             referenceId = session.AdmissionId, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 

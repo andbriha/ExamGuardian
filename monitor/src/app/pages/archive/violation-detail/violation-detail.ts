@@ -1,7 +1,7 @@
 import { Decision, nextObservation, ObservationReview } from './observation-review';
 import { RecordingContext } from '../../../services/recording-context';
 import { attemptLength } from '../../../services/evidence-timeline';
-import { confidenceLabel, getViolationLabel, getViolationDetail, observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
+import { confidenceLabel, getViolationLabel, getViolationDetail, isClientReported, observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { EvidencePlayer, EvidenceStream } from '../../../services/evidence-player';
 import { Component, OnInit, ViewChild, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -223,6 +223,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
 
 
   readonly confidenceLabel = confidenceLabel;
+  readonly isClientReported = isClientReported;
   readonly getViolationLabel = getViolationLabel;
   readonly getViolationDetail = getViolationDetail;
   formatTime(sec: number): string {

@@ -5,8 +5,19 @@ public class ExamSession
     public bool? CorrectiveGlassesAllowed { get; set; }
     public const string Retake = "Retake";
 
-    // Late recordings and observations must not reopen a closed exam.
+    public bool IsFinalizedVerdict => IntegrityVerdict is "Accepted" or "Rejected" or Retake;
+
+    // Late recordings and observations must not silently overturn a finalized verdict.
     public void ReopenReview() {
+        if (!IsFinalizedVerdict)
+        {
+            IntegrityVerdict = "UnderReview";
+            AcceptedWithGap = false;
+        }
+    }
+
+    // Explicit examiner edits to an observation reopen Accepted/Rejected/Inconclusive, never Retake.
+    public void ReopenReviewByTeacher() {
         if (IntegrityVerdict != Retake)
         {
             IntegrityVerdict = "UnderReview";
@@ -26,6 +37,9 @@ public class ExamSession
     public bool IsFinished { get; set; }
     public DateTime? DeadlineUtc { get; set; }
     public DateTime? LastSeenAt { get; set; }
+    public int MeasuredOutageSeconds { get; set; }
+    public DateTime? LastOutageStartedAt { get; set; }
+    public int LastOutageSeconds { get; set; }
     public string Status { get; set; } = "InProgress";
     public string SavedAnswersJson { get; set; } = "{}";
     public string? LateAnswersJson { get; set; }

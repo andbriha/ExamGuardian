@@ -7,6 +7,7 @@ export interface ViolationAlertDto {
   id: number;
   examSessionId: number;
   violationType: string;
+  source?: 'client' | 'ai';
   priority?: 'Observation' | 'Warning' | 'Intervention';
   confidence: number;
   relativeTimestampSeconds: number;

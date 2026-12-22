@@ -37,6 +37,8 @@ export interface ExamDto {
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   durationMinutes: number;
   scheduledStartTime?: string;
   scheduledStartLocal?: string;
@@ -83,6 +85,8 @@ export interface CreateExamDto {
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   durationMinutes: number;
   creatorId?: string;
   questions: {

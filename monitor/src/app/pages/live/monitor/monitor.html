@@ -172,9 +172,7 @@
             <div class="priority-label">{{ a.studentName }} · {{ priorityLabel(a.raw) }}</div>
             <div class="a-top">
               <span class="time">{{ a.time }} &bull; {{ formatTime(a.relativeSec) }}</span>
-              @if (!deviceContext(a.raw.violationType)) {
-                <span class="conf">{{ confidenceLabel(a.raw) }}</span>
-              }
+              <span class="conf">{{ confidenceLabel(a.raw) }}</span>
             </div>
             <div class="a-title">{{ a.type }}</div><p>{{ decisionLabel(a.raw.reviewDecision) }}</p>
             <p *ngIf="episodeLabel(a.raw)">{{ episodeLabel(a.raw) }}</p>

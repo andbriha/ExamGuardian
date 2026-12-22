@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from functools import lru_cache
 from uuid import UUID
 import jwt
@@ -76,6 +77,30 @@ async def require_active_session(user: dict, session_id: int, session_token: str
     if response.status_code != 200:
         raise HTTPException(503, "Session validation unavailable")
     return response.json()
+
+def validate_relative_ts(relative_ts: int | None, session: dict | None = None, skew_seconds: int = 15) -> int:
+    if relative_ts is None or not 0 <= relative_ts <= 86400:
+        raise HTTPException(400, "Invalid capture time")
+    start_raw = (session or {}).get("startTime")
+    if isinstance(start_raw, str) and start_raw:
+        try:
+            start = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+            if start.tzinfo is None:
+                start = start.replace(tzinfo=timezone.utc)
+            now_raw = (session or {}).get("serverTimeUtc")
+            if isinstance(now_raw, str) and now_raw:
+                now = datetime.fromisoformat(now_raw.replace("Z", "+00:00"))
+                if now.tzinfo is None:
+                    now = now.replace(tzinfo=timezone.utc)
+            else:
+                now = datetime.now(timezone.utc)
+            max_allowed = max(0, int((now - start).total_seconds())) + skew_seconds
+            if relative_ts > max_allowed:
+                raise HTTPException(400, "Capture time exceeds elapsed session time")
+        except ValueError:
+            pass
+    return relative_ts
+
 
 async def acknowledge_analysis(user: dict, session_id: int, channel: str):
     url = settings.core_api_url.rsplit("/violations",1)[0] + f"/internal/sessions/{session_id}/observed"

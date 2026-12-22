@@ -115,6 +115,7 @@ void ExamViewModel::playQuestionAudio(int questionId) {
     QNetworkRequest request(QUrl(clientServerUrl() + path));
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setPriority(QNetworkRequest::HighPriority);
     m_listening.play(m_net, request, questionId);
 }
 
@@ -153,6 +154,7 @@ void ExamViewModel::loadExam() {
         m_durationSeconds = qMax(0, int(serverTime.secsTo(deadline)));
         m_editTimes.clear();
         m_submitted = false;
+        m_extended = (session["status"].toString() == "Extended");
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/"+QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16))+"/"+session["studentId"].toString();
         QDir().mkpath(directory);
         const auto path = directory + QString("/answers_%1.json").arg(m_sessionId);
@@ -170,7 +172,6 @@ void ExamViewModel::loadExam() {
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
             m_recordScreen = exam["recordScreen"].toBool(true);
             m_disconnectPolicy = exam["disconnectPolicy"].toString("Balanced");
-            m_extended = false;
             m_recordQuestionActivity = exam["recordQuestionActivity"].toBool();
             m_estimateGaze = exam["estimateGaze"].toBool();
             m_requireDeskCamera = exam["requireDeskCamera"].toBool();
@@ -190,6 +191,7 @@ void ExamViewModel::saveAnswers(const QVariantMap &answers) {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    req.setPriority(QNetworkRequest::HighPriority);
     m_answerSync.save(answers, m_net, req);
 }
 
@@ -224,6 +226,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setPriority(QNetworkRequest::HighPriority);
 
     const auto answersJson = QJsonObject::fromVariantMap(answers);
 

@@ -15,28 +15,80 @@ using System.Text;
 namespace BusinessLogicLayer.Services.Authentication;
 public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys keys) : IAuthService {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> attempts = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> globalLoginAttempts = new();
     private static readonly object attemptLock = new();
-    private static bool AdmitLogin(string login) {
+    private const int MaxFailuresPerLoginIp = 10;
+    private const int MaxFailuresPerLoginGlobal = 60;
+    private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(5);
+
+    private static string LoginKey(string login) => Hash(login.Trim().ToUpperInvariant());
+    private static string LoginIpKey(string login, string? clientIp) =>
+        Hash($"{login.Trim().ToUpperInvariant()}|{(clientIp ?? "unknown").Trim()}");
+
+    private static void PruneExpired(System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> map, DateTime now)
+    {
+        foreach (var item in map.Where(x => now - x.Value.Start > LockoutWindow).ToArray())
+            map.TryRemove(item.Key, out _);
+    }
+
+    private static bool IsLocked(string login, string? clientIp)
+    {
         var now = DateTime.UtcNow;
-        lock (attemptLock) {
-            foreach (var item in attempts.Where(x => now - x.Value.Start > TimeSpan.FromMinutes(5)).ToArray()) attempts.TryRemove(item.Key, out _);
-            var key = Hash(login.Trim().ToUpperInvariant());
-            if (!attempts.TryGetValue(key, out var value)) {
-                if (attempts.Count >= 10000) return false;
-                value = (now, 0);
-            }
-            if (value.Count >= 10) return false;
-            attempts[key] = (value.Start, value.Count + 1); return true;
+        lock (attemptLock)
+        {
+            PruneExpired(attempts, now);
+            PruneExpired(globalLoginAttempts, now);
+            var ipKey = LoginIpKey(login, clientIp);
+            var loginKey = LoginKey(login);
+            if (attempts.TryGetValue(ipKey, out var ipState) && ipState.Count >= MaxFailuresPerLoginIp)
+                return true;
+            if (globalLoginAttempts.TryGetValue(loginKey, out var globalState) && globalState.Count >= MaxFailuresPerLoginGlobal)
+                return true;
+            return false;
         }
     }
+
+    private static void RecordFailure(string login, string? clientIp)
+    {
+        var now = DateTime.UtcNow;
+        lock (attemptLock)
+        {
+            PruneExpired(attempts, now);
+            PruneExpired(globalLoginAttempts, now);
+            var ipKey = LoginIpKey(login, clientIp);
+            if (attempts.TryGetValue(ipKey, out var ipState))
+                attempts[ipKey] = (ipState.Start, ipState.Count + 1);
+            else if (attempts.Count < 10000)
+                attempts[ipKey] = (now, 1);
+
+            var loginKey = LoginKey(login);
+            if (globalLoginAttempts.TryGetValue(loginKey, out var globalState))
+                globalLoginAttempts[loginKey] = (globalState.Start, globalState.Count + 1);
+            else if (globalLoginAttempts.Count < 10000)
+                globalLoginAttempts[loginKey] = (now, 1);
+        }
+    }
+
+    private static void ClearFailures(string login, string? clientIp)
+    {
+        lock (attemptLock)
+        {
+            attempts.TryRemove(LoginIpKey(login, clientIp), out _);
+        }
+    }
+
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    public async Task<Result<AuthResponseDto>> LoginAsync(LoginRequestDto request) {
+    public async Task<Result<AuthResponseDto>> LoginAsync(LoginRequestDto request, string? clientIp = null) {
         if (string.IsNullOrWhiteSpace(request.Login) || request.Login.Length > 100 || string.IsNullOrEmpty(request.Password) || request.Password.Length > 256)
             return Result.Failure<AuthResponseDto>("Invalid credentials");
-        if (!AdmitLogin(request.Login)) return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
+        if (IsLocked(request.Login, clientIp)) return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
         var user = await db.Users.SingleOrDefaultAsync(u => u.Login == request.Login);
-        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash)) return Result.Failure<AuthResponseDto>("Invalid credentials");
-        attempts.TryRemove(Hash(request.Login.Trim().ToUpperInvariant()), out _);
+        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        {
+            RecordFailure(request.Login, clientIp);
+            return Result.Failure<AuthResponseDto>("Invalid credentials");
+        }
+        ClearFailures(request.Login, clientIp);
         var session = new AuthSession { Id = Guid.NewGuid(), UserId = user.Id, User = user, CredentialStamp = Hash(user.PasswordHash), ExpiresAt = DateTime.UtcNow.AddDays(7) };
         db.AuthSessions.Add(session);
         var result = Issue(user, session);

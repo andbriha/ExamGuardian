@@ -280,3 +280,56 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.session={'allowSpeech':True}
         await send(2,0); self.assertFalse((await send(2,2))['violation'])
         self.assertEqual(len(self.rows()),1)
+
+    async def test_future_relative_ts_rejected_and_does_not_poison_watermarks(self):
+        self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}
+        with self.assertRaises(HTTPException) as caught:
+            await self.frame_at(86400)
+        self.assertEqual(caught.exception.status_code, 400)
+        phone = {'type': 'cell phone', 'confidence': .9}
+        for tick in (0, 1, 2):
+            await self.frame_at(tick, [phone])
+        self.assertEqual(len(self.rows()), 1)
+        file = types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00' * 16000))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'speech_detected': False, 'speech_seconds': 0, 'violation': False})
+        with self.assertRaises(HTTPException) as caught_audio:
+            await self.audio.analyze_audio(
+                None, session_token='test', user_info={}, _slot=None,
+                session_id=1, relative_ts=86400, sample_rate=16000, file=file, analyzer=analyzer
+            )
+        self.assertEqual(caught_audio.exception.status_code, 400)
+
+    async def test_per_student_concurrency_blocks_duplicate_in_flight(self):
+        started = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def model(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(timeout=3)
+            return {"status": "processed"}
+
+        content = cv2.imencode('.jpg', np.full((120, 120, 3), 128, np.uint8))[1].tobytes()
+        def make_file():
+            return types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
+
+        pose = {'has_face': True, 'quality_reason': None, 'yaw': 0, 'mouth': 0, 'eyes_closed': 0, 'violations': []}
+        async def call_for(student_id):
+            return await self.frame.analyze_frame(
+                self.request, session_token='test', user_info={'id': student_id},
+                session_id=1, relative_ts=0, file=make_file(),
+                liveness=types.SimpleNamespace(analyze_continuous=lambda data: pose),
+                detector=types.SimpleNamespace(detect=lambda data: {'violations': []}),
+                identity=types.SimpleNamespace(compare=lambda *args: {'match': True}),
+            )
+
+        with patch.object(pipeline, 'process_frame', side_effect=model):
+            first = asyncio.create_task(call_for('student-a'))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                with self.assertRaises(HTTPException) as caught:
+                    await call_for('student-a')
+                self.assertEqual(caught.exception.status_code, 429)
+            finally:
+                release.set()
+            self.assertEqual((await first)['status'], 'processed')

@@ -58,14 +58,27 @@ public class ViolationAlertService : IViolationAlertService
             if (existing.ExamSessionId != dto.ExamSessionId || existing.ViolationType != dto.ViolationType && !(fromClient && existing.ViolationType == ClientObservation.Overflow)) throw new ArgumentException("Event id belongs to another observation.");
             if (!fromClient && ObservationPolicy.EpisodeRevision(dto.Metadata) > ObservationPolicy.EpisodeRevision(existing.Metadata))
             {
+                var oldMetadata = existing.Metadata;
                 existing.Metadata = dto.Metadata;
-                existing.Confidence = dto.Confidence;
-                // Preserve the first evidence frame and timestamp. New episode
-                // evidence invalidates a prior review, whose history is retained.
-                existing.ReviewDecision = "Pending"; existing.IsReviewed = false;
-                existing.ReviewedBy = null; existing.ReviewedAt = null; existing.ReviewNotes = null;
+                existing.Confidence = Math.Max(existing.Confidence, dto.Confidence);
                 var owner = await _db.Sessions.FindAsync(dto.ExamSessionId);
-                owner?.ReopenReview();
+                if (ObservationPolicy.HasNewEpisodeEvidence(oldMetadata, dto.Metadata))
+                {
+                    if (owner?.IsFinalizedVerdict == true)
+                    {
+                        AppendLateEvidenceHistory(owner, "ai", $"Updated {existing.ViolationType} episode received after finalized verdict.");
+                    }
+                    else
+                    {
+                        // Preserve Confirmed and Dismissed decisions; only reset tentative reviews on new evidence.
+                        if (existing.ReviewDecision is not ("Confirmed" or "Dismissed" or "Pending"))
+                        {
+                            existing.ReviewDecision = "Pending"; existing.IsReviewed = false;
+                            existing.ReviewedBy = null; existing.ReviewedAt = null; existing.ReviewNotes = null;
+                        }
+                        owner?.ReopenReview();
+                    }
+                }
                 await _db.SaveChangesAsync();
             }
             await transaction.CommitAsync(); return MapToDto(existing);
@@ -91,7 +104,8 @@ public class ViolationAlertService : IViolationAlertService
                 var limit = await reports.FirstOrDefaultAsync(v => v.ViolationType == ClientObservation.Overflow);
                 if (limit != null) return MapToDto(limit);
                 dto.ViolationType = ClientObservation.Overflow;
-                dto.Metadata = null;
+                dto.Confidence = 0;
+                dto.Metadata = JsonSerializer.Serialize(new { source = "client", details = (string?)null });
             }
         }
 
@@ -108,7 +122,15 @@ public class ViolationAlertService : IViolationAlertService
             IsReviewed = false,
         };
 
-        session.ReopenReview();
+        if (session.IsFinalizedVerdict)
+        {
+            AppendLateEvidenceHistory(session, fromClient ? "client" : "ai",
+                $"Late {(fromClient ? "client" : "AI")} observation ({violation.ViolationType}) received after verdict {session.IntegrityVerdict}.");
+        }
+        else
+        {
+            session.ReopenReview();
+        }
         _db.Violations.Add(violation);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -125,7 +147,7 @@ public class ViolationAlertService : IViolationAlertService
         await _db.Entry(v).ReloadAsync();
         if (ReviewStateVersion.Observation(v) != expectedVersion) throw new InvalidOperationException("The observation changed. Refresh the evidence before making a decision.");
         var session = await _db.Sessions.FindAsync(v.ExamSessionId);
-        session?.ReopenReview();
+        session?.ReopenReviewByTeacher();
         var history = JsonSerializer.Deserialize<List<object>>(v.ReviewHistoryJson ?? "[]") ?? new();
         var now = DateTime.UtcNow;
         history.Add(new { reviewerId, decision, notes, at = now });
@@ -135,11 +157,39 @@ public class ViolationAlertService : IViolationAlertService
         await transaction.CommitAsync();
     }
 
+    private static void AppendLateEvidenceHistory(ExamSession session, string source, string detail)
+    {
+        var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? [];
+        history.Add(new { verdict = "LateEvidenceReceived", at = DateTime.UtcNow, source, notes = detail });
+        session.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+        session.EvidenceRevision++;
+    }
+
+    private static string ResolveSource(ViolationAlert va)
+    {
+        if (ClientObservation.IsClientType(va.ViolationType)) return "client";
+        if (!string.IsNullOrEmpty(va.Metadata))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(va.Metadata);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("source", out var source) &&
+                    source.ValueKind == JsonValueKind.String &&
+                    source.GetString() == "client")
+                    return "client";
+            }
+            catch (JsonException) { }
+        }
+        return "ai";
+    }
+
     private static ViolationAlertDto MapToDto(ViolationAlert va) => new()
     {
         Id = va.Id,
         ExamSessionId = va.ExamSessionId,
         ViolationType = va.ViolationType,
+        Source = ResolveSource(va),
         Priority = ObservationPolicy.Priority(va.ViolationType),
         Confidence = va.Confidence,
         RelativeTimestampSeconds = va.RelativeTimestampSeconds,

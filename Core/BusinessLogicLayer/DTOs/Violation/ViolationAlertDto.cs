@@ -6,6 +6,7 @@ namespace BusinessLogicLayer.DTOs.Violation
         public int Id { get; set; }
         public int ExamSessionId { get; set; }
         public string ViolationType { get; set; } = null!;
+        public string Source { get; set; } = "ai";
         public string Priority { get; set; } = "Observation";
         public double Confidence { get; set; }
         public int RelativeTimestampSeconds { get; set; }
