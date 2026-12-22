@@ -105,6 +105,9 @@ class CoreContracts(ExamFixture):
         self.assertEqual([e["question"] for e in data["events"]], [1, 2, 2, 1])
         self.assertEqual(set(data["events"][0]), {"question", "time", "activity"})
         self.assertFalse(data["questions"][1]["saved"])
+        pause = batch(row(.4, 1, "inputPaused"), row(.5, 1, "inputResumed"))
+        self.assertEqual(request(path, "POST", pause, tokens[0])[0], 200)
+        self.assertEqual([e["activity"] for e in review()["events"][-2:]], ["inputPaused", "inputResumed"])
         self.assertNotIn("correctIndex", str(data))
         a, b = [str(q["id"]) for q in self.exam["questions"]]
         for sid, token, answers in zip(sessions, tokens, [{b: "private draft"}, {a: 0}]):
@@ -134,7 +137,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual(final["questions"][0]["options"], ["A", "B"])
         late = batch(row(.15, 2, "context"))
         self.assertEqual(request(path, "POST", late, tokens[0])[0], 200)
-        self.assertEqual([e["time"] for e in review()["events"]], [0, .1, .15, .2, .3])
+        self.assertEqual([e["time"] for e in review()["events"]], [0, .1, .15, .2, .3, .4, .5])
         self.assertEqual(review(1)["events"], [])
         self.assertIsNotNone(final["questions"][0]["savedAt"])
 
@@ -803,6 +806,59 @@ class CoreContracts(ExamFixture):
         _, session = self.start()
         self.assertEqual(request(f"/api/ExamSessions/{session['id']}/answers", "PUT", {"999999": 0}, self.students[0][1])[0], 400)
 
+    def test_device_reports_have_one_overflow_notice_per_attempt(self):
+        _, session = self.start()
+        sid = int(session["id"])
+        token = self.students[0][1]
+        self.execute_fixture_sql(f"""
+            INSERT INTO "Violations" ("ExamSessionId", "EventId", "ViolationType", "Confidence",
+                                      "Timestamp", "IsReviewed", "ReviewDecision", "RelativeTimestampSeconds")
+            SELECT {sid}, gen_random_uuid(), 'app_switched', 1, NOW(), false, 'Pending', 0
+            FROM generate_series(1, 120)
+        """)
+        for kind in ["multiple_monitors", "remote_session"]:
+            body = dict(eventId=str(uuid4()), examSessionId=sid, violationType=kind)
+            code, receipt = request("/api/Violations/report", "POST", body, token)
+            self.assertEqual((code, receipt["eventId"]), (200, body["eventId"]))
+        code, rows = request(f"/api/Violations/by-session/{sid}", token=self.teacher)
+        self.assertEqual((code, len(rows)), (200, 121))
+        self.assertEqual(sum(r["violationType"] == "device_report_limit" for r in rows), 1)
+        answers = {str(self.exam["questions"][0]["id"]): 0}
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", answers, token)[0], 200)
+
+    def test_device_reports_are_bounded_and_separate_from_grading(self):
+        _, first = self.start(0)
+        _, second = self.start(1)
+        token, other = self.students[0][1], self.students[1][1]
+        path = "/api/Violations/report"
+        def report(session, student, **fields):
+            body = dict(eventId=str(uuid4()), examSessionId=session["id"], violationType="app_switched")
+            body.update(fields)
+            return request(path, "POST", body, student)
+
+        self.assertEqual(report(first, token, violationType="cell_phone")[0], 400)
+        self.assertEqual(report(first, token, metadata='{"episode":{"revision":3}}')[0], 400)
+        self.assertEqual(report(first, token, relativeTimestampSeconds=600)[0], 400)
+        self.assertEqual(report(first, token, metadata='x'*9000)[0], 413)
+        status, original = report(first, token)
+        self.assertEqual(status, 200)
+        event = str(uuid4())
+        status, receipt = report(first, token, eventId=event)
+        self.assertEqual((status, receipt["eventId"], receipt["id"]), (200, event, original["id"]))
+        for _ in range(32):
+            code, _ = report(first, token)
+            if code == 429:
+                break
+            self.assertEqual(code, 200)
+        self.assertEqual(code, 429)
+        self.assertEqual(report(second, other)[0], 200)
+        for session, student in [(first, token), (second, other)]:
+            sid = session["id"]
+            self.assertEqual(len(request(f"/api/Violations/by-session/{sid}", token=self.teacher)[1]), 1)
+            answers = {str(self.exam["questions"][0]["id"]): 0}
+            code, saved = request(f"/api/ExamSessions/{sid}/answers", "PUT", answers, student)
+            self.assertEqual((code, saved["savedAnswers"]), (200, answers))
+
     def test_review_verdicts_and_ownership(self):
         _, session = self.start()
         event = {"examSessionId": session["id"], "violationType": "prohibited_app", "confidence": 1, "relativeTimestampSeconds": 2, "eventId": str(uuid4())}
@@ -1113,7 +1169,7 @@ class CoreContracts(ExamFixture):
 
     def test_evidence_manifest_does_not_hide_missing_screen(self):
         _, session=self.start(); sid=session["id"]; token=self.students[0][1]
-        event={"examSessionId":sid,"eventId":str(uuid4()),"violationType":"cell_phone","confidence":.9,"relativeTimestampSeconds":0}
+        event={"examSessionId":sid,"eventId":str(uuid4()),"violationType":"prohibited_app","confidence":1,"relativeTimestampSeconds":0}
         _,observation=request('/api/Violations/report','POST',event,token)
         self.assertEqual(observation['priority'],'Warning')
         self.assertEqual(request(f"/api/Violations/{observation['id']}/review",'PATCH',{'decision':'NoViolation','notes':'Permitted context checked'},self.teacher)[0],204)

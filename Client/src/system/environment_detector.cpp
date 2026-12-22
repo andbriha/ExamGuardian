@@ -1,16 +1,9 @@
 #include "environment_detector.h"
 #include "vm_policy.h"
 #include "vm_windows.h"
-#include <QDir>
-#include <QNetworkInterface>
+
 #include <QSettings>
-#include <QMediaDevices>
-#include <QCameraDevice>
-#include <QAudioDevice>
-#include <QScreen>
-#include <QGuiApplication>
 #include <QFile>
-#include <QDebug>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -18,33 +11,6 @@
 #elif defined(Q_OS_LINUX) && (defined(__i386__) || defined(__x86_64__))
 #include <cpuid.h>
 #endif
-
-EnvironmentDetector::EnvironmentDetector(QObject* parent) : QObject(parent) {}
-
-bool EnvironmentDetector::checkVirtualMac() const {
-    // Known virtual network adapter OUI prefixes
-    QStringList vmPrefixes = {
-        "08:00:27", // VirtualBox
-        "00:05:69", // VMware
-        "00:0C:29", // VMware
-        "00:1C:14", // VMware
-        "00:50:56", // VMware
-        "00:15:5D", // Microsoft Hyper-V
-        "52:54:00", // QEMU / KVM
-        "00:1C:42"  // Parallels
-    };
-
-    for (const auto& iface : QNetworkInterface::allInterfaces()) {
-        QString mac = iface.hardwareAddress().toUpper();
-        for (const auto& prefix : vmPrefixes) {
-            if (mac.startsWith(prefix)) {
-                m_detectedVmInfo += QString("[MAC Prefix: %1] ").arg(prefix);
-                return true;
-            }
-        }
-    }
-    return false;
-}
 
 bool EnvironmentDetector::checkRegistry() const {
 #ifdef _WIN32
@@ -59,7 +25,7 @@ bool EnvironmentDetector::checkRegistry() const {
 
     QStringList badKeywords = {
         "vmware", "virtualbox", "innotek", "qemu", "kvm", "bochs",
-        "parallels", "virtual machine", "hyper-v", "xen"
+        "parallels", "virtual machine", "xen"
     };
 
     for (const QString &kw : badKeywords) {
@@ -116,39 +82,7 @@ bool EnvironmentDetector::checkCPUID(QString &hypervisorVendor) const {
     return false;
 }
 
-bool EnvironmentDetector::checkVmDriverFiles() const {
-#ifdef _WIN32
-    const QString drivers = QDir(qEnvironmentVariable("SystemRoot", "C:/Windows")).filePath("System32/drivers/");
-    QStringList driverPaths;
-    for (const auto *name : {"VBoxMouse.sys", "VBoxGuest.sys", "VBoxSF.sys", "vmmouse.sys", "vmhgfs.sys"})
-        driverPaths << drivers + QLatin1String(name);
-
-    for (const QString &path : driverPaths) {
-        if (QFile::exists(path)) {
-            m_detectedVmInfo += QString("[Driver File: %1] ").arg(path);
-            return true;
-        }
-    }
-#endif
-    return false;
-}
-
-bool EnvironmentDetector::checkDiskSignatures() const {
-#ifdef _WIN32
-    QSettings diskEnum("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Disk\\Enum", QSettings::NativeFormat);
-    int count = diskEnum.value("Count").toInt();
-    for (int i = 0; i < count; ++i) {
-        QString diskName = diskEnum.value(QString::number(i)).toString().toLower();
-        if (diskName.contains("vbox") || diskName.contains("vmware") || diskName.contains("qemu") || diskName.contains("virtual")) {
-            m_detectedVmInfo += QString("[Disk Signature: %1] ").arg(diskName);
-            return true;
-        }
-    }
-#endif
-    return false;
-}
-
-int EnvironmentDetector::calculateVmScore() const {
+bool EnvironmentDetector::isVirtualMachine() const {
     m_detectedVmInfo.clear();
     VmEvidence evidence;
     QString vendor;
@@ -163,79 +97,9 @@ int EnvironmentDetector::calculateVmScore() const {
     evidence.devices = native.devices;
     evidence.runningGuestDrivers = native.drivers;
     evidence.runningGuestService = native.services;
-    evidence.activeRuntime = native.activeRuntime;
-    evidence.runtimeProbeFailed = native.runtimeProbeFailed;
-    evidence.driverFiles = checkVmDriverFiles();
-    evidence.network = checkVirtualMac();
-    evidence.disk = checkDiskSignatures();
     m_detectedVmInfo += native.details.join(' ');
-    const int score = vmEvidenceScore(evidence);
-    m_detectedVmInfo += QString(" [Strict virtualization policy: %1/50]").arg(score);
-    return score;
-}
-
-bool EnvironmentDetector::isVirtualMachine() const {
-    int score = calculateVmScore();
-    return score >= 50;
-}
-
-QString EnvironmentDetector::getVmDetails() const {
-    if (m_detectedVmInfo.isEmpty()) {
-        calculateVmScore();
-    }
-    return m_detectedVmInfo.trimmed();
-}
-
-QStringList EnvironmentDetector::getVirtualCameras() const {
-    QStringList badCams;
-    QStringList blacklist = {
-        "obs", "virtual", "manycam", "splitcam", "xsplit",
-        "droidcam", "iriun", "epoccam", "camo", "vcam"
-    };
-
-    for (const auto& cam : QMediaDevices::videoInputs()) {
-        QString name = cam.description().toLower();
-        for (const QString &kw : blacklist) {
-            if (name.contains(kw)) {
-                badCams.append(cam.description());
-                break;
-            }
-        }
-    }
-
-    return badCams;
-}
-
-bool EnvironmentDetector::hasMultipleMonitors() const {
-    return QGuiApplication::screens().count() > 1;
-}
-
-QStringList EnvironmentDetector::getSuspiciousAudioDevices() const {
-    QStringList suspicious;
-    QStringList audioBlacklist = {
-        "cable input", "cable output", "vb-audio", "virtual audio",
-        "voicemeeter", "line 1 (virtual)", "screaming bee"
-    };
-
-    for (const auto& dev : QMediaDevices::audioInputs()) {
-        QString name = dev.description().toLower();
-        for (const QString &kw : audioBlacklist) {
-            if (name.contains(kw)) {
-                suspicious.append(QString("Input: %1").arg(dev.description()));
-                break;
-            }
-        }
-    }
-
-    for (const auto& dev : QMediaDevices::audioOutputs()) {
-        QString name = dev.description().toLower();
-        for (const QString &kw : audioBlacklist) {
-            if (name.contains(kw)) {
-                suspicious.append(QString("Output: %1").arg(dev.description()));
-                break;
-            }
-        }
-    }
-
-    return suspicious;
+    if (guestDetected(evidence)) return true;
+    if (evidence.microsoftHypervisor)
+        m_detectedVmInfo = "Windows hypervisor present without corroborating guest evidence.";
+    return false;
 }

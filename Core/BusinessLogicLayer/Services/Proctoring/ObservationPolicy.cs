@@ -8,7 +8,7 @@ public static class ObservationPolicy
     public static bool ValidDecision(string decision) => decision is "Confirmed" or "Dismissed" or "NoViolation" or "InsufficientEvidence";
     public static string Priority(string type) => type switch
     {
-        "identity_uncertain" or "analysis_unavailable" => "Intervention",
+        "identity_uncertain" or "analysis_unavailable" or "device_report_limit" or "remote_session" => "Intervention",
         "cell_phone" or "book" or "laptop" or "multiple_faces" or "extra_person" or "face_missing" or "prohibited_app" or "voice_activity" => "Warning",
         _ => "Observation"
     };

@@ -29,6 +29,8 @@ CoreApiClient::CoreApiClient(QObject *parent) : QObject(parent) {
                               tr("An unfinished clip could not be read. The recording gap requires review."));
         }
     });
+    m_eventRetry.setSingleShot(true);
+    connect(&m_eventRetry, &QTimer::timeout, this, &CoreApiClient::pumpUploads);
     m_timelineRetry.setSingleShot(true);
     connect(&m_timelineRetry, &QTimer::timeout, this, &CoreApiClient::pumpUploads);
     m_retryTimer.setSingleShot(true);
@@ -71,6 +73,7 @@ void CoreApiClient::setAuthToken(const QString &token) {
     // A reply belongs to the queue that created it. Disconnect before abort(),
     // which may synchronously emit finished with an index from the old queue.
     m_retryTimer.stop();
+    m_eventRetry.stop();
     m_deferredManifests.clear();
     m_timelineRetry.stop();
     m_timelineRetrySeconds = 1;
@@ -242,7 +245,7 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool 
 void CoreApiClient::pumpUploads() {
     if (m_uploadInFlight || m_store.entries.isEmpty() || m_authToken.isEmpty())
         return;
-    const int queueIndex = m_store.nextUpload(m_deferredManifests);
+    const int queueIndex = m_store.nextUpload(m_deferredManifests, m_eventRetry.isActive());
     if (queueIndex < 0)
         return;
     const auto entry = m_store.entries[queueIndex].toObject();
@@ -324,8 +327,14 @@ void CoreApiClient::sendObservation(int queueIndex, const QJsonObject &entry, co
                 reply->deleteLater();
                 return;
             }
+            if (status == 429) {
+                m_eventRetry.start(1500);
+                scheduleNextUpload();
+                reply->deleteLater();
+                return;
+            }
             emit videoUploadFailed("Observation saved locally; delivery not confirmed.");
-            if (status == 400 || status == 403 || status == 404 || status == 409)
+            if (status == 400 || status == 403 || status == 404 || status == 409 || status == 413)
                 blockUpload(queueIndex);
             else if (status != 401)
                 retryUpload(status);

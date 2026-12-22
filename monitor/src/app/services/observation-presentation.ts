@@ -2,6 +2,13 @@ import { ViolationAlertDto } from './violation.service';
 
 export function deviceContext(type: string): string {
   switch (type) {
+    case 'remote_session': return 'The client reported a Remote Desktop session. Check the recording and ask about the connection.';
+    case 'environment_restored': return 'Input resumed after a clean device check.';
+    case 'environment_unavailable': return 'The device check could not complete. This is a technical issue.';
+    case 'device_report_limit': return 'Further device reports were grouped. Ask support to check this attempt.';
+    case 'multiple_monitors': return 'More than one display was reported. Check the surrounding recording.';
+    case 'virtual_camera': return 'The selected video source may be virtual.';
+    case 'vm_runtime': return 'A guest runtime was reported. This does not establish how it was used.';
     case 'virtual_machine':
     case 'vm_detected':
       return 'The device check can also flag host virtualization, a container or an incomplete check. Ask support to verify the cause.';
@@ -16,7 +23,7 @@ export function deviceContext(type: string): string {
 
 export function observationPriority(v: ViolationAlertDto): 'Observation' | 'Warning' | 'Intervention' {
   if (v.priority) return v.priority;
-  if (['identity_uncertain', 'analysis_unavailable'].includes(v.violationType)) return 'Intervention';
+  if (['identity_uncertain', 'analysis_unavailable', 'device_report_limit', 'remote_session'].includes(v.violationType)) return 'Intervention';
   return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity'].includes(v.violationType) ? 'Warning' : 'Observation';
 }
 export function priorityLabel(v: ViolationAlertDto): string {
@@ -59,6 +66,11 @@ export function getViolationLabel(type: string): string {
     'discord_detected': 'Discord in the background',
     'telegram_detected': 'Telegram in the background',
     'remote_control': 'Remote access (AnyDesk/TeamViewer)',
+    'remote_session': 'Remote Desktop session reported',
+    'vm_runtime': 'Virtual machine runtime reported',
+    'environment_restored': 'Exam input resumed',
+    'environment_unavailable': 'Device check unavailable',
+    'device_report_limit': 'Device report limit reached',
     'virtual_machine': 'Virtualization check needs review',
     'vm_detected': 'Virtualization check needs review',
     'spoofed_process': 'Process identity mismatch',

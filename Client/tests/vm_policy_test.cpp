@@ -1,61 +1,48 @@
 #include <QtTest>
 #include "vm_policy.h"
 #include "virtualization_runtime.h"
+#include "../src/core/camera_policy.h"
 
 class VmPolicyTest : public QObject {
     Q_OBJECT
 private slots:
-    void hyperVHostIsBlockedWithoutGuestEvidence() {
+    void physicalHostsAreNotGuests() {
         VmEvidence e;
-        QCOMPARE(vmEvidenceScore(e), 0);
+        QVERIFY(!guestDetected(e));
         e.hypervisor = e.microsoftHypervisor = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
+        QVERIFY(!guestDetected(e));
+        e.microsoftHypervisor = false;
+        QVERIFY(!guestDetected(e));
+        e.knownGuestHypervisor = true;
+        QVERIFY(guestDetected(e));
     }
-    void maskedCpuStillHasGuestEvidence() {
+    void guestSignalsAreCorroborated() {
         VmEvidence e;
         e.firmware = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
+        QVERIFY(!guestDetected(e));
+        e.devices = true;
+        QVERIFY(guestDetected(e));
         e.firmware = false;
-        e.devices = e.runningGuestDrivers = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
-        e.devices = false;
+        e.hypervisor = e.microsoftHypervisor = true;
+        QVERIFY(guestDetected(e));
+        e.hypervisor = e.devices = false;
         e.runningGuestService = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
+        QVERIFY(!guestDetected(e));
+        e.runningGuestDrivers = true;
+        QVERIFY(guestDetected(e));
     }
-    void hyperVGuestIsNotExempt() {
-        VmEvidence e;
-        e.hypervisor = e.microsoftHypervisor = e.devices = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
+    void consolesAndBackgroundServicesAreNotVmWorkers() {
+        for (const auto *name : {"VMware.exe","VirtualBox.exe","Docker Desktop.exe","vmcompute.exe","vmms",
+                                 "wslservice","vboxsvc","vmwarehostd","containerd","my-qemu-system-test"})
+            QVERIFY(!isVirtualizationRuntimeProcess(name));
+        for (const auto *name : {"vmware-vmx.exe","VirtualBoxVM.exe","VBoxHeadless","qemu-system-x86_64"})
+            QVERIFY(isVirtualizationRuntimeProcess(name));
     }
-    void renamedFirmwareDoesNotHideKnownHypervisor() {
-        VmEvidence e;
-        e.hypervisor = e.knownGuestHypervisor = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
-    }
-    void runtimesAndFailedProbesBlockIndependently() {
-        VmEvidence e;
-        e.activeRuntime = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
-        e.activeRuntime = false;
-        e.runtimeProbeFailed = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
-        e.runtimeProbeFailed = false;
-        e.runningGuestService = true;
-        QVERIFY(vmEvidenceScore(e) >= 50);
-    }
-    void runtimeNamesIncludeWslAndContainers() {
-        for (const auto *name : {"Docker Desktop.exe", "COM.DOCKER.BACKEND.EXE", "wslhost.exe", "vmmemWSL", "qemu-system-x86_64.exe", "containerd.exe", "podman.exe"})
-            QVERIFY2(isVirtualizationRuntimeProcess(name), name);
-        QVERIFY(!isVirtualizationRuntimeProcess("explorer.exe"));
-        QVERIFY(!isVirtualizationRuntimeProcess("docker-notes.exe"));
-        QVERIFY(isVirtualizationRuntimeService("LxssManagerUser_1234"));
-        QVERIFY(isVirtualizationRuntimeService("com.docker.service"));
-        QVERIFY(!isVirtualizationRuntimeService("Dnscache"));
-    }
-    void staleFilesAreNotRunningDrivers() {
-        VmEvidence e;
-        e.driverFiles = e.disk = e.network = true;
-        QVERIFY(vmEvidenceScore(e) < 50);
+    void cameraNamesUseWords() {
+        QVERIFY(!isRestrictedCamera("Jobs USB Webcam"));
+        QVERIFY(!isRestrictedCamera("CamOne Plus"));
+        QVERIFY(isRestrictedCamera("OBS Virtual Camera"));
+        QVERIFY(isRestrictedCamera("Iriun Webcam"));
     }
 };
 QTEST_GUILESS_MAIN(VmPolicyTest)

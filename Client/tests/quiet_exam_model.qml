@@ -21,6 +21,8 @@ QtObject {
     property bool estimateGaze: false
     property bool requireDeskCamera: false
     property var gazeModel: null
+    property string environmentPause: ""
+    property string environmentAdvice: ""
     property bool isExamActive: true
     property bool cameraNeedsAttention: false
     property bool microphoneNeedsAttention: false

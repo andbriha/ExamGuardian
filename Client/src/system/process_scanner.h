@@ -1,37 +1,27 @@
-#ifndef PROCESS_SCANNER_H
-#define PROCESS_SCANNER_H
-
-#include <QObject>
-#include <QVariantList>
-#include <QStringList>
+#pragma once
 #include <QHash>
-#include <QDateTime>
+#include <QStringList>
 
-class ProcessScanner : public QObject {
-    Q_OBJECT
-public:
-    explicit ProcessScanner(QObject *parent = nullptr);
-
-    void requestSnapshotAsync();
-    QStringList getSuspiciousProcesses();
-    QStringList getSpoofedProcesses();
-    bool saveSnapshotToFile(const QVariantList &snapshot);
-    QString calculateFileHash(const QString &filePath);
-
-signals:
-    void snapshotReady(QVariantList snapshot);
-
-private:
-    struct CacheEntry {
-        QString hash;
-        QDateTime lastModified;
-    };
-
-    QHash<QString, CacheEntry> m_hashCache;
-
-    QVariantList buildProcessSnapshot();
-    QString getPeInternalName(const QString &filePath);
-    bool isPathSpoofed(const QString &processName, const QString &fullPath);
+struct ProcessReport {
+    QStringList restricted;
+    QStringList mismatches;
+    bool runtime = false;
+    bool remote = false;
+    bool complete = false;
+    int inspectedFiles = 0;
 };
 
-#endif // PROCESS_SCANNER_H
+// Owned by one scan worker. Keep only classifications from the previous pass.
+class ProcessScanner {
+public:
+    ProcessReport scan();
+private:
+    struct Entry {
+        qint64 size;
+        qint64 modified;
+        QString restricted;
+        bool mismatch;
+        bool runtime;
+    };
+    QHash<QString, Entry> cache;
+};

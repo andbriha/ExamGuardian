@@ -28,6 +28,18 @@ class UploadQueueTest : public QObject {
         return "header." + QString::fromLatin1(claims) + ".signature";
     }
 private slots:
+    void rateLimitedReportsDoNotBlockVideo() {
+        UploadStore queue;
+        queue.evidenceTokens.insert("1", "token");
+        queue.entries.append(QJsonObject{{"kind","event"},{"sessionId","1"}});
+        queue.entries.append(QJsonObject{{"kind","finalize"},{"sessionId","1"}});
+        queue.entries.append(QJsonObject{{"sessionId","1"},{"chunkIndex",1}});
+        QCOMPARE(queue.nextUpload({}, true), 2);
+        queue.entries.removeAt(2);
+        QCOMPARE(queue.nextUpload({}, true), -1);
+        QCOMPARE(queue.nextUpload({}), 0);
+    }
+
     void timelineRetriesAfterConnectionLossWithoutNewActivity() {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));

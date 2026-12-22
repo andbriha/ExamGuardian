@@ -1,59 +1,60 @@
 #include "process_scanner.h"
-#include <QCryptographicHash>
-#include <QFile>
-#include <QJsonDocument>
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QCoreApplication>
+#include "virtualization_runtime.h"
+#include <QDateTime>
 #include <QDir>
-#include <QDebug>
 #include <QFileInfo>
-#include <QStandardPaths>
-#include <QtConcurrent/QtConcurrent>
+#include <QFile>
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <tlhelp32.h>
-#include <psapi.h>
 #include <winver.h>
-#endif
+#include <wintrust.h>
+#include <softpub.h>
+#include <wtsapi32.h>
 
-ProcessScanner::ProcessScanner(QObject *parent) : QObject(parent) {}
-
-QString ProcessScanner::calculateFileHash(const QString &filePath) {
-    QFileInfo fileInfo(filePath);
-    if (!fileInfo.exists()) return "N/A";
-
-    QDateTime modifiedTime = fileInfo.lastModified();
-
-    if (m_hashCache.contains(filePath)) {
-        if (m_hashCache[filePath].lastModified == modifiedTime) {
-            return m_hashCache[filePath].hash;
-        }
-    }
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) return "N/A";
-
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (hash.addData(&file)) {
-        QString result = hash.result().toHex();
-        m_hashCache[filePath] = {result, modifiedTime};
-        return result;
-    }
-    return "Error";
+namespace {
+bool checkRemoteSession(ProcessReport &report) {
+    LPWSTR data = nullptr;
+    DWORD bytes = 0;
+    const bool ok = WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+        WTSClientProtocolType, &data, &bytes) && data && bytes >= sizeof(USHORT);
+    if (ok) report.remote = *reinterpret_cast<const USHORT *>(data) == 2;
+    if (data) WTSFreeMemory(data);
+    return ok;
 }
 
-QString ProcessScanner::getPeInternalName(const QString &filePath) {
-#ifdef Q_OS_WIN
+// No UI or network retrieval. An unavailable trust chain is not a violation.
+bool trustedSignature(const QString &path) {
+    const auto fileName = path.toStdWString();
+    WINTRUST_FILE_INFO file{};
+    file.cbStruct = sizeof(file);
+    file.pcwszFilePath = fileName.c_str();
+    WINTRUST_DATA data{};
+    data.cbStruct = sizeof(data);
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &file;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE;
+    GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    const LONG result = WinVerifyTrust(nullptr, &policy, &data);
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(nullptr, &policy, &data);
+    return result == ERROR_SUCCESS;
+}
+
+QStringList identityFields(const QString &filePath) {
     std::wstring wPath = filePath.toStdWString();
     DWORD handle = 0;
     DWORD size = GetFileVersionInfoSizeW(wPath.c_str(), &handle);
-    if (size == 0) return "";
+    if (!size || size > 1024 * 1024) return {};
 
     QByteArray buffer(size, 0);
     if (!GetFileVersionInfoW(wPath.c_str(), handle, size, buffer.data())) {
-        return "";
+        return {};
     }
 
     struct LANGANDCODEPAGE {
@@ -62,251 +63,154 @@ QString ProcessScanner::getPeInternalName(const QString &filePath) {
     } *lpTranslate;
 
     UINT cbTranslate = 0;
-    if (!VerQueryValueW(buffer.data(), L"\\VarFileInfo\\Translation", (LPVOID*)&lpTranslate, &cbTranslate) || cbTranslate == 0) {
-        return "";
+    if (!VerQueryValueW(buffer.data(), L"\\VarFileInfo\\Translation", (LPVOID*)&lpTranslate, &cbTranslate) || cbTranslate < sizeof(LANGANDCODEPAGE)) {
+        return {};
     }
 
     wchar_t subBlock[128];
     LPVOID lpBuffer = nullptr;
     UINT dwBytes = 0;
-    QString combined;
+    QStringList fieldsFound;
 
-    // Check fields: FileDescription, ProductName, OriginalFilename, CompanyName
-    const wchar_t* fields[] = { L"FileDescription", L"ProductName", L"OriginalFilename", L"CompanyName" };
+    // Check fields: FileDescription, ProductName, OriginalFilename
+    const wchar_t* fields[] = { L"FileDescription", L"ProductName", L"OriginalFilename" };
     for (const wchar_t* field : fields) {
-        swprintf_s(subBlock, L"\\StringFileInfo\\%04x%04x\\%s",
+        swprintf_s(subBlock, L"\\StringFileInfo\\%04x%04x\\%ls",
                    lpTranslate[0].wLanguage, lpTranslate[0].wCodePage, field);
         if (VerQueryValueW(buffer.data(), subBlock, &lpBuffer, &dwBytes) && dwBytes > 0) {
-            combined += " " + QString::fromWCharArray((const wchar_t*)lpBuffer);
+            fieldsFound << QString::fromWCharArray(static_cast<const wchar_t*>(lpBuffer), int(dwBytes)-1).trimmed().toLower();
         }
     }
 
-    return combined.toLower().trimmed();
-#else
-    Q_UNUSED(filePath);
-    return "";
-#endif
+    return fieldsFound;
 }
 
-bool ProcessScanner::isPathSpoofed(const QString &processName, const QString &fullPath) {
-    QString pLower = processName.toLower();
-    QString pathLower = fullPath.toLower().replace("/", "\\");
-
-    // Critical Windows system processes, that must run ONLY from System32 or Windows
-    QStringList systemProcesses = {
-        "svchost.exe", "csrss.exe", "lsass.exe", "services.exe",
-        "winlogon.exe", "smss.exe", "taskhostw.exe", "conhost.exe",
-        "dwm.exe", "sihost.exe"
-    };
-
-    if (systemProcesses.contains(pLower)) {
-        if (!pathLower.contains("\\windows\\system32\\") &&
-            !pathLower.contains("\\windows\\syswow64\\") &&
-            !pathLower.contains("\\windows\\systemapps\\")) {
-            return true; // The process impersonates a system process but runs from a user folder!
-        }
-    }
-
-    // Processes with spoofed names running from Temp, Downloads etc
-    if (pathLower.contains("\\appdata\\local\\temp\\") || pathLower.contains("\\downloads\\")) {
-        if (pLower == "explorer.exe" || pLower == "calculator.exe" || pLower == "notepad.exe") {
-            return true;
-        }
-    }
-
-    return false;
+bool unexpectedSystemPath(const QString &name, const QString &path) {
+    static const QStringList critical = {"svchost.exe","csrss.exe","lsass.exe","services.exe",
+        "winlogon.exe","smss.exe","taskhostw.exe","conhost.exe","dwm.exe","sihost.exe"};
+    if (!critical.contains(name)) return false;
+    static const QString windows = [] {
+        wchar_t dir[MAX_PATH]{};
+        const auto length = GetWindowsDirectoryW(dir, MAX_PATH);
+        return length && length < MAX_PATH ? QDir::fromNativeSeparators(QString::fromWCharArray(dir)).toLower() : QString();
+    }();
+    if (windows.isEmpty()) return false;
+    const auto parent = QFileInfo(path).absolutePath().toLower();
+    return parent != windows + "/system32" && parent != windows + "/syswow64";
 }
 
-void ProcessScanner::requestSnapshotAsync() {
-    QFuture<QVariantList> future = QtConcurrent::run(&ProcessScanner::buildProcessSnapshot, this);
-
-    QFutureWatcher<QVariantList> *watcher = new QFutureWatcher<QVariantList>(this);
-    connect(watcher, &QFutureWatcher<QVariantList>::finished, this, [this, watcher]() {
-        emit snapshotReady(watcher->result());
-        watcher->deleteLater();
-    });
-
-    watcher->setFuture(future);
-}
-
-QVariantList ProcessScanner::buildProcessSnapshot() {
-    QVariantList processes;
-
-#ifdef Q_OS_WIN
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (hSnapshot == INVALID_HANDLE_VALUE) return processes;
-
-    PROCESSENTRY32W pe;
-    pe.dwSize = sizeof(PROCESSENTRY32W);
-
-    if (Process32FirstW(hSnapshot, &pe)) {
-        do {
-            QVariantMap details;
-            QString name = QString::fromWCharArray(pe.szExeFile);
-
-            HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
-            if (hProcess) {
-                wchar_t path[MAX_PATH];
-                DWORD size = MAX_PATH;
-                if (QueryFullProcessImageNameW(hProcess, 0, path, &size)) {
-                    QString fullPath = QString::fromWCharArray(path);
-                    details["name"] = name;
-                    details["path"] = fullPath;
-                    details["hash"] = calculateFileHash(fullPath);
-                    details["spoofed"] = isPathSpoofed(name, fullPath);
-                }
-                CloseHandle(hProcess);
-            }
-            if (!details.isEmpty()) processes.append(details);
-        } while (Process32NextW(hSnapshot, &pe));
-    }
-    CloseHandle(hSnapshot);
-#elif defined(Q_OS_LINUX)
-    for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        bool numeric = false; pid.toUInt(&numeric); if (!numeric) continue;
-        const auto path = QFileInfo("/proc/" + pid + "/exe").symLinkTarget();
-        if (path.isEmpty()) continue;
-        processes.append(QVariantMap{{"name", QFileInfo(path).fileName()}, {"path", path}, {"hash", calculateFileHash(path)}});
-    }
-#endif
-
-    return processes;
-}
-
-bool ProcessScanner::saveSnapshotToFile(const QVariantList &snapshot) {
-    QJsonArray jsonArray = QJsonArray::fromVariantList(snapshot);
-    QJsonDocument doc(jsonArray);
-
-    QString filePath = QCoreApplication::applicationDirPath() + "/exam_protocol.json";
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        qDebug() << "Failed to create file:" << filePath;
-        return false;
-    }
-
-    file.write(doc.toJson(QJsonDocument::Indented));
-    file.close();
-    qDebug() << "Process protocol saved at:" << filePath;
-    return true;
-}
-
-QStringList ProcessScanner::getSuspiciousProcesses() {
-    QStringList foundApps;
-#ifdef Q_OS_LINUX
-    const QStringList blocked = {"discord", "telegram-desktop", "telegram", "anydesk", "teamviewer", "obs", "obs-studio", "rustdesk", "zoom", "slack", "skype", "vncviewer", "wireshark"};
-    for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        bool numeric = false; pid.toUInt(&numeric); if (!numeric) continue;
-        QFile nameFile("/proc/" + pid + "/comm");
-        if (!nameFile.open(QIODevice::ReadOnly)) continue;
-        const auto name = QString::fromUtf8(nameFile.readAll()).trimmed().toLower();
-        const auto executable = QFileInfo("/proc/" + pid + "/exe").symLinkTarget();
-        if (blocked.contains(name) || blocked.contains(QFileInfo(executable).fileName().toLower())) {
-            if (!foundApps.contains(name)) foundApps.append(name);
-        }
-    }
-#endif
-
-#ifdef Q_OS_WIN
-    QStringList blacklistNames = {
+QString restrictedApp(const QString &name) {
+    static const QStringList blocked = {
         // Messengers
         "telegram.exe", "discord.exe", "skype.exe", "viber.exe", "whatsapp.exe",
-        "teams.exe", "slack.exe", "zoom.exe",
+        "teams.exe", "ms-teams.exe", "slack.exe", "zoom.exe",
         // Remote control
         "teamviewer.exe", "anydesk.exe", "radmin.exe", "rustdesk.exe",
         "vncviewer.exe", "ammyy.exe", "parsec.exe", "sunloginclient.exe",
         // Screen recording
-        "obs64.exe", "obs32.exe", "fraps.exe", "bandicam.exe", "action.exe", "camtasia.exe",
+        "obs64.exe", "obs32.exe", "fraps.exe", "bandicam.exe", "camtasia.exe",
         // Analysis and cheating utilities
         "cheatengine.exe", "x64dbg.exe", "ida64.exe", "wireshark.exe",
         "httpdebugger.exe", "fiddler.exe", "charles.exe", "procexp.exe", "processhacker.exe"
     };
 
-    // Keywords in PE file signatures/descriptions
-    QStringList peSignatureKeywords = {
-        "discord", "telegram", "anydesk", "teamviewer", "skype",
-        "viber", "whatsapp", "obs studio", "wireshark", "cheat engine",
-        "rustdesk", "radmin"
-    };
-
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (hSnapshot == INVALID_HANDLE_VALUE) return foundApps;
-
-    PROCESSENTRY32W pe;
-    pe.dwSize = sizeof(PROCESSENTRY32W);
-
-    if (Process32FirstW(hSnapshot, &pe)) {
-        do {
-            QString processName = QString::fromWCharArray(pe.szExeFile).toLower();
-            QString fullPath;
-
-            HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
-            if (hProcess) {
-                wchar_t path[MAX_PATH];
-                DWORD size = MAX_PATH;
-                if (QueryFullProcessImageNameW(hProcess, 0, path, &size)) {
-                    fullPath = QString::fromWCharArray(path);
-                }
-                CloseHandle(hProcess);
-            }
-
-            // 1. Check by filename
-            if (blacklistNames.contains(processName) && !foundApps.contains(processName)) {
-                foundApps.append(processName);
-                continue;
-            }
-
-            // 2. If the student renamed the file, check its internal PE-signature and product name!
-            if (!fullPath.isEmpty()) {
-                QString peInfo = getPeInternalName(fullPath);
-                for (const QString &kw : peSignatureKeywords) {
-                    if (peInfo.contains(kw)) {
-                        QString detectedEntry = QString("%1 (renamed %2)").arg(processName, kw);
-                        if (!foundApps.contains(detectedEntry)) {
-                            foundApps.append(detectedEntry);
-                        }
-                        break;
-                    }
-                }
-            }
-
-        } while (Process32NextW(hSnapshot, &pe));
-    }
-    CloseHandle(hSnapshot);
-#endif
-
-    return foundApps;
+    return blocked.contains(name) ? name : QString();
 }
 
-QStringList ProcessScanner::getSpoofedProcesses() {
-    QStringList spoofedList;
-
-#ifdef Q_OS_WIN
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (hSnapshot == INVALID_HANDLE_VALUE) return spoofedList;
-
-    PROCESSENTRY32W pe;
-    pe.dwSize = sizeof(PROCESSENTRY32W);
-
-    if (Process32FirstW(hSnapshot, &pe)) {
-        do {
-            QString name = QString::fromWCharArray(pe.szExeFile);
-            HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
-            if (hProcess) {
-                wchar_t path[MAX_PATH];
-                DWORD size = MAX_PATH;
-                if (QueryFullProcessImageNameW(hProcess, 0, path, &size)) {
-                    QString fullPath = QString::fromWCharArray(path);
-                    if (isPathSpoofed(name, fullPath)) {
-                        spoofedList.append(QString("%1 [path: %2]").arg(name, fullPath));
-                    }
-                }
-                CloseHandle(hProcess);
-            }
-        } while (Process32NextW(hSnapshot, &pe));
+void inspectFile(const QString &path, const QString &name, QString &restricted, bool &mismatch, bool &runtime) {
+    const bool unexpected = unexpectedSystemPath(name, path);
+    if (!unexpected && (!restricted.isEmpty() || runtime)) return;
+    const auto fields = identityFields(path);
+    static const QHash<QString,QString> products = {
+        {"obs studio","obs64.exe"}, {"discord","discord.exe"}, {"telegram desktop","telegram.exe"},
+        {"anydesk","anydesk.exe"}, {"teamviewer","teamviewer.exe"}, {"rustdesk","rustdesk.exe"}
+    };
+    QString match;
+    bool vm = false;
+    for (const auto &field : fields) {
+        if (match.isEmpty()) match = products.value(field, restrictedApp(field));
+        vm |= isVirtualizationRuntimeProcess(field);
     }
-    CloseHandle(hSnapshot);
+    if (unexpected || !match.isEmpty() || vm) {
+        const bool trusted = trustedSignature(path);
+        mismatch = unexpected && !trusted;
+        // Unverified product strings alone do not establish application identity.
+        if (trusted && !match.isEmpty()) restricted = match;
+        if (trusted && vm) runtime = true;
+    }
+}
+}
 #endif
 
-    return spoofedList;
+ProcessReport ProcessScanner::scan() {
+    ProcessReport report;
+#ifdef Q_OS_WIN
+    const bool sessionKnown = checkRemoteSession(report);
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return report;
+    QHash<QString, Entry> next;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snapshot, &pe)) {
+        do {
+            const auto name = QString::fromWCharArray(pe.szExeFile).toLower();
+            QString app = restrictedApp(name);
+            bool runtime = isVirtualizationRuntimeProcess(name);
+            bool mismatch = false;
+            // Protected system processes can be inaccessible even on a healthy PC.
+            if (HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
+                wchar_t buffer[32768];
+                DWORD length = 32768;
+                const bool ok = QueryFullProcessImageNameW(handle, 0, buffer, &length);
+                CloseHandle(handle);
+                if (ok) {
+                    const QString path = QString::fromWCharArray(buffer, int(length));
+                    auto it = next.constFind(path);
+                    if (it == next.cend()) {
+                        const QFileInfo info(path);
+                        const auto size = info.size();
+                        const auto modified = info.lastModified().toMSecsSinceEpoch();
+                        const auto previous = cache.constFind(path);
+                        if (previous != cache.cend() && previous->size == size && previous->modified == modified) {
+                            it = next.insert(path, *previous);
+                        } else {
+                            ++report.inspectedFiles;
+                            inspectFile(path, name, app, mismatch, runtime);
+                            it = next.insert(path, Entry{size, modified, app, mismatch, runtime});
+                        }
+                    }
+                    app = it->restricted;
+                    mismatch = it->mismatch;
+                    runtime = it->runtime;
+                }
+            }
+            if (mismatch) report.mismatches << name;
+            if (!app.isEmpty()) report.restricted << app;
+            report.runtime |= runtime;
+        } while (Process32NextW(snapshot, &pe));
+        report.complete = GetLastError() == ERROR_NO_MORE_FILES && sessionKnown;
+    }
+    CloseHandle(snapshot);
+    cache.swap(next);
+#elif defined(Q_OS_LINUX)
+    static const QStringList blocked = {"discord","telegram-desktop","telegram","anydesk","teamviewer",
+        "obs","obs-studio","rustdesk","zoom","slack","skype","vncviewer","wireshark"};
+    for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        pid.toUInt(&numeric);
+        if (!numeric) continue;
+        QFile comm("/proc/" + pid + "/comm");
+        if (!comm.open(QIODevice::ReadOnly)) continue;
+        report.complete = true;
+        const auto name = QString::fromUtf8(comm.readAll()).trimmed().toLower();
+        const auto exe = QFileInfo(QFileInfo("/proc/" + pid + "/exe").symLinkTarget()).fileName().toLower();
+        if (blocked.contains(name)) report.restricted << name;
+        else if (blocked.contains(exe)) report.restricted << exe;
+        report.runtime |= isVirtualizationRuntimeProcess(name) || isVirtualizationRuntimeProcess(exe);
+    }
+#endif
+    report.restricted.removeDuplicates();
+    report.mismatches.removeDuplicates();
+    report.restricted.sort();
+    return report;
 }

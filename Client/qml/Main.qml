@@ -105,7 +105,10 @@ ApplicationWindow {
         onFailed: function(message) { session.recordingError(message) }
     }
 
+    readonly property string environmentPause: environment.pauseReason
+    readonly property string environmentAdvice: environment.advice
     EnvironmentMonitor {
+        id: environment
         processes: ProcessVM
         exam: ExamVM
         running: session.active
@@ -115,7 +118,6 @@ ApplicationWindow {
         id: session
         media: MediaVM
         exam: ExamVM
-        processes: ProcessVM
         cameraRecorder: capture.cameraRecorder
         deskRecorder: capture.deskRecorder
         screenRecorder: capture.screenRecorder
@@ -166,6 +168,7 @@ ApplicationWindow {
             onExamSelected: function(faceId, deskId) {
                 capture.faceId = faceId
                 capture.deskId = deskId
+                ProcessVM.setDeskCamera(deskId)
                 stackView.push(processCheckComponent)
             }
         }
@@ -187,12 +190,24 @@ ApplicationWindow {
     Component {
         id: mediaCheckComponent
         MediaCheckScreen {
+            id: verification
             preview: capture
+            property bool finalCheck: false
             onMediaCheckPassed: {
-                ExamVM.setDeskCameraReady(capture.deskReady)
+                finalCheck = true
+                progressHint = qsTr("Checking your device before starting…")
                 ProcessVM.runFullScan()
-                if (!ProcessVM.isEnvironmentSafe) { stackView.push(processCheckComponent); return }
-                stackView.push(examComponent)
+            }
+            Connections {
+                target: ProcessVM
+                function onScanCompleted() {
+                    if (!verification.finalCheck) return
+                    verification.finalCheck = false
+                    if (verification.StackView.status !== StackView.Active) return
+                    if (!ProcessVM.isEnvironmentSafe) { stackView.push(processCheckComponent); return }
+                    ExamVM.setDeskCameraReady(capture.deskReady)
+                    stackView.push(examComponent)
+                }
             }
         }
     }

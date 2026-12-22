@@ -46,16 +46,17 @@ public class ViolationAlertService : IViolationAlertService
         return violations.Select(MapToDto);
     }
 
-    public async Task<ViolationAlertDto> CreateAsync(CreateViolationDto dto)
+    public async Task<ViolationAlertDto> CreateAsync(CreateViolationDto dto, bool fromClient = false)
     {
+        if (fromClient) ClientObservation.Normalize(dto);
         if (string.IsNullOrWhiteSpace(dto.ViolationType) || dto.ViolationType.Length > 50 || !double.IsFinite(dto.Confidence) || dto.Confidence is < 0 or > 1 || dto.RelativeTimestampSeconds < 0 || dto.RelativeTimestampSeconds > 86400 || dto.Metadata?.Length > 16000)
             throw new ArgumentException("Invalid observation.");
         await using var transaction = await _db.Database.BeginTransactionAsync();
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{dto.ExamSessionId})");
         if (dto.EventId != Guid.Empty && await _db.Violations.FirstOrDefaultAsync(v => v.EventId == dto.EventId) is { } existing)
         {
-            if (existing.ExamSessionId != dto.ExamSessionId || existing.ViolationType != dto.ViolationType) throw new ArgumentException("Event id belongs to another observation.");
-            if (ObservationPolicy.EpisodeRevision(dto.Metadata) > ObservationPolicy.EpisodeRevision(existing.Metadata))
+            if (existing.ExamSessionId != dto.ExamSessionId || existing.ViolationType != dto.ViolationType && !(fromClient && existing.ViolationType == ClientObservation.Overflow)) throw new ArgumentException("Event id belongs to another observation.");
+            if (!fromClient && ObservationPolicy.EpisodeRevision(dto.Metadata) > ObservationPolicy.EpisodeRevision(existing.Metadata))
             {
                 existing.Metadata = dto.Metadata;
                 existing.Confidence = dto.Confidence;
@@ -69,14 +70,30 @@ public class ViolationAlertService : IViolationAlertService
             }
             await transaction.CommitAsync(); return MapToDto(existing);
         }
-        var sessionsRepo = (IExamSessionRepository)
-            _unitOfWork.Repository<ExamSession>();
-        var violationsRepo = (IViolationAlertRepository)
-            _unitOfWork.Repository<ViolationAlert>();
+        var session = await _db.Sessions.SingleOrDefaultAsync(s => s.Id == dto.ExamSessionId)
+            ?? throw new KeyNotFoundException("Session not found.");
+        if (fromClient)
+        {
+            var elapsed = ((session.EndTime ?? DateTime.UtcNow) - session.StartTime).TotalSeconds;
+            if (dto.RelativeTimestampSeconds > elapsed + 5 || session.EvidenceStatus == "Expired")
+                throw new ArgumentException("Report outside the attempt.");
 
-        var session = await sessionsRepo.GetByIdAsync(dto.ExamSessionId)
-            ?? throw new KeyNotFoundException(
-                $"Session {dto.ExamSessionId} was not found.");
+            // The session lock serializes this bound across API instances and restarts.
+            // Use event time so separate episodes can still arrive in one offline batch.
+            var reports = _db.Violations.AsNoTracking().Where(v => v.ExamSessionId == dto.ExamSessionId);
+            var bucket = dto.RelativeTimestampSeconds / 15;
+            var same = await reports.FirstOrDefaultAsync(v => v.ViolationType == dto.ViolationType &&
+                v.RelativeTimestampSeconds / 15 == bucket);
+            if (same != null) return MapToDto(same);
+
+            if (await reports.CountAsync(v => ClientObservation.Types.Contains(v.ViolationType)) >= ClientObservation.MaxPerAttempt)
+            {
+                var limit = await reports.FirstOrDefaultAsync(v => v.ViolationType == ClientObservation.Overflow);
+                if (limit != null) return MapToDto(limit);
+                dto.ViolationType = ClientObservation.Overflow;
+                dto.Metadata = null;
+            }
+        }
 
         var violation = new ViolationAlert
         {
@@ -92,8 +109,8 @@ public class ViolationAlertService : IViolationAlertService
         };
 
         session.ReopenReview();
-        await violationsRepo.AddAsync(violation);
-        await _unitOfWork.CompleteAsync();
+        _db.Violations.Add(violation);
+        await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
         return MapToDto(violation);

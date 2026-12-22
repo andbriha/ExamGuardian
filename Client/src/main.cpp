@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <cstdio>
 #include "process_viewmodel.h"
+#include "environment_detector.h"
 #include "media_viewmodel.h"
 #include "exam_viewmodel.h"
 #ifdef EXAMGUARDIAN_DEVELOPMENT
@@ -44,7 +45,7 @@ int main(int argc, char *argv[])
 
     if (app.arguments().contains("--check-virtualization")) {
         EnvironmentDetector detector;
-        const bool blocked = detector.isVirtualMachine();
+        const bool blocked = detector.isVirtualMachine() || ProcessScanner().scan().runtime;
         const auto report = QJsonDocument(QJsonObject{{"blocked", blocked}, {"details", detector.getVmDetails()}}).toJson(QJsonDocument::Compact);
         std::printf("%s\n", report.constData());
         return 0;

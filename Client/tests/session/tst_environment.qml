@@ -9,7 +9,13 @@ TestCase {
     property var virtualCameras: []
     property var spoofedProcesses: []
     property bool isVmDetected: true
-    property string vmDetails: "Probe incomplete"
+    signal scanCompleted()
+    property bool incomplete: false
+    property bool remoteSession: false
+    property bool activeRuntime: false
+    property string pauseReason: ""
+    property string advice: ""
+    function poll() { scanCompleted() }
     property bool multipleMonitors: false
     property var reports: []
     function reportProhibitedProcess(app) { reports.push(app) }
@@ -17,6 +23,38 @@ TestCase {
 
     EnvironmentMonitor { id: monitor; processes: test; exam: test }
 
+    function init() {
+        monitor.running = false
+        monitor.previous = ({})
+        monitor.pauseReason = ""
+        monitor.failures = 0
+        reports = []
+        incomplete = multipleMonitors = remoteSession = false
+        suspiciousApps = ["App A"]
+        pauseReason = ""
+        isVmDetected = true
+    }
+    function test_pauseAndRestore() {
+        suspiciousApps = []
+        isVmDetected = false
+        remoteSession = true
+        pauseReason = "Use local session"
+        monitor.running = true
+        tryCompare(monitor, "pauseReason", pauseReason)
+        incomplete = true
+        remoteSession = false
+        pauseReason = ""
+        scanCompleted()
+        scanCompleted()
+        scanCompleted()
+        verify(monitor.pauseReason.length > 0)
+        incomplete = false
+        scanCompleted()
+        scanCompleted()
+        compare(monitor.pauseReason, "")
+        compare(reports, ["remote_session", "environment_unavailable", "environment_restored"])
+        monitor.running = false
+    }
     function test_independentEpisodes() {
         monitor.reportChanges()
         monitor.reportChanges()

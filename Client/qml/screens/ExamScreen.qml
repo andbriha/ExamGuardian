@@ -147,7 +147,24 @@ Page {
         interval: 300000
         onTriggered: if (root.totalSeconds <= 0) mainWindow.exitExamMode()
     }
-    readonly property bool showQuestions: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
+    readonly property bool inProgress: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
+    readonly property string pauseReason: mainWindow.environmentPause || ""
+    readonly property bool showQuestions: inProgress && !pauseReason
+    readonly property bool canSubmit: inProgress && !root.submitting
+    onPauseReasonChanged: {
+        if (!inProgress) return
+        if (pauseReason) {
+            stopAudio()
+            timeline.checking = false
+            ExamVM.saveAnswers(root.answers)
+        }
+        if (ExamVM.recordQuestionActivity && root.currentQuestion) {
+            timeline.append({time: ExamVM.elapsedSeconds(), question: root.currentIndex + 1,
+                activity: pauseReason ? "inputPaused" : "inputResumed", state:"activity",
+                aspect:1, promptTop:0, promptBottom:0, scroll:0, calibration:0})
+            timeline.flush()
+        }
+    }
     readonly property bool canAnswer: showQuestions && !root.submitting
     Timer {
         id: deadlineRetry
@@ -233,7 +250,7 @@ Page {
     }
 
     Timer { id: saveDelay; interval: 10000; onTriggered: root.saveStatus = "Could not confirm that answers were saved. Check your connection; the client is retrying." }
-    Timer { interval: 5000; repeat: true; running: root.showQuestions; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
+    Timer { interval: 5000; repeat: true; running: root.inProgress; onTriggered: { ExamVM.saveAnswers(root.answers); ExamVM.heartbeat() } }
     Component.onCompleted: {
         ExamVM.loadExam()
     }
@@ -373,12 +390,24 @@ Page {
                 AppButton {
                     text: "Finish exam"
                     destructive: true
-                    enabled: root.canAnswer
+                    enabled: root.canSubmit
                     onClicked: confirmDialog.open()
                 }
             }
         }
 
+        Label {
+            Layout.fillWidth: true
+            visible: root.inProgress && text.length > 0
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            padding: 12
+            color: "#824300"
+            background: Rectangle { color: "#fff3d8"; radius: 8 }
+            text: root.pauseReason
+                ? qsTr("Input paused. %1 The clock and recording continue. You can submit your existing answers.").arg(root.pauseReason)
+                : (mainWindow.environmentAdvice || "")
+        }
         Label { text: mainWindow.technicalStatus; visible: text.length > 0; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: "The camera is not sending frames. Check the connection; your answers are saved separately."; visible: mainWindow.cameraNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Label { text: "Microphone unavailable. Check the connection and recording permission; contact your teacher if needed."; visible: mainWindow.microphoneNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -671,7 +700,7 @@ Page {
                     text: qsTr("Submit exam")
                     symbol: "check"
                     highlighted: true
-                    enabled: root.canAnswer
+                    enabled: root.canSubmit
                     onClicked: {
                         confirmDialog.close()
                         root.submitExam()

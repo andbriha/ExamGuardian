@@ -40,10 +40,8 @@ TestCase {
             screenRecorder: Recorder {}
             exam: attempt
             media: attempt
-            processes: attempt
             function elapsedSeconds() { return 7.5 }
             function prepareRecording() { requests++ }
-            function runFullScan() {}
             function setKeyBlock(enabled) { locked = enabled; return true }
             function startContinuousProctoring(offset) { proctoring++ }
             function stopContinuousProctoring() { proctoring-- }

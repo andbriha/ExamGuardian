@@ -42,6 +42,7 @@ class CoreApiClient : public QObject {
     RecordingRecovery m_recovery;
     QHash<QString, int> m_startingIndices;
     QSet<QString> m_deferredManifests;
+    QTimer m_eventRetry;
     QTimer m_timelineRetry;
     int m_timelineRetrySeconds = 1;
     void retryUpload(int httpStatus);

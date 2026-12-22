@@ -5,7 +5,6 @@ QtObject {
 
     required property var media
     required property var exam
-    required property var processes
     required property var cameraRecorder
     required property var deskRecorder
     required property var screenRecorder
@@ -84,7 +83,6 @@ QtObject {
             failed(qsTr("Could not prepare desk recording. Contact your instructor."))
             return
         }
-        processes.runFullScan()
         if (!exam.setKeyBlock(true)) {
             phase = ExamSession.Idle
             return

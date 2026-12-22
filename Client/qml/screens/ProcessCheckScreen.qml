@@ -8,18 +8,15 @@ Page {
 
     background: Rectangle { color: "#f3f6fa" }
 
-    Component.onCompleted: {
-        ProcessVM.runFullScan()
-    }
-
+    property bool continuing: false
+    Component.onCompleted: ProcessVM.runFullScan()
     Connections {
-        enabled: checkPage.StackView.status === StackView.Active || checkPage.StackView.status === StackView.Activating
         target: ProcessVM
-        function onSnapshotReady(snapshot) {
-            ProcessVM.saveSnapshotToFile(snapshot)
-            loadingIndicator.running = false
-            ProcessVM.runFullScan()
-            if (ProcessVM.isEnvironmentSafe) checkPage.proceedToExam([])
+        function onScanCompleted() {
+            if (!checkPage.continuing) return
+            checkPage.continuing = false
+            if (checkPage.StackView.status === StackView.Active && ProcessVM.isEnvironmentSafe)
+                checkPage.proceedToExam([])
         }
     }
 
@@ -37,7 +34,7 @@ Page {
             StageHeading { step: 2; title: qsTr("System checks"); symbol: "shield" }
 
             Label {
-                text: "Before the exam, the system automatically checks process integrity, prohibited programs and absence of virtualization."
+                text: "We check running apps, virtual machines, selected cameras and displays. Your full list of programs stays off disk and is never sent to the teacher."
                 font.pixelSize: 13
                 color: "#64748B"
                 wrapMode: Text.Wrap
@@ -51,6 +48,7 @@ Page {
                 color: "white"
                 radius: 10
                 border.color: "#E2E8F0"
+                visible: !ProcessVM.scanning && !ProcessVM.incomplete
                 Layout.preferredHeight: checklistCol.implicitHeight + 24
 
                 ColumnLayout {
@@ -90,7 +88,7 @@ Page {
                             tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Process disguise detection (Anti-Spoofing / SHA-256):"
+                            text: "System program identity:"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
@@ -107,21 +105,21 @@ Page {
                     RowLayout {
                         spacing: 10
                         AppIcon {
-                            readonly property bool clear: !ProcessVM.isVmDetected
+                            readonly property bool clear: !ProcessVM.isVmDetected && !ProcessVM.activeRuntime
                             symbol: clear ? "check" : "alert"
                             tint: clear ? "#08766d" : "#b42336"
                         }
                         Label {
-                            text: "Virtualization / containers (VM, Hyper-V, Docker, WSL):"
+                            text: "Virtual machine or guest runtime:"
                             font.bold: true
                             font.pixelSize: 13
                             color: "#1E293B"
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: !ProcessVM.isVmDetected ? "Not detected" : "Admission blocked"
+                            text: !ProcessVM.isVmDetected && !ProcessVM.activeRuntime ? "Not detected" : "Admission blocked"
                             font.bold: true
-                            color: !ProcessVM.isVmDetected ? "#16A34A" : "#DC2626"
+                            color: !ProcessVM.isVmDetected && !ProcessVM.activeRuntime ? "#16A34A" : "#DC2626"
                         }
                     }
 
@@ -174,7 +172,7 @@ Page {
             // Red warning block when issues exist
             Rectangle {
                 Layout.fillWidth: true
-                visible: !ProcessVM.isEnvironmentSafe
+                visible: !ProcessVM.scanning && !ProcessVM.isEnvironmentSafe
                 color: "#FEF2F2"
                 radius: 10
                 border.color: "#FECACA"
@@ -207,7 +205,7 @@ Page {
                     Repeater {
                         model: ProcessVM.spoofedProcesses
                         delegate: Label {
-                            text: "• Suspicious disguised process detected: " + modelData
+                            text: "• Could not verify system program: " + modelData
                             color: "#991B1B"
                             font.pixelSize: 13
                         }
@@ -216,13 +214,28 @@ Page {
                     // Warning about VM
                     Label {
                         visible: ProcessVM.isVmDetected
-                        text: "• Virtualization is active or the check has not completed: " + ProcessVM.vmDetails
+                        text: "• Use a physical computer for this exam."
                         color: "#991B1B"
                         font.pixelSize: 13
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
+                    Label {
+                        visible: ProcessVM.activeRuntime
+                        text: qsTr("Stop the running virtual machine and check again.")
+                        color: "#991b1b"
+                    }
+                    Label {
+                        visible: ProcessVM.remoteSession
+                        text: qsTr("Sign in locally instead of using Remote Desktop.")
+                        color: "#991b1b"
+                    }
+                    Label {
+                        visible: ProcessVM.incomplete
+                        text: qsTr("The system check did not complete. Retry or contact support.")
+                        color: "#991b1b"
+                    }
                     // Virtual camera warning
                     Repeater {
                         model: ProcessVM.virtualCameras
@@ -242,7 +255,7 @@ Page {
                     }
 
                     Label {
-                        text: "Close the listed programs and virtualization services. Active Hyper-V/VBS also blocks admission. Run the check again after resolving the issues."
+                        text: "Check again after resolving the issues. Keep Windows security features enabled."
                         font.pixelSize: 12
                         font.bold: true
                         color: "#B91C1C"
@@ -253,7 +266,7 @@ Page {
             // Successful check block
             Rectangle {
                 Layout.fillWidth: true
-                visible: ProcessVM.isEnvironmentSafe
+                visible: !ProcessVM.scanning && ProcessVM.isEnvironmentSafe
                 color: "#ECFDF5"
                 radius: 10
                 border.color: "#A7F3D0"
@@ -278,12 +291,13 @@ Page {
                 text: qsTr("Check again")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
+                enabled: !ProcessVM.scanning
                 onClicked: ProcessVM.runFullScan()
             }
 
             BusyIndicator {
                 id: loadingIndicator
-                running: false
+                running: ProcessVM.scanning
                 visible: running
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -300,8 +314,8 @@ Page {
                 text: enabled ? qsTr("Review exam rules") : qsTr("Resolve the issues to continue")
 
                 onClicked: {
-                    loadingIndicator.running = true
-                    ProcessVM.requestProcessSnapshot()
+                    checkPage.continuing = true
+                    ProcessVM.runFullScan()
                 }
             }
 

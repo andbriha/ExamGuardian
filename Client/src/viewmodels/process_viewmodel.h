@@ -1,57 +1,64 @@
 #pragma once
+#include <QFutureWatcher>
+#include <QElapsedTimer>
 #include <QObject>
-#include <QStringList>
-#include <QVariantList>
+#include <QTimer>
+#include <memory>
 #include "process_scanner.h"
-#include "environment_detector.h"
-#include "core_api_client.h"
+
+struct EnvironmentScan {
+    ProcessReport processes;
+    bool guest = false;
+};
 
 class ProcessViewModel : public QObject {
     Q_OBJECT
-
+    Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(bool isEnvironmentSafe READ isEnvironmentSafe NOTIFY scanCompleted)
     Q_PROPERTY(QStringList suspiciousApps READ suspiciousApps NOTIFY scanCompleted)
     Q_PROPERTY(QStringList spoofedProcesses READ spoofedProcesses NOTIFY scanCompleted)
     Q_PROPERTY(bool isVmDetected READ isVmDetected NOTIFY scanCompleted)
-    Q_PROPERTY(QString vmDetails READ vmDetails NOTIFY scanCompleted)
+    Q_PROPERTY(bool activeRuntime READ activeRuntime NOTIFY scanCompleted)
+    Q_PROPERTY(bool remoteSession READ remoteSession NOTIFY scanCompleted)
+    Q_PROPERTY(bool incomplete READ incomplete NOTIFY scanCompleted)
     Q_PROPERTY(QStringList virtualCameras READ virtualCameras NOTIFY scanCompleted)
     Q_PROPERTY(bool multipleMonitors READ multipleMonitors NOTIFY scanCompleted)
-    Q_PROPERTY(QStringList suspiciousAudio READ suspiciousAudio NOTIFY scanCompleted)
+    Q_PROPERTY(QString pauseReason READ pauseReason NOTIFY scanCompleted)
+    Q_PROPERTY(QString advice READ advice NOTIFY scanCompleted)
 
 public:
     explicit ProcessViewModel(QObject *parent = nullptr);
-
     Q_INVOKABLE void runFullScan();
-    Q_INVOKABLE void requestProcessSnapshot();
-    Q_INVOKABLE QStringList getSuspiciousProcesses();
-    Q_INVOKABLE bool saveSnapshotToFile(const QVariantList &snapshot);
-    Q_INVOKABLE void reportSecurityViolation(int sessionId, const QString &violationType, const QString &details);
-
-    bool isEnvironmentSafe() const { return m_isSafe; }
-    QStringList suspiciousApps() const { return m_suspiciousApps; }
-    QStringList spoofedProcesses() const { return m_spoofedProcesses; }
-    bool isVmDetected() const { return m_isVmDetected; }
-    QString vmDetails() const { return m_vmDetails; }
-    QStringList virtualCameras() const { return m_virtualCameras; }
-    bool multipleMonitors() const { return m_multipleMonitors; }
-    QStringList suspiciousAudio() const { return m_suspiciousAudio; }
+    Q_INVOKABLE void poll();
+    Q_INVOKABLE void setDeskCamera(const QString &id) { deskId = id; }
+    bool scanning() const { return busy; }
+    bool isEnvironmentSafe() const { return safe; }
+    QStringList suspiciousApps() const { return result.processes.restricted; }
+    QStringList spoofedProcesses() const { return result.processes.mismatches; }
+    bool isVmDetected() const { return result.guest; }
+    bool activeRuntime() const { return result.processes.runtime; }
+    bool remoteSession() const { return result.processes.remote; }
+    bool incomplete() const { return !result.processes.complete; }
+    QStringList virtualCameras() const { return cameras; }
+    bool multipleMonitors() const { return displays; }
+    QString pauseReason() const { return pause; }
+    QString advice() const { return warning; }
 
 signals:
     void scanCompleted();
-    void snapshotReady(QVariantList snapshot);
-    void securityViolationDetected(const QString &type, const QString &message);
+    void scanningChanged();
 
 private:
-    ProcessScanner      m_scanner;
-    EnvironmentDetector m_envDetector;
-    CoreApiClient       m_coreApi;
-
-    bool        m_isSafe = true;
-    QStringList m_suspiciousApps;
-    QStringList m_spoofedProcesses;
-    bool        m_isVmDetected = false;
-    QString     m_vmDetails;
-    QStringList m_virtualCameras;
-    bool        m_multipleMonitors = false;
-    QStringList m_suspiciousAudio;
+    void start(bool full);
+    void apply();
+    std::shared_ptr<ProcessScanner> scanner = std::make_shared<ProcessScanner>();
+    QFutureWatcher<EnvironmentScan> watcher;
+    QElapsedTimer hardwareAge;
+    EnvironmentScan result;
+    QStringList cameras;
+    QString deskId, pause, warning;
+    bool safe = false;
+    bool busy = false;
+    bool refreshRequested = false;
+    bool displays = false;
 };

@@ -57,7 +57,8 @@ export function questionHistory(journal: Journal): QuestionHistory[] {
   for (const event of journal.events) {
     const question = byNumber.get(event.question);
     if (!question) continue;
-    const gapBefore = event.time - (previous?.time ?? 0) > questionContextSeconds;
+    const gapBefore = previous?.activity === 'inputPaused' || event.activity === 'inputResumed'
+      || event.time - (previous?.time ?? 0) > questionContextSeconds;
     let interval = question.intervals.at(-1);
     if (!interval || previous?.question !== event.question || gapBefore) {
       const returned = !!interval && previous?.question !== event.question;
