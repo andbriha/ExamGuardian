@@ -25,12 +25,14 @@ class ProcessViewModel : public QObject {
     Q_PROPERTY(bool multipleMonitors READ multipleMonitors NOTIFY scanCompleted)
     Q_PROPERTY(QString pauseReason READ pauseReason NOTIFY scanCompleted)
     Q_PROPERTY(QString advice READ advice NOTIFY scanCompleted)
+    Q_PROPERTY(QStringList teacherOverrides READ teacherOverrides NOTIFY teacherOverridesChanged)
 
 public:
     explicit ProcessViewModel(QObject *parent = nullptr);
     Q_INVOKABLE void runFullScan();
     Q_INVOKABLE void poll();
     Q_INVOKABLE void setDeskCamera(const QString &id) { deskId = id; }
+    Q_INVOKABLE void setTeacherOverrides(const QStringList &overrides);
     bool scanning() const { return busy; }
     bool isEnvironmentSafe() const { return safe; }
     QStringList suspiciousApps() const { return result.processes.restricted; }
@@ -43,10 +45,12 @@ public:
     bool multipleMonitors() const { return displays; }
     QString pauseReason() const { return pause; }
     QString advice() const { return warning; }
+    QStringList teacherOverrides() const { return m_teacherOverrides; }
 
 signals:
     void scanCompleted();
     void scanningChanged();
+    void teacherOverridesChanged();
 
 private:
     void start(bool full);
@@ -56,6 +60,7 @@ private:
     QElapsedTimer hardwareAge;
     EnvironmentScan result;
     QStringList cameras;
+    QStringList m_teacherOverrides;
     QString deskId, pause, warning;
     bool safe = false;
     bool busy = false;

@@ -116,6 +116,10 @@
           without an approved exception. A network interruption alone does not invalidate continuous
           recordings.
         </p>
+        <p *ngIf="hasUnresolvedInterruption" role="status">
+          An interruption request reached the deadline before resuming. Saved answers were graded
+          for review; inspect the history and recordings before accepting.
+        </p>
         <p *ngIf="session.identityVerificationSkipped" role="status">
           DEV: identity verification skipped. A test attempt cannot be approved or exported.
         </p>
@@ -131,6 +135,11 @@
           <option value="Retake">Fail attempt and close access</option>
           <option value="Inconclusive">Insufficient evidence</option>
         </select>
+        <label *ngIf="hasIncompleteEvidence && session.isFinished && session.integrityVerdict !== 'Retake' && !session.identityVerificationSkipped">
+          <input type="checkbox" [(ngModel)]="acceptIncompleteEvidence" [disabled]="reviewSaving" />
+          Accept with documented recording gap ({{ evidenceLabel(session.evidenceStatus) }}). Explain
+          the gap in the reason below.
+        </label>
         <label *ngIf="needsRecordingCheck">
           <input type="checkbox" [(ngModel)]="recordingChecked" [disabled]="reviewSaving" /> I
           checked the required recordings, including flagged clips and approved
@@ -182,6 +191,12 @@
             }
             @if (entry.notes) {
               <br />{{ entry.notes }}
+            }
+            @if (entry.acceptedWithGap) {
+              <br />Accepted with documented recording gap
+            }
+            @if (entry.scopes?.length) {
+              <br />Scopes: {{ entry.scopes!.join(', ') }}
             }
             @if (entry.verdict === 'Resumed') {
               @if (entry.approvedInterruption) {

@@ -18,15 +18,18 @@ QtObject {
     property int phase: ExamSession.Idle
     property bool faulted: false
     readonly property bool active: phase === ExamSession.Running && !faulted
+    readonly property bool recordingDegraded: camera.degraded || (withScreen && screen.degraded) || (withDesk && desk.degraded)
 
     readonly property RecordingStream camera: RecordingStream {
         name: "camera"
         recorder: session.cameraRecorder
         media: session.media
         exam: session.exam
-        onAllocationFailed: session.failAllocation()
-        onClosed: function(rotationRequested) {
-            session.streamClosed(rotationRequested)
+        onAllocationFailed: markDegraded(qsTr("Low disk space or storage error"))
+        onFaulted: function(reason) { session.handleStreamFault(name, reason) }
+        onRecovered: session.handleStreamRecovered(name)
+        onClosed: function(rotationRequested, wasFault) {
+            session.streamClosed(name, rotationRequested, wasFault)
         }
     }
     readonly property RecordingStream desk: RecordingStream {
@@ -34,17 +37,23 @@ QtObject {
         recorder: session.deskRecorder
         media: session.media
         exam: session.exam
-        onAllocationFailed: session.failAllocation()
-        onClosed: rotationRequested => session.streamClosed(rotationRequested)
+        onAllocationFailed: markDegraded(qsTr("Low disk space or storage error"))
+        onFaulted: function(reason) { session.handleStreamFault(name, reason) }
+        onRecovered: session.handleStreamRecovered(name)
+        onClosed: function(rotationRequested, wasFault) {
+            session.streamClosed(name, rotationRequested, wasFault)
+        }
     }
     readonly property RecordingStream screen: RecordingStream {
         name: "screen"
         recorder: session.screenRecorder
         media: session.media
         exam: session.exam
-        onAllocationFailed: session.failAllocation()
-        onClosed: function(rotationRequested) {
-            session.streamClosed(rotationRequested)
+        onAllocationFailed: markDegraded(qsTr("Low disk space or storage error"))
+        onFaulted: function(reason) { session.handleStreamFault(name, reason) }
+        onRecovered: session.handleStreamRecovered(name)
+        onClosed: function(rotationRequested, wasFault) {
+            session.streamClosed(name, rotationRequested, wasFault)
         }
     }
 
@@ -64,6 +73,20 @@ QtObject {
         function onRecordingReady(cameraIndex, screenIndex, deskIndex) {
             session.begin(cameraIndex, screenIndex, deskIndex)
         }
+    }
+
+    function streamFor(streamName) {
+        if (streamName === "camera") return camera
+        if (streamName === "screen") return withScreen ? screen : null
+        if (streamName === "desk") return withDesk ? desk : null
+        return null
+    }
+
+    function streamLabel(streamName) {
+        if (streamName === "camera") return qsTr("Camera")
+        if (streamName === "screen") return qsTr("Screen")
+        if (streamName === "desk") return qsTr("Desk camera")
+        return streamName
     }
 
     function prepare() {
@@ -88,40 +111,63 @@ QtObject {
             return
         }
         camera.reset(cameraIndex)
-        if (withScreen) screen.reset(screenIndex)
-        if (withDesk) desk.reset(deskIndex)
+        camera.activeStream = true
+        if (withScreen) {
+            screen.reset(screenIndex)
+            screen.activeStream = true
+        }
+        if (withDesk) {
+            desk.reset(deskIndex)
+            desk.activeStream = true
+        }
         media.startContinuousProctoring(Math.floor(exam.elapsedSeconds()))
         phase = ExamSession.Running
-        if (faulted) return
-        const cameraStarted = camera.openNext()
-        if (faulted) return
-        if (!cameraStarted || (withScreen && !screen.openNext()) || (withDesk && !faulted && !desk.openNext())) {
-            failed("Recording failed: check free disk space and write permissions.")
-            stop()
-            return
+        const startError = qsTr("Recording could not start. Check disk space and device permissions.")
+        if (!camera.openNext()) camera.markDegraded(startError)
+        if (withScreen && !screen.openNext()) screen.markDegraded(startError)
+        if (withDesk && !desk.openNext()) desk.markDegraded(startError)
+        entered()
+    }
+
+    function handleStreamFault(streamName, reason) {
+        failed(qsTr("%1 recording interrupted (%2). Retrying automatically — your exam continues and this gap is logged for your teacher.")
+               .arg(streamLabel(streamName)).arg(reason))
+        if (typeof exam.reportEnvironmentObservation === "function")
+            exam.reportEnvironmentObservation("recording_gap", streamName + ": " + reason)
+    }
+
+    function handleStreamRecovered(streamName) {
+        if (typeof exam.reportEnvironmentObservation === "function")
+            exam.reportEnvironmentObservation("recording_resumed", streamName)
+        if (!recordingDegraded)
+            failed("")
+    }
+
+    function streamClosed(streamName, rotationRequested, wasFault) {
+        if (active && !rotationRequested && !wasFault) {
+            const target = streamFor(streamName)
+            if (target)
+                target.markDegraded(qsTr("Recording stopped unexpectedly."))
         }
-        if (!faulted) entered()
-    }
-
-    function failAllocation() {
-        failed(qsTr("Recording stopped. Check disk space and permissions. Contact your teacher before continuing."))
-        stop()
-    }
-
-    function streamClosed(rotationRequested) {
-        if (active && !rotationRequested)
-            recordingError(qsTr("Recording stopped unexpectedly. Contact your teacher."))
         finalizeIfDrained()
     }
 
-    function recordingError(message) {
+    function handleStreamError(streamName, message) {
         if (!active) return
-        camera.rotating = false
-        screen.rotating = false
-        desk.rotating = false
-        faulted = true
-        failed(message)
-        Qt.callLater(session.stop)
+        const target = streamFor(streamName)
+        if (target)
+            target.handleError(message)
+    }
+
+    function retryStream(streamName) {
+        if (!active) return
+        const target = streamFor(streamName)
+        if (target)
+            target.retryNow()
+    }
+
+    function recordingError(message) {
+        handleStreamError("camera", message)
     }
 
     function stop() {
@@ -131,9 +177,6 @@ QtObject {
         }
         if (phase !== ExamSession.Running) return
         // Deactivating the screen source can synchronously stop its recorder.
-        camera.rotating = false
-        screen.rotating = false
-        desk.rotating = false
         phase = ExamSession.Stopping
         exam.setKeyBlock(false)
         media.stopContinuousProctoring()

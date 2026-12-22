@@ -9,7 +9,7 @@ import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
-import { ExamService, ExamDto } from '../../../services/exam.service';
+import { ExamService, ExamDto, EnvironmentOverrideDto, OverrideStudentDto } from '../../../services/exam.service';
 import { ViolationService, ViolationAlertDto } from '../../../services/violation.service';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 import { SessionService } from '../../../services/session.service';
@@ -67,6 +67,20 @@ export class MonitorComponent implements OnInit, OnDestroy {
   readonly decisions: AttemptDecisions;
   rosterError = '';
 
+  overrides: EnvironmentOverrideDto[] = [];
+  overrideStudents: OverrideStudentDto[] = [];
+  overrideStudentId = '';
+  overrideScopes: Record<'vm' | 'displays' | 'camera' | 'programs', boolean> = {
+    vm: false,
+    displays: false,
+    camera: false,
+    programs: false,
+  };
+  readonly overrideScopeKeys: ('vm' | 'displays' | 'camera' | 'programs')[] = ['vm', 'displays', 'camera', 'programs'];
+  overrideReason = '';
+  overrideSaving = false;
+  overrideError = '';
+
   // Video & Timeline states
   sessionViolations: ViolationAlertDto[] = [];
   readonly player: EvidencePlayer;
@@ -114,6 +128,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   loadData() {
     const numId = this.examId ? parseInt(this.examId, 10) : NaN;
     if (!isNaN(numId)) {
+      this.loadOverrides(numId);
       this.examService.getById(numId).pipe(takeUntil(this.destroyed)).subscribe({
         next: (ex) => {
           this.exam = ex;
@@ -260,6 +275,81 @@ export class MonitorComponent implements OnInit, OnDestroy {
     const m = Math.floor(total / 60);
     const s = total % 60;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+
+  loadOverrides(examIdNum: number): void {
+    if (!examIdNum || !this.examService?.getEnvironmentOverrides) return;
+    this.examService.getEnvironmentOverrides(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
+      next: res => {
+        this.overrides = res?.overrides ?? [];
+        this.overrideStudents = res?.students ?? [];
+        this.overrideError = '';
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.overrideError = 'Could not load environment overrides.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  selectedOverrideScopes(): ('vm' | 'displays' | 'camera' | 'programs')[] {
+    return this.overrideScopeKeys.filter(key => this.overrideScopes[key]);
+  }
+
+  scopeLabel(scope: string): string {
+    return ({
+      vm: 'VM / virtualization',
+      displays: 'Multiple displays',
+      camera: 'Virtual camera check',
+      programs: 'Restricted apps / scan',
+    } as Record<string, string>)[scope] || scope;
+  }
+
+  grantOverride(): void {
+    const numId = this.examId ? parseInt(this.examId, 10) : NaN;
+    const scopes = this.selectedOverrideScopes();
+    const reason = this.overrideReason.trim();
+    if (isNaN(numId) || !this.overrideStudentId || scopes.length === 0 || !reason || this.overrideSaving) return;
+    if (!this.examService?.grantEnvironmentOverride) return;
+    this.overrideSaving = true;
+    this.overrideError = '';
+    this.examService.grantEnvironmentOverride(numId, this.overrideStudentId, scopes, reason)
+      .pipe(takeUntil(this.destroyed))
+      .subscribe({
+        next: () => {
+          this.overrideSaving = false;
+          this.overrideReason = '';
+          this.overrideStudentId = '';
+          this.overrideScopes = { vm: false, displays: false, camera: false, programs: false };
+          this.loadOverrides(numId);
+        },
+        error: err => {
+          this.overrideSaving = false;
+          this.overrideError = err?.error?.message || 'Could not save override.';
+          this.cdr.detectChanges();
+        }
+      });
+  }
+
+  revokeOverride(studentId: string): void {
+    const numId = this.examId ? parseInt(this.examId, 10) : NaN;
+    if (isNaN(numId) || this.overrideSaving || !this.examService?.revokeEnvironmentOverride) return;
+    this.overrideSaving = true;
+    this.overrideError = '';
+    this.examService.revokeEnvironmentOverride(numId, studentId)
+      .pipe(takeUntil(this.destroyed))
+      .subscribe({
+        next: () => {
+          this.overrideSaving = false;
+          this.loadOverrides(numId);
+        },
+        error: err => {
+          this.overrideSaving = false;
+          this.overrideError = err?.error?.message || 'Could not revoke override.';
+          this.cdr.detectChanges();
+        }
+      });
   }
 
   readonly confidenceLabel = confidenceLabel;

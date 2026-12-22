@@ -31,6 +31,7 @@ export interface ExamSessionDto {
   lastAudioAt?: string;
   status: string;
   evidenceStatus: string;
+  acceptedWithGap?: boolean;
   integrityVerdict: string;
   integrityNotes?: string;
   integrityReviewedAt?: string;
@@ -97,5 +98,5 @@ export class SessionService {
   gradeWritten(id: number, awards: Record<number, number>, expectedVersion: string) {
     return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/written`, {awards, expectedVersion});
   }
-  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
+  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false, acceptIncompleteEvidence = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(acceptIncompleteEvidence ? {acceptIncompleteEvidence} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
 }

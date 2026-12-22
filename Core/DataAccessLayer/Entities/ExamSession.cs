@@ -7,8 +7,14 @@ public class ExamSession
 
     // Late recordings and observations must not reopen a closed exam.
     public void ReopenReview() {
-        if (IntegrityVerdict != Retake) IntegrityVerdict = "UnderReview";
+        if (IntegrityVerdict != Retake)
+        {
+            IntegrityVerdict = "UnderReview";
+            AcceptedWithGap = false;
+        }
     }
+
+    public bool AcceptedWithGap { get; set; }
 
     public int Id { get; set; }
     public Guid StudentId { get; set; }

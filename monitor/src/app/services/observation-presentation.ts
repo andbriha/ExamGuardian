@@ -17,6 +17,10 @@ export function deviceContext(type: string): string {
     case 'prohibited_app':
     case 'spoofed_process':
       return 'A background process was reported. The check cannot show whether it was used.';
+    case 'recording_gap':
+      return 'A video or screen recording stream was interrupted. The exam continued while the client retried automatically.';
+    case 'recording_resumed':
+      return 'An interrupted recording stream resumed automatically.';
     default: return '';
   }
 }
@@ -24,7 +28,7 @@ export function deviceContext(type: string): string {
 export function observationPriority(v: ViolationAlertDto): 'Observation' | 'Warning' | 'Intervention' {
   if (v.priority) return v.priority;
   if (['identity_uncertain', 'analysis_unavailable', 'device_report_limit', 'remote_session'].includes(v.violationType)) return 'Intervention';
-  return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity'].includes(v.violationType) ? 'Warning' : 'Observation';
+  return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity', 'recording_gap'].includes(v.violationType) ? 'Warning' : 'Observation';
 }
 export function priorityLabel(v: ViolationAlertDto): string {
   return {Observation: 'Observation', Warning: 'Review recommended', Intervention: 'Teacher attention required'}[observationPriority(v)];
@@ -75,7 +79,9 @@ export function getViolationLabel(type: string): string {
     'vm_detected': 'Virtualization check needs review',
     'spoofed_process': 'Process identity mismatch',
     'virtual_camera': 'Virtual camera reported',
-    'multiple_monitors': 'Multiple monitors connected'
+    'multiple_monitors': 'Multiple monitors connected',
+    'recording_gap': 'Recording interrupted',
+    'recording_resumed': 'Recording resumed'
   };
   return map[type] || type;
 }

@@ -41,6 +41,8 @@ public class ExamSessionDto
     public DateTime? IntegrityReviewedAt { get; set; }
     public string? IntegrityHistoryJson { get; set; }
     public string EvidenceStatus { get; set; } = "Pending";
+    public bool AcceptedWithGap { get; set; }
+    public string[] EnvironmentOverrides { get; set; } = [];
     public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 
 }

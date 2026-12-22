@@ -135,12 +135,21 @@ public class ExamSessionsController(
     [HttpPost("{id:int}/review"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Review(int id, SessionReview request) {
         if (!await access.CanReadAsync(User,id)) return NotFound();
-        if (request.Verdict == "Accepted" && !request.RecordingChecked)
+        if (request.Verdict == "Accepted")
         {
             var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
-            if (ApprovedInterruptions.Read(attempt).Count > 0)
+            if (attempt.AdmissionId?.StartsWith("dev_") == true)
+                return Conflict(new { message = "DEV attempt: identity verification was skipped. This result cannot be accepted." });
+            if (!request.RecordingChecked && (ApprovedInterruptions.Read(attempt).Count > 0 || ApprovedInterruptions.HasUnresolvedInterruption(attempt)))
                 return Conflict(new { code = "check_recording", message =
-                    "Review camera and screen recordings around each approved interruption. Delivery can include an authorized gap." });
+                    "Review camera and screen recordings around each interruption. Delivery can include an authorized or documented gap." });
+            if (attempt.EvidenceStatus != "Delivered" && !request.AcceptIncompleteEvidence)
+            {
+                if (attempt.EvidenceStatus == "Expired")
+                    return Conflict(new { message = "Evidence expired before review and cannot be accepted." });
+                return Conflict(new { code = "incomplete_evidence", message =
+                    "Complete evidence is required for acceptance. Confirm accepting a documented recording gap or use Inconclusive." });
+            }
         }
         if (request.Verdict == "Accepted" && RecordingReview.Enabled)
         {
@@ -154,10 +163,10 @@ public class ExamSessionsController(
                     $"Review clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
         }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Refresh the attempt before making a decision."});
-        try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion)); }
+        try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion,request.AcceptIncompleteEvidence)); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 }
 
-public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false);
+public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false, bool AcceptIncompleteEvidence = false);

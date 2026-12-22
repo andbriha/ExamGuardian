@@ -46,6 +46,41 @@
           </div>
         }
       </div>
+      <details class="overrides-panel">
+        <summary>Admission overrides ({{ overrides.length }})</summary>
+        <p class="override-hint">Grant a reason-required exception for a single student. Findings are still logged.</p>
+        <p *ngIf="overrideError" role="alert">{{ overrideError }}</p>
+        @if (overrides.length) {
+          <ul class="override-list">
+            @for (o of overrides; track o.id) {
+              <li>
+                <strong>{{ o.studentName }}</strong> ({{ o.scopes.join(', ') }})
+                <br /><small>{{ o.reason }}</small>
+                <button type="button" class="secondary" [disabled]="overrideSaving" (click)="revokeOverride(o.studentId)">Revoke</button>
+              </li>
+            }
+          </ul>
+        }
+        <label>Student
+          <select [(ngModel)]="overrideStudentId" [disabled]="overrideSaving">
+            <option value="">Select student</option>
+            @for (st of overrideStudents; track st.id) {
+              <option [value]="st.id">{{ st.fullName }} ({{ st.login }})</option>
+            }
+          </select>
+        </label>
+        <div class="override-scopes">
+          @for (scope of overrideScopeKeys; track scope) {
+            <label><input type="checkbox" [(ngModel)]="overrideScopes[scope]" [disabled]="overrideSaving" /> {{ scopeLabel(scope) }}</label>
+          }
+        </div>
+        <label>Reason (required)
+          <input type="text" [(ngModel)]="overrideReason" maxlength="1000" placeholder="e.g. Verified physical laptop with host virtualization" [disabled]="overrideSaving" />
+        </label>
+        <button type="button" class="secondary" [disabled]="overrideSaving || !overrideStudentId || !selectedOverrideScopes().length || !overrideReason.trim()" (click)="grantOverride()">
+          {{ overrideSaving ? 'Saving…' : 'Grant override' }}
+        </button>
+      </details>
     </div>
 
     <!-- 2. Center Panel: Video Player & Timeline -->

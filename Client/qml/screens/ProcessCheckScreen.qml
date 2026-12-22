@@ -10,6 +10,12 @@ Page {
 
     property bool continuing: false
     Component.onCompleted: ProcessVM.runFullScan()
+    Timer {
+        interval: 5000
+        repeat: true
+        running: checkPage.StackView.status === StackView.Active && !ProcessVM.isEnvironmentSafe
+        onTriggered: ExamVM.loadAvailableExams()
+    }
     Connections {
         target: ProcessVM
         function onScanCompleted() {
@@ -256,6 +262,38 @@ Page {
             // Amber non-blocking notice for unverified system programs
             Rectangle {
                 Layout.fillWidth: true
+                visible: !ProcessVM.scanning && ProcessVM.teacherOverrides.length > 0
+                color: "#EFF6FF"
+                radius: 10
+                border.color: "#BFDBFE"
+                Layout.preferredHeight: overrideCol.implicitHeight + 24
+
+                ColumnLayout {
+                    id: overrideCol
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 4
+
+                    Label {
+                        text: qsTr("Teacher admission override active (%1).").arg(ProcessVM.teacherOverrides.join(", "))
+                        font.bold: true
+                        font.pixelSize: 13
+                        color: "#1E40AF"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: qsTr("Detected findings are still logged for teacher review.")
+                        font.pixelSize: 12
+                        color: "#1D4ED8"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
                 visible: !ProcessVM.scanning && ProcessVM.spoofedProcesses.length > 0
                 color: "#FFFBEB"
                 radius: 10
@@ -323,7 +361,10 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 enabled: !ProcessVM.scanning
-                onClicked: ProcessVM.runFullScan()
+                onClicked: {
+                    ExamVM.loadAvailableExams()
+                    ProcessVM.runFullScan()
+                }
             }
 
             BusyIndicator {

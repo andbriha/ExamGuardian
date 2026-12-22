@@ -24,5 +24,7 @@ export function resultVerdict(session?: ExamSessionDto): string {
   if (!session.isFinished) return 'In progress';
   if (session.integrityVerdict === 'Retake') return 'Failed · access closed';
   if (session.identityVerificationSkipped) return 'DEV: test attempt';
+  if (session.integrityVerdict === 'Accepted' && (session.acceptedWithGap || (session.evidenceStatus && !['Delivered', 'Expired'].includes(session.evidenceStatus))))
+    return 'Accepted (gap)';
   return ({Accepted: 'Accepted', Rejected: 'Rejected', Inconclusive: 'Insufficient evidence'} as Record<string, string>)[session.integrityVerdict] || 'Awaiting decision';
 }

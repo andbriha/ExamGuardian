@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BusinessLogicLayer.DTOs.Exam;
+using BusinessLogicLayer.Services.Exams;
 using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.ExamSession;
@@ -47,6 +48,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 throw new InvalidOperationException("Access to this exam has been closed.");
             if (session.IsFinished) session=null;
         }
+        var activeOverride = await ActiveOverrideAsync(exam.Id, dto.StudentId);
+        var overrideScopes = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
         if (session is null)
         {
             if (await db.Sessions.AnyAsync(s => s.AdmissionId == dto.AdmissionId)) throw new InvalidOperationException("This verification has already been used.");
@@ -57,6 +60,14 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 CorrectiveGlassesAllowed = exam.GlassesStudentIds.Contains(student.Id),
                 PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = scheduledEnd, AdmissionId = dto.AdmissionId,
                 ExamSnapshotJson = SessionSnapshot.Create(exam), LastSeenAt = now };
+            if (activeOverride is not null)
+            {
+                session.IntegrityHistoryJson = JsonSerializer.Serialize(new[]
+                {
+                    new { verdict = "EnvironmentOverrideActive", at = now, reviewerId = activeOverride.GrantedBy,
+                          scopes = overrideScopes, notes = activeOverride.Reason }
+                });
+            }
             db.Sessions.Add(session);
         }
         else
@@ -87,8 +98,16 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return session.ToDto(includeWritten: true);
+        var startedDto = session.ToDto(includeWritten: true);
+        startedDto.EnvironmentOverrides = overrideScopes;
+        return startedDto;
     }
+
+    private Task<EnvironmentOverride?> ActiveOverrideAsync(int examId, Guid studentId) =>
+        db.EnvironmentOverrides.AsNoTracking()
+            .Where(o => o.ExamId == examId && o.StudentId == studentId && o.RevokedAt == null)
+            .OrderByDescending(o => o.GrantedAt).ThenByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
 
     private async Task<ExamSession> OwnSession(Guid studentId, int id) {
         var session = await Details.FirstOrDefaultAsync(s => s.Id == id && s.StudentId == studentId) ?? throw new KeyNotFoundException("Session not found.");
@@ -138,12 +157,25 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         }
         if (timedOut && s.Status is "ResumeRequested" or "ResumeApproved")
         {
-            s.Status = "AccessClosed";
-            s.IsFinished = true;
+            var priorStatus = s.Status;
+            SessionGrading.Grade(s, dto.Answers, timedOut: true);
+            s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
             s.EndTime = deadline;
-            s.IntegrityVerdict = ExamSession.Retake;
-            s.IntegrityReviewedAt = DateTime.UtcNow;
-            s.IntegrityNotes = "The attempt did not resume before the deadline.";
+            s.IsFinished = true;
+            s.IntegrityVerdict = "UnderReview";
+            var history = JsonSerializer.Deserialize<List<object>>(s.IntegrityHistoryJson ?? "[]") ?? new();
+            history.Add(new
+            {
+                verdict = "InterruptionUnresolved",
+                at = now,
+                priorStatus,
+                lastSeenAt = s.LastSeenAt,
+                notes = priorStatus == "ResumeApproved"
+                    ? "Continuation was approved, but the attempt reached the deadline before resuming. Saved answers were graded for teacher review."
+                    : "The interruption request reached the deadline before teacher review. Saved answers were graded for teacher review."
+            });
+            s.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+            s.EvidenceRevision++;
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return s.ToDto(includeWritten: true);
@@ -164,7 +196,11 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         var s = await OwnSession(studentId, sessionId);
         if (s.ActiveClientId != clientId) throw new InvalidOperationException("The attempt was resumed in another client.");
         if (!s.IsFinished && s.DeadlineUtc > DateTime.UtcNow) { s.LastSeenAt = DateTime.UtcNow; await db.SaveChangesAsync(); }
-        await tx.CommitAsync(); return s.ToDto();
+        var activeOverride = await ActiveOverrideAsync(s.ExamId, s.StudentId);
+        await tx.CommitAsync();
+        var dto = s.ToDto();
+        dto.EnvironmentOverrides = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
+        return dto;
     }
 
     public async Task<ExamSessionDto> TerminateAsync(int sessionId)

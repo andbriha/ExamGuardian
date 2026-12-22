@@ -34,6 +34,19 @@ private slots:
 #endif
         qInfo() << "Files examined, initial and repeat:" << first.inspectedFiles << next.inspectedFiles;
     }
+    void teacherOverridesNormalizeAndFilterScopes() {
+        ProcessViewModel model;
+        QSignalSpy changed(&model, &ProcessViewModel::teacherOverridesChanged);
+        model.setTeacherOverrides({"VM", "unknown", "displays", "vm", " camera "});
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(model.teacherOverrides(), (QStringList{"camera", "displays", "vm"}));
+        // Duplicate call does not re-emit
+        model.setTeacherOverrides({"vm", "camera", "displays"});
+        QCOMPARE(changed.size(), 1);
+        model.setTeacherOverrides({});
+        QCOMPARE(changed.size(), 2);
+        QVERIFY(model.teacherOverrides().isEmpty());
+    }
 };
 QTEST_MAIN(EnvironmentScanTest)
 #include "environment_scan_test.moc"

@@ -36,6 +36,7 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(QVariantMap selectedExam READ selectedExam NOTIFY selectedExamChanged)
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY userChanged)
     Q_PROPERTY(int sessionId READ sessionId NOTIFY sessionIdChanged)
+    Q_PROPERTY(QStringList environmentOverrides READ environmentOverrides NOTIFY environmentOverridesChanged)
 
 public:
     explicit ExamViewModel(QObject *parent = nullptr);
@@ -51,7 +52,7 @@ public:
     Q_INVOKABLE void loadAvailableExams();
     Q_INVOKABLE double catalogTimeMs() const { return m_catalog.serverTimeMs(); }
     bool catalogLoading() const { return m_catalog.loading(); }
-    Q_INVOKABLE void selectExam(int id) { m_examId = id; m_admissionToken.clear(); emit selectedExamChanged(); }
+    Q_INVOKABLE void selectExam(int id);
     Q_INVOKABLE void setAdmissionToken(const QString &token) { m_admissionToken = token; }
     Q_INVOKABLE bool configureServer(const QString &url);
     Q_INVOKABLE void noteAnswerEdit(int id) { if (durationSeconds() > 0) m_editTimes[QString::number(id)] = elapsedSeconds(); }
@@ -79,6 +80,7 @@ public:
     bool allowDigitalScratchpad() const { return m_allowDigitalScratchpad; }
     QString examTitle() const { return m_examTitle; }
     int sessionId() const { return m_sessionId; }
+    QStringList environmentOverrides() const { return m_environmentOverrides; }
 
 signals:
     void loginFailed(const QString &error);
@@ -98,6 +100,7 @@ signals:
     void answersSaving();
     void answersSaved(bool success);
     void sessionIdChanged(int sessionId);
+    void environmentOverridesChanged(const QStringList &overrides);
     void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
     void examScoreReceived(int score, int totalQuestions);
     void extensionPending();
@@ -108,6 +111,7 @@ signals:
 
 private:
     Q_INVOKABLE void refreshAuthorization();
+    void updateEnvironmentOverrides(const QStringList &overrides);
     InputBlocker m_inputBlocker;
     AuthService  m_auth;
     QTimer m_refreshTimer;
@@ -128,6 +132,7 @@ private:
     AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
+    QStringList m_environmentOverrides;
     QHash<QString,double> m_lastObservation;
     QString m_attemptToken;
     QString m_evidenceToken;

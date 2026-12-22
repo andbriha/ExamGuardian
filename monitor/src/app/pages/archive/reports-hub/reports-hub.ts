@@ -45,6 +45,7 @@ export class ReportsHubComponent implements OnInit {
   reviewSaving = false;
   needsRecordingCheck = false;
   recordingChecked = false;
+  acceptIncompleteEvidence = false;
   reviewVerdict = '';
   reviewNotes = '';
   reviewError = '';
@@ -55,6 +56,9 @@ export class ReportsHubComponent implements OnInit {
     notes?: string;
     reviewerId?: string;
     approvedInterruption?: boolean;
+    acceptedWithGap?: boolean;
+    scopes?: string[];
+    priorStatus?: string;
     lastSeenAt?: string;
     lastCameraAt?: string;
     lastAudioAt?: string;
@@ -158,7 +162,7 @@ export class ReportsHubComponent implements OnInit {
     if (this.reviewSaving || this.reviewLoading) return;
     this.reviewSuccess = '';
     const sameAttempt = this.review?.id === Number(id);
-    this.needsRecordingCheck = this.recordingChecked = false;
+    this.needsRecordingCheck = this.recordingChecked = this.acceptIncompleteEvidence = false;
     if (!sameAttempt) {
       this.reviewNotes = '';
       this.reviewVerdict = '';
@@ -228,6 +232,12 @@ export class ReportsHubComponent implements OnInit {
   get hasResumed(): boolean {
     return this.reviewHistory.some((entry) => entry.verdict === 'Resumed');
   }
+  get hasUnresolvedInterruption(): boolean {
+    return this.reviewHistory.some((entry) => entry.verdict === 'InterruptionUnresolved');
+  }
+  get hasIncompleteEvidence(): boolean {
+    return !!this.review && !['Delivered', 'Expired'].includes(this.review.evidenceStatus);
+  }
 
   reviewBlock(verdict: string): string {
     if (!['Accepted', 'Rejected', 'Inconclusive', 'Retake'].includes(verdict))
@@ -245,8 +255,10 @@ export class ReportsHubComponent implements OnInit {
       return 'Confirm the recording check.';
     if (s?.integrityVerdict === 'Retake') return 'Access to this exam is already closed.';
     if (!s?.isFinished) return 'Finish the attempt first.';
-    if (verdict === 'Accepted' && s.evidenceStatus !== 'Delivered')
-      return 'Wait for complete evidence delivery or select Insufficient evidence.';
+    if (verdict === 'Accepted' && s.evidenceStatus === 'Expired')
+      return 'Evidence expired before review and cannot be accepted.';
+    if (verdict === 'Accepted' && this.hasIncompleteEvidence && !this.acceptIncompleteEvidence)
+      return 'Evidence delivery is incomplete. Confirm accepting a documented recording gap or select Insufficient evidence.';
     if (
       verdict === 'Accepted' &&
       (s.pendingObservationCount ?? 0) + (s.confirmedObservationCount ?? 0) > 0
@@ -273,6 +285,7 @@ export class ReportsHubComponent implements OnInit {
         this.reviewNotes.trim(),
         this.review.reviewVersion,
         this.recordingChecked,
+        this.acceptIncompleteEvidence,
       )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

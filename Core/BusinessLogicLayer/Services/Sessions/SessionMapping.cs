@@ -54,6 +54,7 @@ internal static class SessionMapping
         IntegrityReviewedAt = s.IntegrityReviewedAt,
         IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
         EvidenceStatus = s.EvidenceStatus,
+        AcceptedWithGap = s.AcceptedWithGap,
         SavedAnswers = ReceiptAnswers(s, includeWritten)
     };
 }

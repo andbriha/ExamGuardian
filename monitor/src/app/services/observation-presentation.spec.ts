@@ -16,4 +16,8 @@ describe('Observation presentation', () => {
     expect(episodeLabel({metadata} as ViolationAlertDto)).toContain('coverage gap');
     expect(episodeLabel({metadata:'bad json'} as ViolationAlertDto)).toBe('');
   });
+  it('classifies recording gap and recovery observations', () => {
+    expect(observationPriority({violationType:'recording_gap',confidence:1} as ViolationAlertDto)).toBe('Warning');
+    expect(observationPriority({violationType:'recording_resumed',confidence:1} as ViolationAlertDto)).toBe('Observation');
+  });
 });

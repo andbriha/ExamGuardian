@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Exports;
 
 public record GradeRow(int Id, int ExamId, string ExamTitle, DateTime StartTime, Guid StudentId,
-    string Login, string Group, bool IsFinished, string Status, double Score, string Verdict, string Evidence, bool Unresolved, bool IdentitySkipped);
+    string Login, string Group, bool IsFinished, string Status, double Score, string Verdict, string Evidence, bool Unresolved, bool IdentitySkipped, bool AcceptedWithGap);
 public record ExportReason(string Code, string Message, int Count);
 public record ExportExam(int ExamId, string Title, DateTime Date, int EligibleCount, int ExcludedCount);
 public record ExportGroup(string Group, ExportExam[] Exams, ExportReason[] Exclusions);
@@ -19,7 +19,7 @@ public sealed class GradeExportService(SessionAccess access)
         if (examId.HasValue) query = query.Where(s => s.ExamId == examId);
         var rows = await query.Select(s => new GradeRow(s.Id, s.ExamId, s.Exam.Title, s.StartTime,
             s.StudentId, s.Student.Login, s.Student.Group ?? "", s.IsFinished, s.Status, s.Score,
-            s.IntegrityVerdict, s.EvidenceStatus, s.Violations.Any(v => v.ReviewDecision != "Dismissed" && v.ReviewDecision != "NoViolation"), s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"))).ToListAsync();
+            s.IntegrityVerdict, s.EvidenceStatus, s.Violations.Any(v => v.ReviewDecision != "Dismissed" && v.ReviewDecision != "NoViolation"), s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"), s.AcceptedWithGap)).ToListAsync();
         return rows.GroupBy(s => new { s.ExamId, s.StudentId }).Select(g => g.OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id).First()).ToList();
     }
     public static string? BlockReason(GradeRow row)
@@ -28,7 +28,7 @@ public sealed class GradeExportService(SessionAccess access)
         if (!row.IsFinished) return "unfinished";
         if (row.Status is not ("Completed" or "TimedOut")) return "ungraded";
         if (row.Verdict != "Accepted") return "unapproved";
-        if (row.Evidence is not ("Delivered" or "Expired")) return "evidence";
+        if (row.Evidence is not ("Delivered" or "Expired") && !row.AcceptedWithGap) return "evidence";
         if (row.Unresolved) return "observations";
         if (string.IsNullOrWhiteSpace(row.Login) || "=+-@".Contains(row.Login.TrimStart()[0]) || row.Login.Any(char.IsControl)) return "identifier";
         return null;

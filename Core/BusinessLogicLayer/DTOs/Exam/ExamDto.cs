@@ -27,6 +27,7 @@ public class ExamDto
     public bool AllowSpeech { get; set; }
     public bool FlagHeadMovement { get; set; } = true;
     public List<string> AllowedObjects { get; set; } = new();
+    public List<string> EnvironmentOverrides { get; set; } = new();
 
     public Guid CreatorId { get; set; }
 

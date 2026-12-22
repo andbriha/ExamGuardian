@@ -102,7 +102,8 @@ ApplicationWindow {
         targetScreen: mainWindow.screen
         recording: session.active
         recordScreen: session.withScreen
-        onFailed: function(message) { session.recordingError(message) }
+        onStreamError: function(streamName, message) { session.handleStreamError(streamName, message) }
+        onStreamReady: function(streamName) { session.retryStream(streamName) }
     }
 
     readonly property string environmentPause: environment.pauseReason
@@ -127,10 +128,6 @@ ApplicationWindow {
     }
 
     function enterExamMode() {
-        if (ExamVM.requireDeskCamera && !capture.deskReady) {
-            mainWindow.technicalStatus = qsTr("Desk camera disconnected. Contact your instructor.")
-            return
-        }
         session.prepare()
     }
     function exitExamMode() { session.stop() }

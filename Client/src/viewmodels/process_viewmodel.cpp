@@ -41,6 +41,23 @@ void ProcessViewModel::poll() {
     if (!busy) start(!hardwareAge.isValid() || hardwareAge.hasExpired(60000));
 }
 
+void ProcessViewModel::setTeacherOverrides(const QStringList &overrides) {
+    QStringList normalized;
+    for (const auto &raw : overrides) {
+        const auto value = raw.trimmed().toLower();
+        if (value == "vm" || value == "displays" || value == "camera" || value == "programs")
+            normalized.append(value);
+    }
+    normalized.sort();
+    normalized.removeDuplicates();
+    if (m_teacherOverrides == normalized)
+        return;
+    m_teacherOverrides = normalized;
+    emit teacherOverridesChanged();
+    if (!busy && hardwareAge.isValid())
+        apply();
+}
+
 void ProcessViewModel::start(bool full) {
     if (!busy) {
         busy = true;
@@ -66,13 +83,16 @@ void ProcessViewModel::apply() {
             if (QString::fromUtf8(device.id()) == deskId && isRestrictedCamera(device.description()))
                 cameras << tr("Desk camera");
     }
-    bool checkPrograms = true, checkVm = true, checkCamera = true, checkDisplays = true;
+    bool checkPrograms = !m_teacherOverrides.contains("programs");
+    bool checkVm = !m_teacherOverrides.contains("vm");
+    bool checkCamera = !m_teacherOverrides.contains("camera");
+    bool checkDisplays = !m_teacherOverrides.contains("displays");
 #ifdef EXAMGUARDIAN_DEVELOPMENT
     if (auto *dev = DevelopmentViewModel::current) {
-        checkPrograms = !dev->bypass("processGate");
-        checkVm = !dev->bypass("vmGate");
-        checkCamera = !dev->bypass("virtualDeviceGate");
-        checkDisplays = !dev->bypass("displayGate");
+        checkPrograms = checkPrograms && !dev->bypass("processGate");
+        checkVm = checkVm && !dev->bypass("vmGate");
+        checkCamera = checkCamera && !dev->bypass("virtualDeviceGate");
+        checkDisplays = checkDisplays && !dev->bypass("displayGate");
     }
 #endif
     pause.clear();

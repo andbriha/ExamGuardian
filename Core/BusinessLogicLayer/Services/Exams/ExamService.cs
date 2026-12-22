@@ -3,8 +3,10 @@ using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using BusinessLogicLayer.DTOs.Exam;
 using BusinessLogicLayer.Interfaces;
+using DataAccessLayer.Data;
 using DataAccessLayer.Entities;
 using DataAccessLayer.Interfaces;
+using Microsoft.EntityFrameworkCore;
 
 namespace BusinessLogicLayer.Services.Exams;
 
@@ -12,11 +14,13 @@ public class ExamService : IExamService
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _config;
+    private readonly AppDbContext _db;
 
-    public ExamService(IUnitOfWork unitOfWork, IConfiguration config)
+    public ExamService(IUnitOfWork unitOfWork, IConfiguration config, AppDbContext db)
     {
         _unitOfWork = unitOfWork;
         _config = config;
+        _db = db;
     }
 
     public async Task<ExamDto?> GetByIdAsync(int id)
@@ -155,10 +159,29 @@ public class ExamService : IExamService
     {
         var repo = (IExamRepository)_unitOfWork.Repository<Exam>();
         var exams = await repo.GetCatalogAsync();
+        Dictionary<int, string[]> overridesByExam = new();
+        if (studentId.HasValue)
+        {
+            var rows = await _db.EnvironmentOverrides.AsNoTracking()
+                .Where(o => o.StudentId == studentId.Value && o.RevokedAt == null)
+                .OrderByDescending(o => o.GrantedAt).ThenByDescending(o => o.Id)
+                .Select(o => new { o.ExamId, o.ControlsJson })
+                .ToListAsync();
+            foreach (var row in rows)
+            {
+                if (!overridesByExam.ContainsKey(row.ExamId))
+                    overridesByExam[row.ExamId] = EnvironmentOverridePolicy.ParseScopes(row.ControlsJson);
+            }
+        }
         return exams.Select(e =>
         {
             var dto = MapToDto(e);
-            if (studentId.HasValue) dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(studentId.Value);
+            if (studentId.HasValue)
+            {
+                dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(studentId.Value);
+                if (overridesByExam.TryGetValue(e.Id, out var scopes))
+                    dto.EnvironmentOverrides = [.. scopes];
+            }
             dto.Questions.Clear();
             dto.RawContent = string.Empty;
             return dto;

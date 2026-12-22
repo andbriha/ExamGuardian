@@ -79,3 +79,31 @@ describe('Live recording selection', () => {
     component.ngOnDestroy();
   });
 });
+
+describe('Environment overrides', () => {
+  it('loads, grants, and revokes per-student overrides', () => {
+    const getEnvironmentOverrides = jasmine.createSpy().and.returnValue(of({
+      overrides: [{id: 1, examId: 5, studentId: 's1', studentName: 'Alice', studentLogin: 'alice',
+                   grantedBy: 't1', grantedAt: '2026-12-24T10:00:00Z', reason: 'Host VBS', scopes: ['vm']}],
+      students: [{id: 's1', fullName: 'Alice', login: 'alice', group: 'A'}]
+    }));
+    const grantEnvironmentOverride = jasmine.createSpy().and.returnValue(of({id: 2}));
+    const revokeEnvironmentOverride = jasmine.createSpy().and.returnValue(of(undefined));
+    const examApi = { getById: () => of({id: 5}), getEnvironmentOverrides, grantEnvironmentOverride, revokeEnvironmentOverride };
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const component = new MonitorComponent({} as never, examApi as never, api as never,
+      {getLiveAttempts: () => of([])} as never, {detectChanges: () => {}} as never);
+    component.examId = '5';
+    component.loadData();
+    expect(getEnvironmentOverrides).toHaveBeenCalledWith(5);
+    expect(component.overrides.length).toBe(1);
+    component.overrideStudentId = 's1';
+    component.overrideScopes.displays = true;
+    component.overrideReason = 'Lab workstation';
+    component.grantOverride();
+    expect(grantEnvironmentOverride).toHaveBeenCalledWith(5, 's1', ['displays'], 'Lab workstation');
+    component.revokeOverride('s1');
+    expect(revokeEnvironmentOverride).toHaveBeenCalledWith(5, 's1');
+    component.ngOnDestroy();
+  });
+});

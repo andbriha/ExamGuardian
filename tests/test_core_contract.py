@@ -686,9 +686,12 @@ class CoreContracts(ExamFixture):
         _, final = request(f"/api/ExamSessions/{sid}",token=self.teacher)
         self.assertEqual(final["integrityVerdict"], "Accepted")
 
-    def test_interruption_deadline_closes_unused_attempts(self):
+    def test_interruption_deadline_grades_saved_answers_for_review(self):
         _, session = self.start()
         sid, token = session["id"], self.students[0][1]
+        question = str(self.exam["questions"][0]["id"])
+        correct = self.exam["questions"][0].get("correctIndex", 0)
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {question: correct}, token)[0], 200)
         path = f"/api/ExamSessions/{sid}"
         self.assertEqual(request(path+"/interruption", "POST", {"reason":"Power lost"}, token)[0], 200)
         self.execute_fixture_sql(f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid)}''')
@@ -697,10 +700,139 @@ class CoreContracts(ExamFixture):
             if state["isFinished"]:
                 break
             time.sleep(.1)
-        self.assertEqual(state["status"], "AccessClosed")
-        self.assertEqual(state["integrityVerdict"], "Retake")
-        self.assertFalse(state["scoreCalculated"])
+        self.assertEqual(state["status"], "TimedOut")
+        self.assertEqual(state["integrityVerdict"], "UnderReview")
+        self.assertTrue(state["scoreCalculated"])
+        self.assertEqual(state["score"], 100)
+        history = json.loads(state["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(entry.get("verdict") == "InterruptionUnresolved" for entry in history))
         self.assertEqual(self.start()[0], 409)
+        for stream in ("camera", "screen"):
+            self.assertEqual(upload_video(sid, 1, token, stream)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid}/finalize", "POST", {"camera": 1, "screen": 1}, token)[1]["status"], "Delivered")
+        review = f"/api/ExamSessions/{sid}/review"
+        payload = {"verdict": "Accepted", "notes": "Checked interruption recordings", "expectedVersion": state["reviewVersion"]}
+        _, latest = request(path, token=self.teacher)
+        payload["expectedVersion"] = latest["reviewVersion"]
+        self.assertEqual(request(review, "POST", payload, self.teacher)[0], 409)
+        self.assertEqual(request(review, "POST", {**payload, "recordingChecked": True}, self.teacher)[0], 200)
+
+        # Also verify ResumeApproved reaching deadline is graded for review instead of AccessClosed.
+        _, s2 = self.start(student=1)
+        sid2, tok2 = s2["id"], self.students[1][1]
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/answers", "PUT", {question: correct}, tok2)[0], 200)
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/interruption", "POST", {"reason": "Router reboot"}, tok2)[0], 200)
+        _, appeal = request(f"/api/ExamSessions/{sid2}/interruption", token=self.teacher)
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/interruption/decision", "POST",
+                                 {"allow": True, "notes": "Approved", "at": appeal["at"]}, self.teacher)[0], 200)
+        self.execute_fixture_sql(f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid2)}''')
+        for _ in range(50):
+            _, state2 = request(f"/api/ExamSessions/{sid2}", token=self.teacher)
+            if state2["isFinished"]:
+                break
+            time.sleep(.1)
+        self.assertEqual(state2["status"], "TimedOut")
+        self.assertEqual(state2["integrityVerdict"], "UnderReview")
+        self.assertTrue(state2["scoreCalculated"])
+        self.assertEqual(state2["score"], 100)
+
+    def test_accept_with_documented_recording_gap_and_export(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        question = str(self.exam["questions"][0]["id"])
+        correct = self.exam["questions"][0].get("correctIndex", 0)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId": sid, "answers": {question: correct}}, token)[0], 200)
+        self.assertEqual(upload_video(sid, 1, token, "camera")[0], 200)
+        status, partial = request(f"/api/video/{sid}/finalize", "POST", {"camera": 1, "screen": 1}, token)
+        self.assertEqual(status, 200, partial)
+        self.assertEqual(partial["status"], "Partial")
+
+        _, current = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        review = f"/api/ExamSessions/{sid}/review"
+        blocked = request(review, "POST", {
+            "verdict": "Accepted", "notes": "Power outage lost screen clip",
+            "expectedVersion": current["reviewVersion"]
+        }, self.teacher)
+        self.assertEqual(blocked[0], 409)
+        self.assertEqual(blocked[1].get("code"), "incomplete_evidence")
+
+        status, accepted = request(review, "POST", {
+            "verdict": "Accepted", "notes": "Power outage lost screen clip",
+            "expectedVersion": current["reviewVersion"], "acceptIncompleteEvidence": True
+        }, self.teacher)
+        self.assertEqual(status, 200, accepted)
+        self.assertEqual(accepted["integrityVerdict"], "Accepted")
+        self.assertTrue(accepted["acceptedWithGap"])
+
+        status, data = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(list(csv.DictReader(io.StringIO(data.decode("utf-8")))),
+                         [{"username": self.students[0][2], "grade": "100"}])
+
+        status, group_report = request(f"/api/group-results?examId={self.exam['id']}&group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, group_report)
+        row = next(r for r in group_report["students"] if r["sessionId"] == sid)
+        self.assertIn("recording gap", row["status"])
+
+        # Late clip arrival reopens review and clears acceptedWithGap.
+        self.assertEqual(upload_video(sid, 1, token, "screen")[0], 200)
+        _, reopened = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(reopened["integrityVerdict"], "UnderReview")
+        self.assertFalse(reopened["acceptedWithGap"])
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)[0], 409)
+
+    def test_environment_override_lifecycle_and_audit(self):
+        exam_id = self.exam["id"]
+        student_id, student_token = self.students[0][0], self.students[0][1]
+        other_token = self.students[1][1]
+        base = f"/api/Exams/{exam_id}/environment-overrides"
+
+        self.assertEqual(request(base, token=student_token)[0], 403)
+        self.assertEqual(request(base, "POST", {"studentId": student_id, "scopes": ["vm"], "reason": "x"}, student_token)[0], 403)
+        self.assertEqual(request(f"{base}/{student_id}", "DELETE", token=student_token)[0], 403)
+
+        status, granted = request(base, "POST", {
+            "studentId": student_id, "scopes": ["vm", "displays"], "reason": "Verified laptop"
+        }, self.teacher)
+        self.assertEqual(status, 200, granted)
+        self.assertEqual(granted["scopes"], ["displays", "vm"])
+
+        _, catalog_s1 = request("/api/Exams", token=student_token)
+        mine = next(e for e in catalog_s1 if e["id"] == exam_id)
+        self.assertEqual(mine["environmentOverrides"], ["displays", "vm"])
+        _, catalog_s2 = request("/api/Exams", token=other_token)
+        other = next(e for e in catalog_s2 if e["id"] == exam_id)
+        self.assertEqual(other["environmentOverrides"], [])
+
+        status, session = self.start()
+        self.assertEqual(status, 200, session)
+        sid = session["id"]
+        self.assertEqual(session["environmentOverrides"], ["displays", "vm"])
+        history = json.loads(session["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(e.get("verdict") == "EnvironmentOverrideActive" for e in history))
+
+        self.assertEqual(request(f"{base}/{student_id}", "DELETE", token=self.teacher)[0], 204)
+        status, hb = request(f"/api/ExamSessions/{sid}/heartbeat", "POST", {}, student_token)
+        self.assertEqual(status, 200, hb)
+        self.assertEqual(hb["environmentOverrides"], [])
+        _, after_revoke = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        history2 = json.loads(after_revoke["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(e.get("verdict") == "EnvironmentOverrideRevoked" for e in history2))
+
+        gap_ev = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "recording_gap",
+                  "confidence": 1, "relativeTimestampSeconds": 0, "metadata": json.dumps({"details": "desk: stopped"})}
+        status, gap = request("/api/Violations/report", "POST", gap_ev, student_token)
+        self.assertEqual(status, 200, gap)
+        self.assertEqual(gap["priority"], "Warning")
+        self.assertEqual(json.loads(gap["metadata"])["details"], "desk: stopped")
+
+        resumed_ev = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "recording_resumed",
+                      "confidence": 1, "relativeTimestampSeconds": 0, "metadata": json.dumps({"details": "desk"})}
+        status, res = request("/api/Violations/report", "POST", resumed_ev, student_token)
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["priority"], "Observation")
+        self.assertEqual(json.loads(res["metadata"])["details"], "desk")
 
     def test_approved_power_loss_requires_manual_recording_check(self):
         _, initial = self.start()

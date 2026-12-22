@@ -405,7 +405,7 @@ Page {
             color: "#824300"
             background: Rectangle { color: "#fff3d8"; radius: 8 }
             text: root.pauseReason
-                ? qsTr("Input paused. %1 The clock and recording continue. You can submit your existing answers.").arg(root.pauseReason)
+                ? qsTr("Input paused. %1 The clock and recording continue. You can submit your existing answers. Contact your teacher if this is a false detection.").arg(root.pauseReason)
                 : (mainWindow.environmentAdvice || "")
         }
         Label { text: mainWindow.technicalStatus; visible: text.length > 0; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }

@@ -10,7 +10,7 @@ public static class ClientObservation
     public static readonly string[] Types = [
         "app_switched", "prohibited_app", "spoofed_process", "virtual_machine",
         "virtual_camera", "multiple_monitors", "remote_session", "environment_unavailable",
-        "environment_restored", "vm_runtime"
+        "environment_restored", "vm_runtime", "recording_gap", "recording_resumed"
     ];
     public const string Overflow = "device_report_limit";
     public const int MaxPerAttempt = 120;
@@ -34,6 +34,10 @@ public static class ClientObservation
                     && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 80 } name
                     && name.All(c => char.IsAsciiLetterOrDigit(c) || " .-_()".Contains(c)))
                     details = name;
+                else if (dto.ViolationType is "recording_gap" or "recording_resumed" && root.TryGetProperty("details", out var recValue)
+                    && recValue.ValueKind == JsonValueKind.String && recValue.GetString() is { Length: > 0 and <= 120 } recDetails
+                    && recDetails.All(c => char.IsAsciiLetterOrDigit(c) || " .,-_:()".Contains(c)))
+                    details = recDetails;
             }
             catch (JsonException) { throw new ArgumentException("Invalid device metadata."); }
         }

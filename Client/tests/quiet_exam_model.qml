@@ -13,6 +13,8 @@ QtObject {
     property string examTitle: "Quiet exam check"
     property string serverUrl: "https://school.example"
     property var selectedExam: ({allowSpeech:false,flagHeadMovement:true,allowedObjects:["book"]})
+    property var environmentOverrides: []
+    property var teacherOverrides: []
     property bool isEnvironmentSafe: false
     property string disconnectPolicy: "Balanced"
     signal extensionPending()

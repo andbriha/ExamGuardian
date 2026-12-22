@@ -73,6 +73,8 @@ int main(int argc, char *argv[])
     QObject::connect(&examViewModel, &ExamViewModel::attemptReady, &mediaViewModel, &MediaViewModel::setAttemptTokens);
     QObject::connect(&examViewModel, &ExamViewModel::sessionIdChanged,
                      &mediaViewModel, &MediaViewModel::setSessionId);
+    QObject::connect(&examViewModel, &ExamViewModel::environmentOverridesChanged,
+                     &processViewModel, &ProcessViewModel::setTeacherOverrides);
 
     QObject::connect(
         &engine,
