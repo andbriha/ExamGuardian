@@ -75,6 +75,7 @@ export function getViolationLabel(type: string): string {
     'looking_away_right': 'Head turned right',
     'looking_down': 'Head tilted down',
     'looking_away': 'Looking away',
+    'camera_off_center': 'Camera mounted off-center (head-turn paused)',
     'multiple_faces': 'Multiple faces detected: check the context',
     'face_missing': 'Face not recognized in the frame',
     'voice_detected': 'Speech activity',

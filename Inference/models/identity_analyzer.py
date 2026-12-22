@@ -7,6 +7,12 @@ from collections import OrderedDict
 from hashlib import sha256
 from threading import Lock
 
+try:
+    from deepface.modules.exceptions import SpoofDetected as _SpoofDetected
+except Exception:
+    class _SpoofDetected(Exception):
+        pass
+
 logger = logging.getLogger(__name__)
 
 class IdentityAnalyzer:
@@ -32,9 +38,20 @@ class IdentityAnalyzer:
         except Exception:
             pass
 
+    def _prepare_image(self, img):
+        if isinstance(img, np.ndarray) and img.ndim == 3:
+            h, w = img.shape[:2]
+            longest = max(h, w)
+            if longest > 640:
+                scale = 640.0 / longest
+                return cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))),
+                                  interpolation=cv2.INTER_AREA)
+        return img
+
     def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
         try:
-            cur_img = current_bytes if isinstance(current_bytes, np.ndarray) else self._decode(current_bytes)
+            raw_cur = current_bytes if isinstance(current_bytes, np.ndarray) else self._decode(current_bytes)
+            cur_img = self._prepare_image(raw_cur)
             ref_rep = self._reference(reference_bytes)
 
             cur_rep = DeepFace.represent(
@@ -78,6 +95,9 @@ class IdentityAnalyzer:
                 "reason":    None if match else "face_mismatch",
             }
 
+        except _SpoofDetected:
+            logger.info("Identity frame rejected: spoof_suspected (anti-spoof checkpoint=%s)", check_spoof)
+            return {"match": False, "distance": None, "threshold": self.threshold, "reason": "spoof_suspected"}
         except ValueError as e:
             reason = "spoof_suspected" if "spoof" in str(e).lower() else "no_face_in_frame"
             logger.info("Identity frame rejected: %s (anti-spoof checkpoint=%s)", reason, check_spoof)
@@ -95,7 +115,7 @@ class IdentityAnalyzer:
                 self._references.move_to_end(key)
                 return self._references[key]
         # Allow other sessions to read the cache during a slow model call.
-        result = DeepFace.represent(img_path=self._decode(reference_bytes),
+        result = DeepFace.represent(img_path=self._prepare_image(self._decode(reference_bytes)),
                                     model_name=self.model_name,
                                     detector_backend="opencv", enforce_detection=True)
         with self._reference_lock:

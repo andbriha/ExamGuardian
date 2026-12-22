@@ -156,6 +156,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
         this.rosterError = '';
         this.students = liveRoster(sessions, examIdNum);
         for (const {key} of this.filters) this.counts[key] = this.students.filter(sessionFilters[key]).length;
+        this.queue.setExamId(examIdNum > 0 ? examIdNum : undefined);
         this.queue.setRoster(this.students);
         this.syncSelection();
         this.queue.refresh();

@@ -7,11 +7,10 @@ def _ink(image):
     """Return a normalized stroke mask only for an unobstructed, upright light sheet."""
     if not isinstance(image, np.ndarray) or image.ndim != 3:
         return None
-    height, width = image.shape[:2]
-    scale = min(1., 640 / max(height, width))
-    if scale < 1:
-        image = cv.resize(image, None, fx=scale, fy=scale, interpolation=cv.INTER_AREA)
-    gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
+    orig_height, orig_width = image.shape[:2]
+    scale = min(1., 640 / max(orig_height, orig_width))
+    detect_img = cv.resize(image, None, fx=scale, fy=scale, interpolation=cv.INTER_AREA) if scale < 1 else image
+    gray = cv.cvtColor(detect_img, cv.COLOR_BGR2GRAY)
     height, width = gray.shape
     threshold = min(220, max(145, gray.mean() + 24))
     _, bright = cv.threshold(gray, threshold, 255, cv.THRESH_BINARY)
@@ -31,22 +30,24 @@ def _ink(image):
     order = [sums.argmin(), diffs.argmax(), sums.argmax(), diffs.argmin()]
     if len(set(order)) != 4:
         return None
-    target = np.float32([[0, 0], [319, 0], [319, 415], [0, 415]])
+    target = np.float32([[0, 0], [639, 0], [639, 831], [0, 831]])
     corners = points[order]
     edges = np.linalg.norm(corners - np.roll(corners, 1, axis=0), axis=1)
     aspect = (edges[1] + edges[3]) / (edges[0] + edges[2])
-    transform = cv.getPerspectiveTransform(corners, target)
-    page = cv.warpPerspective(gray, transform, (320, 416))
+    corners_full = (corners / scale).astype(np.float32) if scale < 1 else corners
+    orig_gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY) if scale < 1 else gray
+    transform = cv.getPerspectiveTransform(corners_full, target)
+    page = cv.warpPerspective(orig_gray, transform, (640, 832))
     # Large solid dark areas are more likely hands, objects or shadows than ink.
     dark = (page < np.median(page) - 55).astype(np.uint8)
-    if cv.erode(dark, np.ones((11, 11), np.uint8)).mean() > .012:
+    if cv.erode(dark, np.ones((21, 21), np.uint8)).mean() > .012:
         return None
     strokes = cv.adaptiveThreshold(page, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                   cv.THRESH_BINARY_INV, 31, 18)[10:-10, 10:-10]
+                                   cv.THRESH_BINARY_INV, 61, 18)[20:-20, 20:-20]
     # Ink has lighter paper on both sides. A shadow or palm usually has
     # just one bright edge, even when it stays still for several samples.
     contrast = cv.morphologyEx(page, cv.MORPH_BLACKHAT, _STROKE_WINDOW)
-    strokes[contrast[10:-10, 10:-10] < 26] = 0
+    strokes[contrast[20:-20, 20:-20] < 26] = 0
     if cv.countNonZero(strokes) >= strokes.size * .18:
         return None
     return strokes, aspect
@@ -57,9 +58,9 @@ def _added(current, previous):
     return cv.bitwise_and(current, cv.bitwise_not(cv.dilate(previous, _MARGIN)))
 
 
-_STROKE_WINDOW = np.ones((11, 11), np.uint8)
-_MARGIN = np.ones((5, 5), np.uint8)
-_MIN_INK = 95
+_STROKE_WINDOW = np.ones((21, 21), np.uint8)
+_MARGIN = np.ones((9, 9), np.uint8)
+_MIN_INK = 380
 
 
 class PaperReview:

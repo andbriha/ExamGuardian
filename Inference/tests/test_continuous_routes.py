@@ -49,7 +49,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(self.audio,'get_speech_analyzer',return_value=types.SimpleNamespace(available=False)))
 
     async def test_camera_spacing_recovers_after_queue_drains(self):
-        for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (0, 1)]):
+        for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (6, 3), (10, 4), (14, 6), (0, 1)]):
             self.gate.pending = waiting
             result = await self.frame_at(tick)
             self.assertEqual(result["next_frame_interval_seconds"], spacing)
@@ -58,11 +58,11 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         with outbox.connect() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT payload FROM outbox').fetchall()]
 
-    async def frame_at(self,tick,objects=(),quality=None,content=None):
+    async def frame_at(self,tick,objects=(),quality=None,content=None,yaw=0,pitch=0):
         if content is None:
             content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
         file=types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
-        pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
+        pose={'has_face':True,'quality_reason':quality,'yaw':yaw,'pitch':pitch,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
         return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
@@ -85,10 +85,17 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         phone={'type':'cell phone','confidence':.9}
         for tick in (0,1,2): await self.frame_at(tick,[phone])
         first=self.rows()[0]
+        # One missed frame at tick 3 followed by phone at tick 4 stays the same episode.
         await self.frame_at(3)
+        await self.frame_at(4,[phone])
+        for tick in range(5, 15):
+            await self.frame_at(tick)
         rows=self.rows(); self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]['eventId'],first['eventId'])
-        self.assertEqual(json.loads(rows[0]['metadata'])['episode']['status'],'ended')
+        meta = json.loads(rows[0]['metadata'])['episode']
+        self.assertEqual(meta['status'],'ended')
+        self.assertEqual(meta['samples'],4)
+        self.assertEqual(meta['last_observed'],4)
         self.assertTrue((Path(self.folder.name)/'evidence'/(first['eventId']+'.jpg')).is_file())
 
     async def test_disconnected_student_does_not_start_inference_or_block_next_frame(self):
@@ -276,10 +283,32 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
                 session_id=sid,relative_ts=tick,sample_rate=16000,file=file,analyzer=analyzer)
         self.assertFalse((await send(1,0))['violation'])
         self.assertTrue((await send(1,2))['violation'])
+        self.assertEqual(self.rows(),[])  # requires two positive windows
+        self.assertTrue((await send(1,4))['violation'])
         self.assertEqual(len(self.rows()),1)
         self.session={'allowSpeech':True}
         await send(2,0); self.assertFalse((await send(2,2))['violation'])
+        await send(2,4)
         self.assertEqual(len(self.rows()),1)
+
+    async def test_session_check_runs_outside_model_slot(self):
+        async def check_session(*args):
+            self.assertEqual(self.gate.active, 0)
+            return self.session
+        with patch.object(self.frame, 'require_active_session', AsyncMock(side_effect=check_session)):
+            result = await self.frame_at(0)
+        self.assertEqual(result['status'], 'processed')
+        self.assertIn('identity_coverage', result)
+
+    async def test_side_camera_baseline_emits_single_notice_not_repeated_turns(self):
+        self.enterContext(patch.object(pipeline, 'should_emit', return_value=False))
+        for tick in range(25):
+            result = await self.frame_at(tick, yaw=-0.32, pitch=0.02)
+        rows = self.rows()
+        self.assertEqual([r['violationType'] for r in rows], ['camera_off_center'])
+        self.assertEqual(rows[0]['confidence'], 0)
+        self.assertEqual(result['identity_coverage']['face_frames'], 25)
+        self.assertEqual(result['identity_coverage']['skipped_non_frontal'], 25)
 
     async def test_future_relative_ts_rejected_and_does_not_poison_watermarks(self):
         self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}

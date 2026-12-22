@@ -22,8 +22,13 @@ def quality_reason(image):
         return "too_dark"
     if cv2.countNonZero(cv2.compare(gray, 245, cv2.CMP_GT)) / gray.size > .45:
         return "too_bright"
+    # Normalize width to 160 px so Laplacian variance does not reject sharp, close-up faces.
+    blur_gray = gray
+    if gray.shape[1] > 160:
+        target_h = max(1, round(gray.shape[0] * 160 / gray.shape[1]))
+        blur_gray = cv2.resize(gray, (160, target_h), interpolation=cv2.INTER_AREA)
     # The default four-neighbour kernel on uint8 has range [-1020, 1020].
-    edges = cv2.Laplacian(gray, cv2.CV_16S)
+    edges = cv2.Laplacian(blur_gray, cv2.CV_16S)
     deviation = cv2.meanStdDev(edges)[1][0, 0]
     variance = deviation * deviation
     if abs(variance - 12) < 1e-9:

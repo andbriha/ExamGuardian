@@ -91,9 +91,12 @@ public class ViolationsController : ControllerBase
 
     [HttpGet("unreviewed")]
     [Authorize]
-    public async Task<IActionResult> GetUnreviewed()
+    public async Task<IActionResult> GetUnreviewed([FromQuery] int? examId = null)
     {
-        var allowed = await _access.VisibleSessions(User).Select(s => s.Id).ToListAsync();
+        var visible = _access.VisibleSessions(User);
+        if (examId is int id && id > 0)
+            visible = visible.Where(s => s.ExamId == id);
+        var allowed = await visible.Select(s => s.Id).ToListAsync();
         return Ok(await _violationService.GetUnreviewedForSessionsAsync(allowed));
     }
 

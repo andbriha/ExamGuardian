@@ -15,6 +15,19 @@ _frame_students = StudentSlotGuard("analysis")
 _calibration_students = StudentSlotGuard("calibration")
 
 
+def recommended_frame_interval(pending: int, waiting_limit: int) -> int:
+    threshold = min(3, max(1, waiting_limit // 2))
+    if pending < threshold:
+        return 1
+    if pending < max(threshold + 3, 6):
+        return 2
+    if pending < max(threshold + 7, 10):
+        return 3
+    if pending < max(threshold + 11, 14):
+        return 4
+    return 6
+
+
 @router.post("/analyze/frame")
 async def analyze_frame(
     request: Request,
@@ -34,34 +47,36 @@ async def analyze_frame(
     if file.size is not None and file.size > MAX_FRAME_BYTES:
         raise HTTPException(413, "Frame too large")
 
-    # Check the lease after queuing. Don't run models for an already abandoned upload.
+    # Check the lease and session before acquiring the shared CPU model slot so
+    # Core HTTP round-trips never stall inference for other students.
     async with _frame_students.slot(user_info.get("id")):
+        if await request.is_disconnected():
+            raise HTTPException(499, "Client disconnected")
+        try:
+            contents = await file.read(MAX_FRAME_BYTES + 1)
+        finally:
+            await file.close()
+        if len(contents) > MAX_FRAME_BYTES:
+            raise HTTPException(413, "Frame too large")
+        session = await require_active_session(user_info, session_id, session_token)
+        validate_relative_ts(relative_ts, session)
         async with analysis_slot() as gate:
             if await request.is_disconnected():
                 raise HTTPException(499, "Client disconnected")
-            session = await require_active_session(user_info, session_id, session_token)
-            validate_relative_ts(relative_ts, session)
-            try:
-                contents = await file.read(MAX_FRAME_BYTES + 1)
-            finally:
-                await file.close()
-            if len(contents) > MAX_FRAME_BYTES:
-                raise HTTPException(413, "Frame too large")
-            if await request.is_disconnected():
-                raise HTTPException(499, "Client disconnected")
+            spacing = recommended_frame_interval(gate.pending, gate.waiting_limit)
             runtime: FrameRuntime = request.state.frame_runtime
             try:
                 result = await runtime.analyze(
-                    contents, session, session_id, relative_ts, liveness, detector, identity
+                    contents, session, session_id, relative_ts, liveness, detector, identity,
+                    sample_interval=spacing,
                 )
             except InvalidFrame as exc:
                 raise HTTPException(400, str(exc)) from exc
             # Slow only the next sample. Reassess on every successful frame so
             # clients recover independently as the shared queue drains.
-            threshold = min(3, max(1, gate.waiting_limit // 2))
             if not gaze or not session.get("estimateGaze"):
                 result.pop("eyes", None)
-            result["next_frame_interval_seconds"] = 2 if gate.pending >= threshold else 1
+            result["next_frame_interval_seconds"] = spacing
     # Release the model before waiting on Core.
     await acknowledge_analysis(user_info, session_id, "camera")
     return result

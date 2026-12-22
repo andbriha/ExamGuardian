@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from functools import lru_cache
 from uuid import UUID
@@ -11,6 +13,15 @@ from core.config import settings
 security = HTTPBearer(auto_error=False)
 _core_sync_client = httpx.Client(timeout=5)
 _core_async_client = None
+_cache_lock = threading.Lock()
+_login_cache: dict[tuple[str, str], float] = {}
+_ack_cache: dict[tuple[int, str], float] = {}
+
+
+def clear_auth_caches():
+    with _cache_lock:
+        _login_cache.clear()
+        _ack_cache.clear()
 
 @lru_cache(maxsize=1)
 def access_key_client():
@@ -22,13 +33,31 @@ def access_verification_key(token):
     return access_key_client().get_signing_key_from_jwt(token).key
 
 def require_login_session(user_id, session_id):
+    ttl = settings.login_session_cache_seconds
+    key = (str(user_id), str(session_id))
+    now = time.monotonic()
+    if ttl > 0:
+        with _cache_lock:
+            if _login_cache.get(key, 0.0) > now:
+                return
     url = settings.core_api_url.rsplit("/violations", 1)[0] + f"/internal/auth-sessions/{session_id}"
     try:
         response = _core_sync_client.get(url, params={"studentId": user_id}, headers={"X-Api-Key": settings.ai_api_key})
     except httpx.HTTPError:
         raise HTTPException(503, "Authentication authority unavailable")
-    if response.status_code == 401: raise HTTPException(401, "Session revoked")
-    if response.status_code != 204: raise HTTPException(503, "Authentication authority unavailable")
+    if response.status_code == 401:
+        with _cache_lock:
+            _login_cache.pop(key, None)
+        raise HTTPException(401, "Session revoked")
+    if response.status_code != 204:
+        raise HTTPException(503, "Authentication authority unavailable")
+    if ttl > 0:
+        with _cache_lock:
+            if len(_login_cache) > 512:
+                cutoff = time.monotonic()
+                for cached_key in [k for k, exp in _login_cache.items() if exp <= cutoff]:
+                    _login_cache.pop(cached_key, None)
+            _login_cache[key] = time.monotonic() + ttl
 
 async def core_client():
     global _core_async_client
@@ -37,6 +66,7 @@ async def core_client():
 
 async def close_auth_clients():
     global _core_async_client
+    clear_auth_caches()
     _core_sync_client.close()
     if _core_async_client is not None: await _core_async_client.aclose()
     _core_async_client = None
@@ -103,6 +133,14 @@ def validate_relative_ts(relative_ts: int | None, session: dict | None = None, s
 
 
 async def acknowledge_analysis(user: dict, session_id: int, channel: str):
+    interval = settings.analysis_receipt_interval_seconds
+    key = (int(session_id), channel)
+    if interval > 0:
+        now = time.monotonic()
+        with _cache_lock:
+            last_ack = _ack_cache.get(key)
+            if last_ack is not None and now - last_ack < interval:
+                return
     url = settings.core_api_url.rsplit("/violations",1)[0] + f"/internal/sessions/{session_id}/observed"
     try:
         client = await core_client()
@@ -110,3 +148,11 @@ async def acknowledge_analysis(user: dict, session_id: int, channel: str):
         if response.status_code != 204: raise HTTPException(503,"Analysis receipt not acknowledged")
     except httpx.HTTPError:
         raise HTTPException(503,"Analysis receipt unavailable")
+    if interval > 0:
+        now = time.monotonic()
+        with _cache_lock:
+            if len(_ack_cache) > 512:
+                cutoff = now - 60.0
+                for cached_key in [k for k, ts in _ack_cache.items() if ts < cutoff]:
+                    _ack_cache.pop(cached_key, None)
+            _ack_cache[key] = now

@@ -1,9 +1,10 @@
 import cv2
 import numpy as np
-from core.outbox import should_emit
-from core.episodes import observe, face_observations, VIDEO_TYPES
-from core.challenges import frontal
+from core.config import settings
+from core.episodes import observe, read_session_meta, face_observations, VIDEO_TYPES
 from core.observation_policy import apply_policy
+from core.outbox import should_emit
+from core.pose_coordinates import evaluate_baseline_pose, frontal_relative, update_pose_baseline
 from core.video.storage import FrameStorage
 from models.gaze import gaze_features
 
@@ -22,7 +23,15 @@ def decode_frame(contents):
     return image
 
 
-def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces):
+def _identity_interval(relative_ts: int, sample_interval: int) -> int:
+    if relative_ts < settings.identity_check_warmup_seconds:
+        return settings.identity_check_warmup_interval_seconds
+    if sample_interval >= 3:
+        return max(settings.identity_check_interval_seconds, 120)
+    return settings.identity_check_interval_seconds
+
+
+def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
     decoded = decode_frame(contents)
     storage = FrameStorage(decoded)
@@ -36,9 +45,32 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         face_analysis = face.result()
 
     violations: list[dict] = []
+    quality_reason = face_analysis.get("quality_reason")
+    has_clean_face = quality_reason is None and bool(face_analysis.get("has_face"))
+    baseline_state, coverage_state = read_session_meta(session_id)
+    coverage = {
+        "checks": int(coverage_state.get("checks", 0)),
+        "matches": int(coverage_state.get("matches", 0)),
+        "mismatches": int(coverage_state.get("mismatches", 0)),
+        "last_verified_ts": coverage_state.get("last_verified_ts"),
+        "skipped_non_frontal": int(coverage_state.get("skipped_non_frontal", 0)),
+        "face_frames": int(coverage_state.get("face_frames", 0)),
+    }
 
-    # 1. Face / gaze / micro-earpiece violations
-    violations.extend(face_observations(face_analysis))
+    # 1. Face / baseline-relative head pose observations
+    if has_clean_face:
+        yaw = float(face_analysis.get("yaw", 0.0) or 0.0)
+        pitch = float(face_analysis.get("pitch", 0.0) or 0.0)
+        baseline_state = update_pose_baseline(
+            baseline_state, yaw, pitch, relative_ts,
+            base_yaw=settings.yaw_threshold, base_pitch=settings.pitch_threshold,
+        )
+        non_pose = [v for v in face_analysis.get("violations", []) if not v["type"].startswith("looking_")]
+        violations.extend(non_pose)
+        if session.get("flagHeadMovement", True):
+            violations.extend(evaluate_baseline_pose(yaw, pitch, baseline_state))
+    else:
+        violations.extend(face_observations(face_analysis))
 
     # 2. Object violations: phone, additional person, etc
     for obj_v in objects.get("violations", []):
@@ -50,36 +82,66 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
             "type": v_type,
             "confidence": obj_v.get("confidence", 1.0),
             "metadata": {"desc": f"Object detected: {obj_v['type']}. Review the context.",
-                         "bbox": obj_v.get('bbox'), "source": "object_detector",
-                         "rule": "object_not_allowed" if v_type in ('cell_phone', 'book', 'laptop') else "review_context"}
+                         "bbox": obj_v.get("bbox"), "source": "object_detector",
+                         "rule": "object_not_allowed" if v_type in ("cell_phone", "book", "laptop") else "review_context"}
         })
 
     violations = apply_policy(violations, session)
     # Periodic identity matching is separate from face presence.
     evaluated = set(VIDEO_TYPES)
     unknown = set()
-    if face_analysis.get('quality_reason') not in (None, 'no_face', 'multiple_faces'):
-        unknown = {'face_missing', 'multiple_faces', 'looking_down', 'looking_away_left', 'looking_away_right', 'identity_uncertain'}
+    if quality_reason not in (None, "no_face", "multiple_faces"):
+        unknown = {"face_missing", "multiple_faces", "looking_down", "looking_away_left",
+                   "looking_away_right", "camera_off_center", "identity_uncertain"}
         evaluated -= unknown
-    if not face_analysis.get('quality_reason') and face_analysis.get('has_face') and frontal(face_analysis) and should_emit(session_id,"identity_check"):
-        evaluated.add('identity_uncertain')
-        reference = storage.read_reference(session.get("referenceId"))
-        match = (identity.compare(reference, decoded) if reference is not None
-                 else {"match": False, "reason": "reference_missing"})
-        if not match.get("match"):
-            violations.append({"type": "identity_uncertain", "confidence": 0.0, "metadata": {"distance": match.get("distance"), "reason": match.get("reason"), "score_kind": "uncalibrated"}})
+
+    id_interval = _identity_interval(relative_ts, sample_interval)
+    if has_clean_face:
+        coverage["face_frames"] += 1
+        yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
+        if frontal_relative(face_analysis, yaw0):
+            if should_emit(session_id, "identity_check", min_interval=id_interval):
+                evaluated.add("identity_uncertain")
+                coverage["checks"] += 1
+                reference = storage.read_reference(session.get("referenceId"))
+                match = (identity.compare(reference, decoded) if reference is not None
+                         else {"match": False, "reason": "reference_missing"})
+                if match.get("match"):
+                    coverage["matches"] += 1
+                    coverage["last_verified_ts"] = int(relative_ts)
+                else:
+                    coverage["mismatches"] += 1
+                    violations.append({
+                        "type": "identity_uncertain",
+                        "confidence": 0.0,
+                        "metadata": {
+                            "distance": match.get("distance"),
+                            "reason": match.get("reason"),
+                            "score_kind": "uncalibrated",
+                        },
+                    })
+        else:
+            coverage["skipped_non_frontal"] += 1
+
+    def update_meta(state):
+        state["_pose_baseline"] = baseline_state
+        state["_identity_coverage"] = coverage
 
     storage.save_preview(session_id)
-    episodes = observe(session_id, violations, relative_ts, evaluated, unknown, storage.save_evidence)
+    episodes = observe(
+        session_id, violations, relative_ts, evaluated, unknown, storage.save_evidence,
+        sample_interval=sample_interval, identity_interval=id_interval, state_updater=update_meta,
+    )
 
     return {
-        "violation":    len(episodes) > 0,
-        "violations":   episodes,
+        "violation": len(episodes) > 0,
+        "violations": episodes,
         "eyes": gaze_features(face_analysis) if session.get("estimateGaze") else None,
         "person_count": objects.get("person_count", 0),
-        "has_face":     face_analysis.get("has_face", False),
-        "yaw":          face_analysis.get("yaw", 0.0),
-        "pitch":        face_analysis.get("pitch", 0.0),
-        "relative_ts":  relative_ts,
-        "status":       "processed",
+        "has_face": face_analysis.get("has_face", False),
+        "yaw": face_analysis.get("yaw", 0.0),
+        "pitch": face_analysis.get("pitch", 0.0),
+        "relative_ts": relative_ts,
+        "identity_coverage": coverage,
+        "status": "processed",
     }

@@ -19,6 +19,7 @@ const rank = { Intervention: 0, Warning: 1, Observation: 2 };
 
 export class AlertQueue {
   private names = new Map<number, string>();
+  private examId?: number;
   private readonly rows = signal<AlertView[]>([]);
   readonly alerts = this.rows.asReadonly();
   error = '';
@@ -52,10 +53,15 @@ export class AlertQueue {
     this.rows.update(rows => rows.filter(a => this.names.has(a.sessionId)));
   }
 
+  setExamId(examId?: number): void {
+    this.examId = examId && examId > 0 ? examId : undefined;
+  }
+
   refresh(): void {
     if (this.loading) return;
     this.loading = true;
-    this.api.getUnreviewed().pipe(takeUntil(this.destroyed)).subscribe({
+    const req = this.examId ? this.api.getUnreviewed(this.examId) : this.api.getUnreviewed();
+    req.pipe(takeUntil(this.destroyed)).subscribe({
       next: observations => {
         this.rows.set(this.toAlerts(observations));
         this.updatedAt = new Date();

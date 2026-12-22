@@ -231,9 +231,9 @@ class ConcurrentStudents(unittest.TestCase):
                     before, after, early, late = sequences[i]
                     if visible:
                         image = before if tick < gap else after
-                    elif tick != gap + 2:
-                        # Only the third missing sample should become evidence.
-                        image = early if tick < gap + 2 else late
+                    elif tick != gap + 3:
+                        # Only the fourth missing sample should become evidence.
+                        image = early if tick < gap + 3 else late
                 body, mime = file_body(image, "camera.jpg")
             else:
                 body, mime = file_body(bytes(32000 * (i % 2 + 1)), "audio.pcm")
@@ -255,11 +255,11 @@ class ConcurrentStudents(unittest.TestCase):
             if channel == "frame":
                 self.assertEqual(data["has_face"], visible, (i, tick, data))
                 spacing = data["next_frame_interval_seconds"]
-                self.assertIn(spacing, (1, 2))
+                self.assertIn(spacing, (1, 2, 3, 4, 6))
                 if transitions:
                     updates = [v["metadata"]["episode"]["status"] for v in data["violations"]
                                if v["type"] == "face_missing"]
-                    self.assertEqual(updates, {gap + 2: ["observed"], gap + 5: ["ended"]}.get(tick, []),
+                    self.assertEqual(updates, {gap + 3: ["observed"], gap + 14: ["ended"]}.get(tick, []),
                                      (i, tick, data))
             else:
                 self.assertEqual(data["window_end"], tick + i % 2 + 1)

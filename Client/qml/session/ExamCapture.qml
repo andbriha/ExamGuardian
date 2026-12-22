@@ -49,6 +49,10 @@ Item {
         audioInput: AudioInput { device: devices.defaultAudioInput; muted: false }
         recorder: MediaRecorder {
             id: cameraWriter
+            videoFrameRate: 15
+            encodingMode: MediaRecorder.AverageBitRateEncoding
+            videoBitRate: 800000
+            videoResolution: Qt.size(1280, 720)
             onErrorOccurred: function(error, errorString) {
                 capture.streamError("camera", "Camera recording not confirmed: " + errorString)
             }

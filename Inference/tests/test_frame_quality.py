@@ -30,3 +30,16 @@ class FrameQuality(unittest.TestCase):
                 expected = cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
             np.testing.assert_array_equal(landmark_image(image), expected)
             np.testing.assert_array_equal(image, original)
+
+    def test_blur_check_is_resolution_invariant_for_sharp_crops(self):
+        # Build a sharp 480x480 textured face-like patch and downscale to smaller crops.
+        base = np.full((480, 480, 3), 120, dtype=np.uint8)
+        for step in range(24, 480, 36):
+            cv2.rectangle(base, (step, 40), (step + 14, 440), (210, 210, 210), -1)
+        for y in range(60, 440, 48):
+            cv2.circle(base, (240, y), 18, (60, 60, 60), 3)
+        for width in (120, 240, 360, 480):
+            crop = cv2.resize(base, (width, width), interpolation=cv2.INTER_AREA)
+            self.assertIsNone(quality_reason(crop), f"sharp {width}px crop should pass blur check")
+            blurred = cv2.GaussianBlur(crop, (0, 0), sigmaX=max(2.0, width / 20.0))
+            self.assertEqual(quality_reason(blurred), "too_blurry", f"blurred {width}px crop should fail blur check")

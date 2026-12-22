@@ -2,10 +2,16 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 import httpx
 from fastapi import HTTPException
-from api.auth import require_active_session
+from api.auth import acknowledge_analysis, clear_auth_caches, require_active_session, require_login_session
 
 
 class SessionAuthority(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        clear_auth_caches()
+
+    def tearDown(self):
+        clear_auth_caches()
+
     async def test_core_checks_capability_and_revocation(self):
         client=AsyncMock()
         with patch('api.auth.core_client', new=AsyncMock(return_value=client)):
@@ -19,3 +25,36 @@ class SessionAuthority(unittest.IsolatedAsyncioTestCase):
             client.get.side_effect=httpx.ConnectError('offline')
             with self.assertRaises(HTTPException) as error: await require_active_session({'id':'student'},12,'capability')
             self.assertEqual(error.exception.status_code,503)
+
+    def test_login_session_cache_uses_short_ttl_and_evicts_on_401(self):
+        sync_client = Mock()
+        sync_client.get.return_value = Mock(status_code=204)
+        with patch('api.auth._core_sync_client', sync_client), \
+             patch('api.auth.time.monotonic', side_effect=[100.0, 100.0, 105.0, 111.0, 111.0, 111.0, 125.0]):
+            require_login_session('u1', 's1')
+            require_login_session('u1', 's1')
+            self.assertEqual(sync_client.get.call_count, 1)
+            sync_client.get.return_value = Mock(status_code=401)
+            with self.assertRaises(HTTPException) as error:
+                require_login_session('u1', 's1')
+            self.assertEqual(error.exception.status_code, 401)
+            self.assertEqual(sync_client.get.call_count, 2)
+            # Evicted entry must re-check Core immediately instead of using stale cache.
+            sync_client.get.return_value = Mock(status_code=204)
+            require_login_session('u1', 's1')
+            self.assertEqual(sync_client.get.call_count, 3)
+
+    async def test_analysis_receipt_throttles_success_but_not_failures(self):
+        client = AsyncMock()
+        client.post.return_value = Mock(status_code=503)
+        with patch('api.auth.core_client', new=AsyncMock(return_value=client)):
+            with self.assertRaises(HTTPException) as error:
+                await acknowledge_analysis({'id': 'u1'}, 7, 'camera')
+            self.assertEqual(error.exception.status_code, 503)
+            client.post.return_value = Mock(status_code=204)
+            with patch('api.auth.time.monotonic', side_effect=[10.0, 10.0, 15.0, 21.0, 21.0]):
+                await acknowledge_analysis({'id': 'u1'}, 7, 'camera')
+                await acknowledge_analysis({'id': 'u1'}, 7, 'camera')
+                self.assertEqual(client.post.await_count, 2)  # 1 failed + 1 succeeded, 15.0 throttled
+                await acknowledge_analysis({'id': 'u1'}, 7, 'camera')
+                self.assertEqual(client.post.await_count, 3)

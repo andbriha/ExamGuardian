@@ -37,10 +37,10 @@ class FrameRuntime:
 
         return await _finish_inference(asyncio.get_running_loop().run_in_executor(self._faces, extract))
 
-    async def analyze(self, contents, session, session_id, relative_ts, liveness, detector, identity):
+    async def analyze(self, contents, session, session_id, relative_ts, liveness, detector, identity, sample_interval=1):
         work = asyncio.get_running_loop().run_in_executor(
             self._frames, pipeline.process_frame, contents, session, session_id, relative_ts,
-            liveness, detector, identity, self._faces
+            liveness, detector, identity, self._faces, sample_interval
         )
         return await _finish_inference(work)
 
