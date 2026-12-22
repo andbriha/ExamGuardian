@@ -17,6 +17,8 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         ClaimsPrincipal user, string? token, int sessionId, int chunkIndex, IFormFile file,
         string stream, double? startOffsetSeconds, double? durationSeconds, CancellationToken ct)
     {
+        if (!await access.CanCommandAsync(user, sessionId, token, evidence: true))
+            return new(RecordingOutcome.Forbidden);
         var attempt = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
         if (attempt is null) return new(RecordingOutcome.Forbidden);
         if (attempt.EvidenceStatus == "Expired")
@@ -59,12 +61,18 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
             {
                 var session = await db.Sessions.FindAsync(sessionId);
                 session!.EvidenceRevision++;
-                session.EvidenceStatus = "Pending";
-                session.AcceptedWithGap = false;
                 if (session.IsFinalizedVerdict)
+                {
+                    // Preserve EvidenceStatus and AcceptedWithGap so late uploads never silently remove
+                    // an already-accepted attempt from LMS grade export.
                     AppendLateRecordingHistory(session, $"Late {stream} recording clip #{chunkIndex} uploaded after verdict {session.IntegrityVerdict}.");
+                }
                 else
+                {
+                    session.EvidenceStatus = "Pending";
+                    session.AcceptedWithGap = false;
                     session.ReopenReview();
+                }
                 await db.SaveChangesAsync();
             }
             if (stream is "camera" or "desk") RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream);
@@ -109,20 +117,22 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (requiresDesk) counts["desk"] = manifest["desk"];
         var normalized = JsonSerializer.Serialize(counts);
         var status = complete ? "Delivered" : "Partial";
-        if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status)
+        if (session.IsFinalizedVerdict)
         {
-            if (session.IsFinalizedVerdict)
+            if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status)
             {
                 AppendLateRecordingHistory(session, $"Late recording manifest ({status}) received after verdict {session.IntegrityVerdict}.");
                 session.EvidenceRevision++;
-            }
-            else
-            {
-                session.ReopenReview();
+                session.EvidenceManifestJson = normalized;
             }
         }
-        session.EvidenceManifestJson = normalized;
-        session.EvidenceStatus = status;
+        else
+        {
+            if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status)
+                session.ReopenReview();
+            session.EvidenceManifestJson = normalized;
+            session.EvidenceStatus = status;
+        }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return new(RecordingOutcome.Saved, new { status = session.EvidenceStatus, sessionId });

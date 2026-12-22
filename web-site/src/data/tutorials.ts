@@ -57,7 +57,7 @@ export const tutorials: Tutorial[] = [
     steps: [
       'Open Live monitoring → Resume & extra time to approve continuation or a Lenient extension with a reason.',
       'In Balanced mode, open Review by question → Review late answer, check the Unverified edit time notice and compare both versions.',
-      'Compare gaps across Face, Desk and Screen tracks; if a technical gap cannot be recovered, use AcceptedWithGap with a written justification.',
+      'Compare gaps across Face, Desk and Screen tracks; if a technical gap cannot be recovered, choose Accepted with the documented-gap option and a written justification.',
     ],
     image: '/guides/live-monitor.png',
     alt: 'A gap in the face track at 0:29 with desk and screen recordings available',
@@ -87,7 +87,7 @@ export const tutorials: Tutorial[] = [
     description: 'Read each typed response, enter points once, record a separate integrity verdict and export approved grades to your LMS.',
     steps: [
       'Open Reports → Grade responses and assign whole points for every written answer (including 0 for blank responses).',
-      'Review evidence delivery and observations separately, then save a reasoned verdict (Accepted, AcceptedWithGap, Rejected, Inconclusive or Retake).',
+      'Review evidence delivery and observations separately, then save a reasoned verdict (Accepted, optionally with the documented-gap flag, Rejected, Inconclusive or Retake).',
       'Download the approved-grade CSV for your LMS or the shareable group PDF.',
     ],
     image: '/guides/written-marks.png',
@@ -133,7 +133,7 @@ export const tutorials: Tutorial[] = [
     steps: [
       'Launch production with run.ps1 --production or bash run.sh --production and verify Landing/ packages with Test-ClientRelease.ps1.',
       'Rehearse with real cameras, faces and a deliberate 5-minute Wi-Fi drop to measure live latency and clip recovery.',
-      'Create a checkpoint with scripts/backup.sh --production (or Backup.ps1) and test scripts/restore-checkpoint.sh into an isolated target.',
+      'Create a checkpoint with scripts/backup.sh --production ./backups/prod (or Backup.ps1) and test scripts/restore-checkpoint.sh ./backups/prod ./restore-check 55433 into an isolated target.',
     ],
     image: '/story/teacher.webp',
     alt: 'Teacher reviewing completed student submissions in the browser monitor',

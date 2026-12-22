@@ -73,3 +73,7 @@ async def audio_slot(user: dict = Depends(get_current_user)):
 
 def analysis_slot():
     return _gates["analysis"].slot()
+
+
+def audio_gate():
+    return _gates["audio"].slot()

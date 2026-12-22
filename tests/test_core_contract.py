@@ -775,14 +775,17 @@ class CoreContracts(ExamFixture):
         row = next(r for r in group_report["students"] if r["sessionId"] == sid)
         self.assertIn("recording gap", row["status"])
 
-        # Late clip arrival preserves Accepted verdict, logs LateEvidenceReceived, clears acceptedWithGap, and blocks export.
+        # Late clip arrival preserves Accepted verdict, acceptedWithGap, evidenceStatus and export, while logging LateEvidenceReceived.
         self.assertEqual(upload_video(sid, 1, token, "screen")[0], 200)
         _, reopened = request(f"/api/ExamSessions/{sid}", token=self.teacher)
         self.assertEqual(reopened["integrityVerdict"], "Accepted")
-        self.assertEqual(reopened["evidenceStatus"], "Pending")
-        self.assertFalse(reopened["acceptedWithGap"])
+        self.assertEqual(reopened["evidenceStatus"], "Partial")
+        self.assertTrue(reopened["acceptedWithGap"])
         self.assertTrue(any(h.get("verdict") == "LateEvidenceReceived" for h in json.loads(reopened["integrityHistoryJson"] or "[]")))
-        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)[0], 409)
+        status, data_after = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, data_after)
+        self.assertEqual(list(csv.DictReader(io.StringIO(data_after.decode("utf-8")))),
+                         [{"username": self.students[0][2], "grade": "100"}])
 
     def test_environment_override_lifecycle_and_audit(self):
         exam_id = self.exam["id"]
@@ -1330,14 +1333,18 @@ class CoreContracts(ExamFixture):
         self.assertEqual(upload_video(sid,1,token)[0],200)
         _,unchanged=request(f"/api/ExamSessions/{sid}",token=self.teacher)
         self.assertEqual(unchanged["integrityVerdict"],"Accepted")
+        # Late clip/manifest after a finalized Accepted verdict logs LateEvidenceReceived without clearing
+        # evidenceStatus or blocking LMS export via the 7-day student evidence token.
         self.assertEqual(upload_video(sid,2,token)[0],200)
         _,changed=request(f"/api/ExamSessions/{sid}",token=self.teacher)
         self.assertEqual(changed["integrityVerdict"],"Accepted")
-        self.assertEqual(changed["evidenceStatus"],"Pending")
+        self.assertEqual(changed["evidenceStatus"],"Delivered")
         self.assertTrue(any(h.get("verdict") == "LateEvidenceReceived" for h in json.loads(changed["integrityHistoryJson"] or "[]")))
-        self.assertEqual(request(export, token=self.teacher)[0], 409)
-        _,partial=request(path,"POST",{"camera":1,"screen":1},token)
-        self.assertEqual(partial["status"],"Partial")
+        self.assertEqual(request(export, token=self.teacher)[0], 200)
+        _,late_manifest=request(path,"POST",{"camera":1,"screen":1},token)
+        self.assertEqual(late_manifest["status"],"Delivered")
+        _,after_manifest=request(f"/api/ExamSessions/{sid}",token=self.teacher)
+        self.assertTrue(any("Partial" in (h.get("notes") or "") for h in json.loads(after_manifest["integrityHistoryJson"] or "[]")))
 
     def test_video_indices_retries_and_access(self):
         _, session = self.start()

@@ -23,7 +23,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         deps = types.ModuleType('api.deps')
-        for name in ('get_identity_analyzer','analysis_slot','audio_slot','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
+        for name in ('get_identity_analyzer','analysis_slot','audio_slot','audio_gate','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
             setattr(deps,name,lambda: None)
         models = {}
         for module, name in [('liveness_analyzer','LivenessAnalyzer'),('object_detector','ObjectDetector')]:
@@ -42,6 +42,8 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             is_disconnected=AsyncMock(return_value=False), state=types.SimpleNamespace(frame_runtime=runtime)
         )
         self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
+        self.audio_gate_obj = CapacityGate("audio")
+        self.enterContext(patch.object(self.audio, "audio_gate", self.audio_gate_obj.slot))
         self.session={}
         for route in (self.frame,self.audio):
             self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
@@ -263,7 +265,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
 
         async def send():
             return await self.audio.analyze_audio(
-                None, session_token="test", user_info={}, _slot=None,
+                None, session_token="test", user_info={},
                 session_id=3, relative_ts=0, sample_rate=16000,
                 file=types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000))),
                 analyzer=types.SimpleNamespace(analyze=analyze),
@@ -279,7 +281,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         async def send(sid,tick):
             file=types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00'*32000))
             analyzer=types.SimpleNamespace(analyze=lambda pcm,rate:{'speech_detected':True,'speech_seconds':len(pcm)/(rate*2),'violation':len(pcm)/(rate*2)>3})
-            return await self.audio.analyze_audio(None,session_token='test',user_info={},_slot=None,
+            return await self.audio.analyze_audio(None,session_token='test',user_info={},
                 session_id=sid,relative_ts=tick,sample_rate=16000,file=file,analyzer=analyzer)
         self.assertFalse((await send(1,0))['violation'])
         self.assertTrue((await send(1,2))['violation'])
@@ -323,10 +325,30 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'speech_detected': False, 'speech_seconds': 0, 'violation': False})
         with self.assertRaises(HTTPException) as caught_audio:
             await self.audio.analyze_audio(
-                None, session_token='test', user_info={}, _slot=None,
+                None, session_token='test', user_info={},
                 session_id=1, relative_ts=86400, sample_rate=16000, file=file, analyzer=analyzer
             )
         self.assertEqual(caught_audio.exception.status_code, 400)
+
+    async def test_audio_validation_runs_outside_audio_gate(self):
+        self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}
+        file = types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00' * 16000))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'speech_detected': False, 'speech_seconds': 0, 'violation': False})
+        with patch.object(self.audio, 'audio_gate') as gate:
+            with self.assertRaises(HTTPException) as caught:
+                await self.audio.analyze_audio(
+                    None, session_token='test', user_info={'id': 'student-a'},
+                    session_id=1, relative_ts=86400, sample_rate=16000, file=file, analyzer=analyzer
+                )
+            self.assertEqual(caught.exception.status_code, 400)
+            gate.assert_not_called()
+            with self.assertRaises(HTTPException) as caught_rate:
+                await self.audio.analyze_audio(
+                    None, session_token='test', user_info={'id': 'student-a'},
+                    session_id=1, relative_ts=0, sample_rate=12345, file=file, analyzer=analyzer
+                )
+            self.assertEqual(caught_rate.exception.status_code, 400)
+            gate.assert_not_called()
 
     async def test_per_student_concurrency_blocks_duplicate_in_flight(self):
         started = asyncio.Event()

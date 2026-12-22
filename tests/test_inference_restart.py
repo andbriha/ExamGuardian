@@ -36,8 +36,8 @@ class InferenceRestart(unittest.TestCase):
             self.assertFalse(result["has_face"])
             return result
 
-        # Three consecutive capture timestamps are required for a face_missing episode.
-        for tick in (0, 1):
+        # Four capture timestamps within six seconds are required for a face_missing episode.
+        for tick in (0, 1, 2):
             self.assertFalse(any(v["type"] == "face_missing" for v in analyze(tick)["violations"]))
         started = time.monotonic()
         subprocess.run(["docker", "stop", "--timeout", "15", ai], check=True, timeout=30)
@@ -61,9 +61,9 @@ class InferenceRestart(unittest.TestCase):
             self.fail("Inference did not restart")
         print("AI downtime including Core requests (s)", round(time.monotonic() - started, 2))
         # Replay the next captured frame after reconnecting, then retry the same timestamp.
-        updates = [v for v in analyze(2)["violations"] if v["type"] == "face_missing"]
+        updates = [v for v in analyze(3)["violations"] if v["type"] == "face_missing"]
         self.assertEqual(len(updates), 1)
-        self.assertFalse(any(v["type"] == "face_missing" for v in analyze(2)["violations"]))
+        self.assertFalse(any(v["type"] == "face_missing" for v in analyze(3)["violations"]))
         for _ in range(50):
             if call("/health/ready")[1]["delivery"] == {"pending": 0, "failed": 0}:
                 break

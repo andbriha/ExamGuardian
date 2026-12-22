@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$Destination,
     [string]$Database = 'examguardian_db',
     [string]$DatabaseUser = 'postgres',
-    [string]$ComposeFile
+    [string]$ProjectName,
+    [string]$EnvFile,
+    [string[]]$ComposeFile
 )
 $ErrorActionPreference = 'Stop'
 if ($Database -notmatch '^[a-zA-Z0-9_]+$' -or $DatabaseUser -notmatch '^[a-zA-Z0-9_]+$') { throw 'Invalid database identifier.' }
@@ -11,8 +13,19 @@ if (Test-Path -LiteralPath $target) { throw 'Choose a new empty backup directory
 New-Item -ItemType Directory -Path $target | Out-Null
 
 $composeArgs = @()
+if ($ProjectName) {
+    $composeArgs += @('--project-name', $ProjectName)
+}
+if ($EnvFile) {
+    $composeArgs += @('--env-file', $EnvFile)
+}
 if ($ComposeFile) {
-    $composeArgs += @('-f', $ComposeFile)
+    foreach ($entry in $ComposeFile) {
+        foreach ($file in ($entry -split ',')) {
+            $trimmed = $file.Trim()
+            if ($trimmed) { $composeArgs += @('-f', $trimmed) }
+        }
+    }
 }
 function Invoke-Compose {
     param([Parameter(ValueFromRemainingArguments)]$Args)
@@ -37,10 +50,11 @@ Invoke-Compose cp 'api:/app/credential-keys' (Join-Path $target 'credential-keys
 if ($LASTEXITCODE -ne 0) { throw 'Credential key backup failed. Password documents need both the database and these keys.' }
 
 $stateArchive = '/tmp/backup-' + [Guid]::NewGuid().ToString('N')
-$backupCode = 'import sqlite3,pathlib,sys; p=pathlib.Path(sys.argv[1]); p.mkdir(); files=list(pathlib.Path("/app/state").glob("*.sqlite3")); [(sqlite3.connect(str(f)).backup(sqlite3.connect(str(p/f.name)))) for f in files]'
+# Keep Python free of embedded quotes so Windows PowerShell 5.1 preserves the script argument verbatim.
+$backupCode = 'import sqlite3,pathlib,sys; p=pathlib.Path(sys.argv[1]); p.mkdir(); files=list(pathlib.Path(sys.argv[2]).glob(sys.argv[3])); [sqlite3.connect(str(f)).backup(sqlite3.connect(str(p/f.name))) for f in files]'
 $cleanupCode = 'import shutil,sys; shutil.rmtree(sys.argv[1], ignore_errors=True)'
 try {
-    Invoke-Compose exec -T ai_service python -c $backupCode $stateArchive
+    Invoke-Compose exec -T ai_service python -c $backupCode $stateArchive '/app/state' '*.sqlite3'
     if ($LASTEXITCODE -ne 0) { throw 'Inference state backup failed.' }
     Invoke-Compose cp "ai_service:$stateArchive" (Join-Path $target 'state')
     if ($LASTEXITCODE -ne 0) { throw 'Inference state archive copy failed.' }

@@ -191,17 +191,17 @@ Restarting preserves data; deleting volumes does not. Before an upgrade, take a 
 
 ```powershell
 # Production checkpoint
-./scripts/Backup.ps1 -ProjectName examguardian-production -EnvFile .env.production -ComposeFile compose.base.yml,compose.production.yml
+./scripts/Backup.ps1 -Destination .\backups\prod-2026-12-22 -ProjectName examguardian-production -EnvFile .env.production -ComposeFile compose.base.yml,compose.production.yml -Database <DB_NAME> -DatabaseUser <DB_USER>
 ```
 
 **Linux (Bash):**
 
 ```bash
-# Production checkpoint (PostgreSQL + volumes + SQLite online snapshot + SHA-256 checksums)
-bash scripts/backup.sh --production
+# Production checkpoint (reads DB_NAME/DB_USER from .env.production; includes PostgreSQL, volumes, credential_keys, SQLite online snapshot and SHA-256 checksums)
+bash scripts/backup.sh --production ./backups/prod-2026-12-22
 
-# Verify and restore into an isolated target directory/project before switching
-bash scripts/restore-checkpoint.sh <checkpoint-dir>
+# Verify and restore into an isolated container and directory before switching
+bash scripts/restore-checkpoint.sh ./backups/prod-2026-12-22 ./restore-check 55433
 ```
 
 **Version rollback:**

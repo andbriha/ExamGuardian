@@ -29,20 +29,16 @@
           <p class="tag">Student portal · Windows 64-bit</p>
           <h1>Get ready for<br>your <em>exam.</em></h1>
           <p class="intro">Download the ExamGuardian student app before exam day. Use the account and server address your teacher provided.</p>
-          <a class="download" href="ExamGuardian_Setup_Prod.exe" download>
+          <a class="download" href="ExamGuardian_Setup.exe" download>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             Download installer
           </a>
-          <p class="portable">Prefer a portable copy? <a href="ExamGuardian_Client_Prod.zip" download>Download ZIP</a></p>
+          <p class="portable">Prefer a portable copy? <a href="ExamGuardian_Client.zip" download>Download ZIP</a></p>
           <details class="verify-box">
-            <summary>Verify download (build 2026-12-22 · commit <code>d16e86d</code>)</summary>
-            <p>Protocol 4 · Windows 64-bit production build · <a href="release-manifest_Prod.json">Full release manifest (JSON)</a></p>
-            <dl class="hashes">
-              <dt>ExamGuardian_Setup_Prod.exe (SHA-256)</dt>
-              <dd><code>577F888C8F5527CD01855A9EFA8814F9CFBB9F5956F9A3162A38AB8B5B7B4191</code></dd>
-              <dt>ExamGuardian_Client_Prod.zip (SHA-256)</dt>
-              <dd><code>A9EC71804C46E52BBC1CA7577C61B08101262160152D301402521CA1EB2B05C3</code></dd>
-            </dl>
+            <summary>Verify download integrity (SHA-256 manifest)</summary>
+            <p>Windows 64-bit · Protocol 4 · <a href="release-manifest.json">Download release manifest (JSON)</a></p>
+            <p>The manifest served by your school lists the exact SHA-256 hash for this environment’s installer and portable ZIP. Check your download in PowerShell:</p>
+            <pre><code>Get-FileHash .\ExamGuardian_Setup.exe -Algorithm SHA256</code></pre>
           </details>
         </div>
         <aside id="requirements">

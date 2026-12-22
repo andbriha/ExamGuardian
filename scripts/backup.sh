@@ -1,14 +1,99 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
-  echo "Usage: $0 <destination> [database] [database_user]" >&2
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_NAME=""
+ENV_FILE=""
+COMPOSE_FILES=()
+PROFILE=""
+
+usage() {
+  echo "Usage: $0 [--production|--dev] [--project-name NAME] [--env-file PATH] [-f COMPOSE_FILE]... <destination> [database] [database_user]" >&2
   exit 1
+}
+
+read_env_value() {
+  local file="$1"
+  local key="$2"
+  python3 - "$file" "$key" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+key = sys.argv[2]
+if not path.is_file():
+    sys.exit(0)
+for line in path.read_text(encoding="utf-8-sig").splitlines():
+    m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", line)
+    if m and m.group(1) == key:
+        print(m.group(2).strip())
+        break
+PY
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --production|--prod)
+      PROFILE="production"
+      shift
+      ;;
+    --dev)
+      PROFILE="dev"
+      shift
+      ;;
+    --project-name)
+      [ "$#" -ge 2 ] || usage
+      PROJECT_NAME="$2"
+      shift 2
+      ;;
+    --env-file)
+      [ "$#" -ge 2 ] || usage
+      ENV_FILE="$2"
+      shift 2
+      ;;
+    -f|--file)
+      [ "$#" -ge 2 ] || usage
+      COMPOSE_FILES+=("$2")
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      usage
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
+  usage
+fi
+
+if [ -n "$PROFILE" ]; then
+  [ -n "$PROJECT_NAME" ] || PROJECT_NAME="examguardian-${PROFILE}"
+  [ -n "$ENV_FILE" ] || ENV_FILE="${ROOT}/.env.${PROFILE}"
+  if [ "${#COMPOSE_FILES[@]}" -eq 0 ]; then
+    COMPOSE_FILES=("${ROOT}/compose.base.yml" "${ROOT}/compose.${PROFILE}.yml")
+  fi
 fi
 
 DESTINATION="$1"
-DATABASE="${2:-examguardian_db}"
-DATABASE_USER="${3:-postgres}"
+DATABASE="${2:-}"
+DATABASE_USER="${3:-}"
+if [ -z "$DATABASE" ] && [ -n "$ENV_FILE" ]; then
+  DATABASE="$(read_env_value "$ENV_FILE" DB_NAME)"
+fi
+if [ -z "$DATABASE_USER" ] && [ -n "$ENV_FILE" ]; then
+  DATABASE_USER="$(read_env_value "$ENV_FILE" DB_USER)"
+fi
+DATABASE="${DATABASE:-examguardian_db}"
+DATABASE_USER="${DATABASE_USER:-postgres}"
 
 if ! [[ "$DATABASE" =~ ^[a-zA-Z0-9_]+$ ]] || ! [[ "$DATABASE_USER" =~ ^[a-zA-Z0-9_]+$ ]]; then
   echo "Invalid database identifier." >&2
@@ -23,8 +108,21 @@ fi
 mkdir -p "$TARGET"
 
 COMPOSE_ARGS=()
-if [ -n "${COMPOSE_FILE:-}" ]; then
-  COMPOSE_ARGS=(-f "$COMPOSE_FILE")
+if [ -n "$PROJECT_NAME" ]; then
+  COMPOSE_ARGS+=(--project-name "$PROJECT_NAME")
+fi
+if [ -n "$ENV_FILE" ]; then
+  COMPOSE_ARGS+=(--env-file "$ENV_FILE")
+fi
+if [ "${#COMPOSE_FILES[@]}" -gt 0 ]; then
+  for cf in "${COMPOSE_FILES[@]}"; do
+    COMPOSE_ARGS+=(-f "$cf")
+  done
+elif [ -n "${COMPOSE_FILE:-}" ]; then
+  IFS=':' read -r -a _env_files <<< "$COMPOSE_FILE"
+  for cf in "${_env_files[@]}"; do
+    [ -n "$cf" ] && COMPOSE_ARGS+=(-f "$cf")
+  done
 fi
 
 compose() {
