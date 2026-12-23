@@ -57,6 +57,12 @@
         <div>
           Confirmed signals<strong>{{ session.confirmedObservationCount ?? 0 }}</strong>
         </div>
+        <div>
+          Privacy consent<strong>{{ session.consentAcceptedAtUtc ? (session.consentPolicyVersion || 'Recorded') : 'Not recorded' }}</strong>
+          @if (session.consentAcceptedAtUtc) {
+            <small>{{ session.consentAcceptedAtUtc | date:'short' }}</small>
+          }
+        </div>
       </div>
       @if (responses.length && session.integrityVerdict !== 'Retake') {
         <fieldset class="surface" [disabled]="reviewSaving">

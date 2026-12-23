@@ -3,3 +3,6 @@ dt { font-size: 13px; color: var(--muted); }
 dd { margin: 4px 0 16px; font-weight: 600; }
 img, .placeholder { width: 100%; height: 200px; object-fit: contain; border-radius: 10px; background: var(--paper); }
 .placeholder { display: grid; place-items: center; font-size: 40px; color: var(--accent); background: var(--tint); }
+.privacy-actions { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border, #d8e0e8); }
+.reason-field { display: grid; gap: 6px; font-size: 13px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; }

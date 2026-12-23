@@ -58,6 +58,9 @@ internal static class SessionMapping
         IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
         EvidenceStatus = s.EvidenceStatus,
         AcceptedWithGap = s.AcceptedWithGap,
+        ConsentAcceptedAtUtc = s.ConsentAcceptedAtUtc,
+        ConsentPolicyVersion = s.ConsentPolicyVersion,
+        ConsentSummaryJson = s.ConsentSummaryJson,
         SavedAnswers = ReceiptAnswers(s, includeWritten)
     };
 }

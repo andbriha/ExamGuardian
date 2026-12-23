@@ -13,6 +13,7 @@ public class User
     public string? Group { get; set; }
     public string? BioVector { get; set; }
     public string? PhotoUrl { get; set; }
+    public DateTime? AnonymizedAt { get; set; }
 
     public string? RefreshToken { get; set; }
     public DateTime? RefreshTokenExpiryTime { get; set; }

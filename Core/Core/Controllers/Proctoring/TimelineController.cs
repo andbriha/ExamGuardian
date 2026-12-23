@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using BusinessLogicLayer.Services.Sessions;
 using BusinessLogicLayer.Constants;
 using Core.Security;
+using Core.Services.Privacy;
 using Core.Services.Recordings;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -13,7 +14,7 @@ namespace Core.Controllers.Proctoring;
 
 // Activity samples are context only. Only explicit examiner decisions can change answers here.
 [ApiController, Route("api/video/{sessionId:int}/timeline"), Authorize]
-public sealed class TimelineController(AppDbContext db, SessionAccess access, RecordingStorage storage) : ControllerBase
+public sealed class TimelineController(AppDbContext db, SessionAccess access, RecordingStorage storage, DataAccessAuditService audit) : ControllerBase
 {
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Sample(double Time, int Question, string Activity, double Aspect,
@@ -88,7 +89,10 @@ public sealed class TimelineController(AppDbContext db, SessionAccess access, Re
         if (session == null || session.EvidenceStatus == "Expired" ||
             (!session.EstimatesGaze() && !session.RequiresDeskCamera() && !session.RecordsQuestionActivity())) return NotFound();
         var rows = await ReadRows(sessionId, false, ct);
-        return rows == null ? NotFound() : Ok(rows);
+        if (rows == null) return NotFound();
+        await audit.RecordAsync(User, "TimelineViewed", subjectStudentId: session.StudentId, sessionId: sessionId,
+            ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(), ct: ct);
+        return Ok(rows);
     }
 
     [HttpGet("questions"), Authorize(Roles = SystemRoles.Examiner)]
@@ -100,6 +104,8 @@ public sealed class TimelineController(AppDbContext db, SessionAccess access, Re
         var enabled = session.RecordsQuestionActivity();
         List<Sample>? rows = enabled ? await ReadRows(sessionId, true, ct) : [];
         if (rows == null) return NotFound();
+        await audit.RecordAsync(User, "QuestionJournalViewed", subjectStudentId: session.StudentId, sessionId: sessionId,
+            ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(), ct: ct);
         return Ok(new
         {
             sessionId, enabled, session.IsFinished,

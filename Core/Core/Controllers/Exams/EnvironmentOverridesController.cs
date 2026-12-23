@@ -45,7 +45,7 @@ public sealed class EnvironmentOverridesController(AppDbContext db, SessionAcces
             scopes = EnvironmentOverridePolicy.ParseScopes(o.ControlsJson)
         });
 
-        var studentsQuery = db.Users.AsNoTracking().Where(u => u.Role == SystemRoles.Student);
+        var studentsQuery = db.Users.AsNoTracking().Where(u => u.Role == SystemRoles.Student && u.AnonymizedAt == null);
         if (!string.IsNullOrWhiteSpace(exam.AllowedGroup))
             studentsQuery = studentsQuery.Where(u => u.Group == exam.AllowedGroup);
         if (grants != null)

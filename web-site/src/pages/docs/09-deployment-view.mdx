@@ -92,7 +92,7 @@ The paths below are container paths in `compose.base.yml`. Keep the volume ident
 4. Open the monitor as the examiner. Compare timestamps across views. A pending job with no progress calls for checking Inference logs, mount paths and permissions. A Partial delivery calls for checking the upload queue, indices and time coverage first.
 5. Verify that a fresh login can retrieve historical evidence after a controlled service restart. Check the deployment's retention settings before interpreting an expired file as an upload failure.
 
-Before upgrading, back up the database, videos, inference data and credential keys. Recent schema migrations include `ListeningAndMultipleAnswers`, `InteractiveQuestions`, `DeskCameraPolicy`, `DeadlockRecoveryAndOverrides` and `SprintBSecurityShufflingAndOutages`. Apply migrations in order through the documented deployment workflow. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
+Before upgrading, back up the database, videos, inference data and credential keys. Recent schema migrations include `ListeningAndMultipleAnswers`, `InteractiveQuestions`, `DeskCameraPolicy`, `DeadlockRecoveryAndOverrides`, `SprintBSecurityShufflingAndOutages`, `IdentityCoverageTracking` and `GdprPrivacyControls`. Apply migrations in order through the documented deployment workflow. Set `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true` in `.env.production` (`Privacy__RequireExplicitConsent` in Core) for deployments that require recorded student agreement before starting an exam. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
 
 ## Verifying environment isolation
 

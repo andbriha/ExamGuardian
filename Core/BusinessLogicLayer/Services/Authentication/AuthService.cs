@@ -83,7 +83,7 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
             return Result.Failure<AuthResponseDto>("Invalid credentials");
         if (IsLocked(request.Login, clientIp)) return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
         var user = await db.Users.SingleOrDefaultAsync(u => u.Login == request.Login);
-        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        if (user is null || user.AnonymizedAt is not null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
             RecordFailure(request.Login, clientIp);
             return Result.Failure<AuthResponseDto>("Invalid credentials");
@@ -104,7 +104,7 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
         var session = await db.AuthSessions.FromSqlInterpolated($"SELECT * FROM \"AuthSessions\" WHERE \"Id\" = {credential.SessionId} FOR UPDATE").SingleAsync();
         var current = await db.RefreshCredentials.SingleAsync(t => t.Hash == hash);
         var user = await db.Users.SingleAsync(u => u.Id == session.UserId);
-        if (current.ConsumedAt is not null || session.RevokedAt is not null || session.ExpiresAt <= DateTime.UtcNow || session.CredentialStamp != Hash(user.PasswordHash)) {
+        if (current.ConsumedAt is not null || session.RevokedAt is not null || session.ExpiresAt <= DateTime.UtcNow || user.AnonymizedAt is not null || session.CredentialStamp != Hash(user.PasswordHash)) {
             session.RevokedAt ??= DateTime.UtcNow;
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Result.Failure<AuthResponseDto>("Invalid or reused refresh token");

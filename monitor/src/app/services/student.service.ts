@@ -10,7 +10,14 @@ export interface StudentDto {
   role: string;
   group?: string;
   photoUrl?: string;
+  anonymizedAt?: string | null;
   isActive?: boolean;
+}
+
+export interface AnonymizationResultDto {
+  studentId: string;
+  anonymizedAtUtc: string;
+  purgedSessionCount: number;
 }
 
 export interface CreateStudentDto {
@@ -49,6 +56,18 @@ export class StudentService {
 
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/${id}`);
+  }
+
+  deletePhoto(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/${id}/photo`);
+  }
+
+  exportPersonalData(id: string): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}/${id}/personal-data-export`, { responseType: 'blob' });
+  }
+
+  anonymize(id: string, reason?: string): Observable<AnonymizationResultDto> {
+    return this.http.post<AnonymizationResultDto>(`${this.apiUrl}/${id}/anonymize`, { reason: reason || null });
   }
 
   getPhoto(id: string): Observable<Blob> { return this.http.get(`${this.apiUrl}/${id}/photo`, { responseType: "blob" }); }

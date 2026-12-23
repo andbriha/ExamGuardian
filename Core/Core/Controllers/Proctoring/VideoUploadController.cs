@@ -1,13 +1,16 @@
 using BusinessLogicLayer.Constants;
 using Core.Security;
+using Core.Services.Privacy;
 using Core.Services.Recordings;
+using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Core.Controllers.Proctoring;
 
 [ApiController, Route("api/video"), Authorize]
-public class VideoUploadController(SessionAccess access, MediaLinkSigner signer, RecordingStorage storage, RecordingService recordings) : ControllerBase
+public class VideoUploadController(SessionAccess access, MediaLinkSigner signer, RecordingStorage storage, RecordingService recordings, AppDbContext db, DataAccessAuditService audit) : ControllerBase
 {
     private string? EvidenceToken => Request.Headers["X-Evidence-Token"];
 
@@ -52,7 +55,13 @@ public class VideoUploadController(SessionAccess access, MediaLinkSigner signer,
                 fileName = Path.GetFileName(clip.Path),
                 sizeBytes = new FileInfo(clip.Path).Length,
                 url = $"/api/video/{sessionId}/{clip.Index}?expires={expires}&signature={signer.Sign(sessionId, clip.Index, expires, stream)}&stream={stream}"
-            });
+            }).ToList();
+        if (User.IsInRole(SystemRoles.Examiner))
+        {
+            var studentId = await db.Sessions.AsNoTracking().Where(s => s.Id == sessionId).Select(s => (Guid?)s.StudentId).SingleOrDefaultAsync();
+            await audit.RecordAsync(User, "VideoChunkListViewed", subjectStudentId: studentId, sessionId: sessionId,
+                resource: $"stream={stream};count={chunks.Count}", ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
+        }
         return Ok(chunks);
     }
 

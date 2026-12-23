@@ -17,7 +17,7 @@ public sealed class RosterAccess(AppDbContext db) {
     {
         if (ids.Length == 0) return true;
         var groups = await Groups(examiner);
-        var students = db.Users.Where(u => u.Role == "Student" && ids.Contains(u.Id));
+        var students = db.Users.Where(u => u.Role == "Student" && u.AnonymizedAt == null && ids.Contains(u.Id));
         if (!string.IsNullOrEmpty(group)) students = students.Where(u => u.Group == group);
         if (groups != null) students = students.Where(u => groups.Contains(u.Group ?? ""));
         return await students.CountAsync() == ids.Distinct().Count();

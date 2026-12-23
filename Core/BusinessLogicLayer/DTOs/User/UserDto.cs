@@ -12,5 +12,6 @@ namespace BusinessLogicLayer.DTOs.User
         public string Role { get; set; } = null!;
         public string? Group { get; set; }
         public string? PhotoUrl { get; set; }
+        public DateTime? AnonymizedAt { get; set; }
     }
 }

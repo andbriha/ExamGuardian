@@ -71,6 +71,8 @@ public class GroupsController(AppDbContext db, RosterAccess access) : Controller
         if (!await access.CanStudent(User, id) || !await access.CanGroup(SessionAccess.UserId(User), name)) return Forbid();
         var student = await db.Users.FirstOrDefaultAsync(u => u.Id == id && u.Role == SystemRoles.Student);
         if (student is null) return NotFound();
+        if (student.AnonymizedAt is not null)
+            return Conflict(new { message = "Anonymized student accounts cannot be modified." });
         if (await db.Sessions.AnyAsync(s => s.StudentId == id && !s.IsFinished))
             return Conflict(new { message = "Finish the active attempt before changing groups." });
         student.Group = name;

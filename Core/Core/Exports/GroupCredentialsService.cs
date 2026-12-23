@@ -15,7 +15,7 @@ public sealed class GroupCredentialsService(AppDbContext db, IssuedCredentials c
         if (!await access.CanGroup(examiner, group)) throw new UnauthorizedAccessException();
         if (format is not ("csv" or "pdf")) throw new InvalidOperationException("Unknown document format.");
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        var students = await db.Users.Where(u => u.Role == SystemRoles.Student && (u.Group ?? "") == group)
+        var students = await db.Users.Where(u => u.Role == SystemRoles.Student && u.AnonymizedAt == null && (u.Group ?? "") == group)
             .OrderBy(u => u.FullName).ToListAsync();
         if (students.Count == 0) throw new InvalidOperationException("There are no students in this group.");
         var reset = confirmedStudents is not null;
