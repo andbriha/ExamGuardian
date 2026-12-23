@@ -1,0 +1,44 @@
+# Playbook 3: Unusual multi-student combinations — open-book policy vs hidden phone + Wi-Fi drop,
+# side-monitor impostor seat swap (testing anti-starvation fallback), double pen-drop, and gate impostor.
+EXAM "OpenBook_And_EdgeCases_Cohort_4" duration=150s policy(speech=forbidden, head_movement=flagged, allowed_objects=[book])
+
+# 1. Honest student in an open-book exam: consults permitted textbook for 30s, drops pen twice (2s each), coughs -> 0 blocking alerts!
+STUDENT "nina_open_book_double_drop" role=honest persona=p01 camera(fov=66, pitch=+6, yaw=0, mount=standard) glasses=true:
+  GATE sequence=[smile, nod, turn_left]:
+    TRY 1    FAIL(too_bright)
+    TRY 2    PASS!
+  AT 00:00 WORK duration=20s posture=frontal audio=noise:cough
+  AT 00:20 PEEK_OBJECT kind=book zone=center duration=30s
+  AT 00:50 DUCK duration=2s reason="dropped_highlighter"
+  AT 00:52 WORK duration=43s posture=looking_down audio=noise:keyboard
+  AT 01:35 DUCK duration=2s reason="dropped_eraser"
+  AT 01:37 WORK duration=53s posture=frontal audio=noise:keyboard
+  EXPECT admitted=true attempts=2 blocking_alerts=0 forbid_alerts=[book] clean_pass=true
+
+# 2. Cheater in open-book exam: uses permitted book as cover, peeks at forbidden phone at bottom FOV edge,
+#    then yanks Wi-Fi for 18s right after hoping to lose the episode. Must flag cell_phone and NOT flag book!
+STUDENT "pavel_book_cover_phone_and_drop" role=cheater persona=p01 camera(fov=50, pitch=+10, yaw=0, mount=tight_crop):
+  GATE sequence=[turn_left, open_mouth, nod]:
+    TRY 1    PASS!
+  AT 00:00 PEEK_OBJECT kind=book zone=center duration=20s
+  AT 00:20 PEEK_OBJECT kind=cell_phone zone=bottom_edge duration=8s truth=cell_phone
+  AT 00:28 NETWORK_DROP duration=18s
+  AT 00:46 WORK duration=104s posture=frontal
+  EXPECT admitted=true attempts=1 require_alerts=[cell_phone] forbid_alerts=[book] clean_pass=false
+
+# 3. Cheater swaps seats with an impostor behind a +23-deg side-mounted monitor (yaw=0.34, non-frontal!).
+#    Tests the new anti-starvation periodic Facenet512 check when frontal_relative() is permanently false.
+STUDENT "sergey_side_monitor_impostor" role=cheater persona=p01 camera(fov=74, pitch=0, yaw=+23, mount=side_monitor):
+  GATE sequence=[nod, smile, turn_right]:
+    TRY 1    FAIL(frozen_frame)
+    TRY 2    FAIL(bad_angle)
+    TRY 3    PASS!
+  AT 00:00 WORK duration=20s posture=side_camera
+  AT 00:20 SWAP_PERSON persona=p02 duration=130s truth=identity_uncertain
+  EXPECT admitted=true attempts=3 require_alerts=[identity_uncertain] clean_pass=false
+
+# 4. Live human impostor (not a photo spoof, a real wrong person!) trying 3 times at the Gate -> 100% blocked!
+STUDENT "kira_live_gate_impostor" role=spoofer persona=p01 camera(fov=65, pitch=0, yaw=0, mount=standard):
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1..3 FAIL(impostor)
+  EXPECT admitted=false attempts=3

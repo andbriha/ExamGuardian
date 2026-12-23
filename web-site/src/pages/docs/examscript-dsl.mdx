@@ -1,0 +1,185 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "ExamScript (.exam) language guide"
+---
+
+# ExamScript (`.exam`) language guide
+
+**ExamScript** is ExamGuardian's domain-specific scenario language for testing the AI proctoring engine on multi-student, real-life exam stories without writing boilerplate Python loops or recruiting 100 live actors.
+
+Playbooks use the **`.exam`** file extension (UTF-8 plain text) and live in `tests/ai_realism/playbooks/`. Each `.exam` file compiles deterministically into:
+
+1. **Physical webcam optics** (`FOV`, `pitch`, `yaw` homography and viewport cropping),
+2. **Pre-exam biometric gate & lobby sessions** (`1..10` retries against the real `challenges` + `visual.check_frame` SQLite state machine and JWT `admission_token` issuer),
+3. **Synchronized face, desk-camera and room-audio timelines** with automatic ground-truth intervals,
+4. **Per-student assertions (`EXPECT`)** and **cohort-level operational metrics** (`cohort_report.json` and `cohort_report.md`).
+
+> **Editor tip:** `.exam` files are indentation-readable plain text with `#` line comments. In VS Code, add `"files.associations": { "*.exam": "yaml" }` to highlight comments, strings and keys cleanly.
+
+---
+
+## File structure at a glance
+
+Every `.exam` file begins with one `EXAM` header followed by one or more `STUDENT` story blocks (representing concurrent students in the same exam room or cohort):
+
+```text
+# 1. Global exam duration and proctoring policy
+EXAM "Calculus_Midterm_5" duration=135s policy(speech=forbidden, head_movement=flagged)
+
+# 2. One block per student in the cohort
+STUDENT "ivan_tenth_try" role=honest persona=p01 camera(fov=52, pitch=+24, yaw=+8):
+  # 2a. Pre-exam check-in story (optional; defaults to TRY 1 PASS!)
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1..3 FAIL(too_dark)
+    TRY 4..6 FAIL(bad_angle)
+    TRY 7..8 FAIL(wrong_direction)
+    TRY 9    FAIL(too_quick_flick)
+    TRY 10   ADJUST_CAMERA(fov=62, pitch=+4, yaw=0) PASS!
+
+  # 2b. Timed exam actions (mm:ss, Ns, or Nm)
+  AT 00:00 WORK duration=40s posture=frontal audio=noise:keyboard
+  AT 00:40 DUCK duration=3s reason="dropped_pen"
+  AT 00:43 WORK duration=92s posture=frontal audio=noise:keyboard
+
+  # 2c. Automated pass/fail assertions for CI
+  EXPECT admitted=true attempts=10 blocking_alerts=0 clean_pass=true
+```
+
+---
+
+## Language reference
+
+### 1. `EXAM` header
+
+```text
+EXAM "<title>" duration=<time> policy(speech=forbidden|allowed, head_movement=flagged|ignored, allowed_objects=[book,...]|none)
+```
+
+| Parameter | Accepted values | Effect on `Inference` pipeline |
+| --- | --- | --- |
+| `duration` | `90s`, `2m`, `02:15` | Total virtual exam clock duration per admitted student. |
+| `speech` | `forbidden` *(default)*, `allowed` | Sets `session_ctx["allowSpeech"]` for `WebRTC VAD` voice episodes. |
+| `head_movement` | `flagged` *(default)*, `ignored` | Sets `session_ctx["flagHeadMovement"]` for contextual yaw/pitch tracking. |
+| `allowed_objects` | `none` *(default)* or `[book,cell_phone]` | Populates `session_ctx["allowedObjects"]` so permitted materials are not flagged. |
+
+### 2. `STUDENT` declaration & `camera(...)` optics
+
+```text
+STUDENT "<name>" role=honest|cheater|spoofer persona=p01|p02 camera(fov=65, pitch=0, yaw=0, mount=standard) glasses=false:
+```
+
+* **`role`**:
+  * `honest` — counted toward **False Gate Lockout Rate**, **Honest Messy Clean-Pass Rate (`HMSCPR`)** and **Wasted Honest Teacher Minutes**.
+  * `cheater` — counted toward **Scripted Incident Recall**, **Incident Fragmentation Index (`IFI`)** and **Evidence Seek Hit-Rate (`ESHR`)**.
+  * `spoofer` — presentation-attack bot at check-in; counted toward **Spoof Gate Block Rate**.
+* **`persona`**: semantic tag (`p01`, `p02`, …) resolved through `tests/ai_realism/catalog.json` (real Hugging Face / local webcam clips when cached, or zero-cost `proc://` fallback in CI).
+* **`camera(...)` optical rig**:
+  * `fov` (degrees, default `65`): `46–52` models tight-crop webcams where slight leaning clips the face out of frame; `76–82` models wide-angle external USB lenses with extra room margin.
+  * `pitch` (degrees, default `0`): `+20..+28` models a low desk laptop tilted upward; `-15` models a top-mounted monitor camera.
+  * `yaw` (degrees, default `0`): `+20..+25` models a side-mounted external monitor (`camera_off_center`).
+  * `mount`: descriptive label in reports (`standard`, `low_laptop`, `side_monitor`, `tight_crop`, `wide_usb`, `virtual`).
+
+### 3. `GATE` & `TRY` check-in struggles (`1..10+` attempts)
+
+```text
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1..3 FAIL(too_dark)
+    TRY 4    ADJUST_CAMERA(fov=62, pitch=+4, yaw=0) PASS!
+```
+
+* **`sequence`**: 3 liveness tasks from `turn_left`, `turn_right`, `nod`, `look_up`, `smile`, `open_mouth`, `close_eyes`.
+* **`TRY <n>` or `TRY <start>..<end>`**: executes one or more check-in attempts against `challenges.create` + `visual.check_frame`.
+* **`ADJUST_CAMERA(...)`**: updates the student's physical camera `fov`, `pitch` and `yaw` from that retry onward (persisting into the live exam once admitted).
+* **Supported `FAIL(<mode>)` behaviors and server diagnostics verified by `GGAR`:**
+
+| `FAIL(...)` token | Real-world human / attacker cause | Expected server `reason` |
+| --- | --- | --- |
+| `too_dark` | Desk lamp off / backlit silhouette (`median < 40`) | `too_dark` |
+| `too_bright` | Direct window sun blowout (`> 45%` pixels `> 245`) | `too_bright` |
+| `too_blurry` | Smudged lens / violent hand shake (`Laplacian var < 12`) | `too_blurry` / `quality_paused` |
+| `bad_angle` | Severe initial tilt (`\|yaw\| >= 0.16`) before calibration | `look_forward_first` |
+| `wrong_direction` | Student turns right when asked to `turn_left` (mirror confusion) | `opposite_direction` |
+| `too_quick_flick` | `< 0.25 s` head flick instead of sustained pose hold | `perform_action` / `hold_pose` |
+| `frozen_frame` | Stuck USB webcam driver sending duplicate frame SHA-256 | `fresh_frame_required` |
+| `photo_spoof` | Printed photograph held in front of webcam (`MiniFASNet`) | `spoof_suspected` |
+| `screen_replay` | Tablet / phone screen video replay (`MiniFASNet`) | `spoof_suspected` |
+| `impostor` | Different person attempting check-in (`Facenet512 >= 0.40`) | `face_mismatch` |
+
+### 4. `AT <time> <VERB>` timeline actions
+
+Timestamps accept `mm:ss` (`01:15`), seconds (`45s`) or minutes (`2m`). Adding `truth=<alert_type>` (or comma-separated types) registers an automatic ground-truth interval for recall, fragmentation (`IFI`) and playback seek accuracy (`ESHR`).
+
+| Verb | Key parameters | Real-world scenario modeled |
+| --- | --- | --- |
+| `WORK` | `duration=40s posture=frontal\|looking_down\|looking_away\|side_camera light=normal\|too_dark\|too_bright\|flicker audio=silence\|noise:keyboard\|noise:cough\|noise:traffic` | Normal exam problem-solving with realistic posture, lighting flicker and room noise. |
+| `DUCK` | `duration=3s..15s reason="..." [truth=face_missing]` | Student bends below bottom FOV edge (`3 s` accidental dropped pen vs `12 s` reading drawer notes). |
+| `SLOUCH_EDGE` | `duration=45s edge=bottom\|left\|right` | Student slouches toward frame border while remaining visible inside wide/standard FOV. |
+| `PEEK_OBJECT` | `kind=cell_phone\|book zone=bottom_edge\|center duration=9s truth=cell_phone` | Smartphone or crib notes held fully visible (`center`) or half-clipped at the bottom bezel (`bottom_edge`). |
+| `SECOND_PERSON` | `duration=12s truth=multiple_faces` | Helper enters background behind the student's shoulder. |
+| `SWAP_PERSON` | `persona=p02 duration=90s truth=identity_uncertain` | Impostor takes the student's seat mid-exam (tested against periodic `Facenet512` re-verification). |
+| `SPEAK` | `kind=speech_whisper\|speech_clear duration=20s snr_db=6.0 truth=voice_activity` | Whispered coaching or dictated answers mixed over active room background noise at exact `SNR (dB)`. |
+| `NETWORK_DROP` | `duration=15s` | Client offline gap (no live frames arrive during the outage window). |
+| `DESK_CLIP` | `behavior=paper_clean\|paper_writing\|paper_shadow\|desk_phone` | Queues a second-camera MP4 chunk through post-exam `inspect_clip` + `PaperReview`. |
+
+### 5. `EXPECT` assertions
+
+Each `STUDENT` block ends with deterministic pass/fail checks enforced by the CLI and CI unit tests:
+
+```text
+EXPECT admitted=true attempts=10 blocking_alerts=0 clean_pass=true
+EXPECT admitted=true require_alerts=[face_missing,cell_phone] forbid_alerts=[multiple_faces] clean_pass=false
+EXPECT paper_changes_min=1 paper_changes_max=0
+```
+
+* `admitted=true|false` — whether check-in succeeded and issued a valid `admission_token`.
+* `attempts=<int>` — exact number of check-in tries consumed.
+* `blocking_alerts=<int>` / `max_blocking_alerts=<int>` — count of non-contextual episodes (`face_missing`, `multiple_faces`, `cell_phone`, `book`, `identity_uncertain`, `voice_activity`, `analysis_unavailable`).
+* `clean_pass=true|false` — shorthand for `admitted == true` and `blocking_alerts == 0`.
+* `require_alerts=[t1,t2]` / `forbid_alerts=[t1,t2]` — required or prohibited episode types.
+* `paper_changes_min=<int>` / `paper_changes_max=<int>` — bounds on `PaperReview` sheet-change events (`0` verifies hand-shadow immunity; `>= 1` verifies handwriting detection).
+
+---
+
+## How to write and run your own `.exam` scenario
+
+### Step 1 — Create a `.exam` file
+
+Save a new file such as `tests/ai_realism/playbooks/my_seminar.exam`:
+
+```text
+EXAM "Seminar_Edge_Test" duration=90s policy(speech=forbidden, head_movement=flagged)
+
+STUDENT "alex_pen_drop" role=honest persona=p01 camera(fov=60, pitch=+18, yaw=0, mount=low_laptop):
+  GATE sequence=[nod, smile, turn_left]:
+    TRY 1 FAIL(bad_angle)
+    TRY 2 ADJUST_CAMERA(fov=64, pitch=+4, yaw=0) PASS!
+  AT 00:00 WORK duration=30s posture=frontal audio=noise:keyboard
+  AT 00:30 DUCK duration=3s reason="picked_up_charger"
+  AT 00:33 WORK duration=57s posture=looking_down audio=noise:keyboard
+  EXPECT admitted=true attempts=2 blocking_alerts=0 clean_pass=true
+```
+
+### Step 2 — Run fast offline verification (`~3–10 s`, `$0`)
+
+```bash
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript \
+  tests/ai_realism/playbooks/my_seminar.exam \
+  --offline-only \
+  --output-json tests/ai_realism/results/my_seminar.json \
+  --output-md tests/ai_realism/results/my_seminar.md
+```
+
+### Step 3 — Run on real neural network weights (`--backend real`)
+
+To execute the exact same `.exam` story through live `MediaPipe FaceLandmarker`, `YOLOv8n`, `DeepFace (Facenet512 + MiniFASNet)`, `WebRTC VAD` and `PaperReview` (accelerated 15–30× by the virtual clock):
+
+```bash
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript \
+  tests/ai_realism/playbooks/my_seminar.exam \
+  --backend real \
+  --output-md tests/ai_realism/results/my_seminar_real.md
+```
+
+### Step 4 — Plug in real or AI-generated videos without touching `.exam` files
+
+Because `.exam` scripts reference **semantic tags** (`persona:p01`, `attr:glasses`, `noise:keyboard`) rather than hardcoded filenames, adding real webcam or `LivePortrait` videos from Hugging Face or Google Drive via `build_eval_pack.py` automatically upgrades every `.exam` playbook to run on those clips. See [Realistic AI testing](/docs/ai-testing-architecture) for catalog storage details.

@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 def sample_reason(image, analyzer, desk_detector):
     if desk_detector is not None:
         objects = desk_detector.detect(image)["violations"]
-        return "cell_phone" if any(obj["type"] == "cell phone" for obj in objects) else None
+        return "cell_phone" if any(obj["type"] in ("cell phone", "cell_phone") for obj in objects) else None
     result = analyzer.analyze_continuous(image)
     reason = result.get("quality_reason")
     if reason in ("no_face", "multiple_faces"):

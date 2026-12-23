@@ -1,100 +1,43 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "How to interpret AI observations"
+title: "Live AI pipeline & episodes"
 ---
 
-import Mermaid from '../../components/Mermaid.astro';
+# Live AI observations and admission
 
-# How to interpret AI observations
-
-A teacher needs to know **what the system sampled, what it missed and which recording to open**. ExamGuardian has three separate processes. Verification happens before admission. Live analysis looks at incoming samples. Recorded review checks uploaded video, including clips sent after reconnection.
+A teacher needs to know **what the system sampled, what it missed and which recording to open**. ExamGuardian separates verification before admission, live frame/audio episode analysis, and [post-exam recorded clip review](/docs/recording-review).
 
 ## What a signal means
 
 | Signal | Evidence to inspect | Common ambiguity |
 | --- | --- | --- |
 | Face missing or multiple faces | Open the face clip before and after the interval. Check camera angle, lighting and movement. | A student may lean out of view. A detection cannot establish why. |
-| Head turned or lowered | Compare face, screen and permitted paper use. | Head pose is measured relative to each student's own calibrated median/MAD baseline (frozen after 60 samples or ≥ 60 s). A side-mounted webcam with resting `|yaw0| > 0.25` emits a one-shot `camera_off_center` notice instead of spamming `looking_away_*`. Looking down to write or rest is expected in some exams. |
-| Possible phone | Inspect the object in the original view and compare the same moment on the other streams. | A small or partly covered phone may be missed. Other rectangular objects can resemble a phone. |
+| Head turned or lowered | Compare face, screen and permitted paper use. | Head pose is measured relative to each student's calibrated median/MAD baseline (frozen after 60 samples or ≥ 60 s). A side-mounted webcam with resting `|yaw0| > 0.25` emits a one-shot `camera_off_center` notice instead of spamming `looking_away_*`. |
+| Possible phone | Inspect the object in the original view and compare the same moment on the other streams. | Small or partly covered phones may be missed; see [phone detection benchmarks](/docs/desk-and-phone-benchmarks#phone-detection). |
 | Voice activity | Listen to the face recording and check whether a listening exercise was playing. | Microphone activity does not identify the speaker, words or source. Live Vosk transcription is off by default (`LIVE_AUDIO_TRANSCRIPTION=false`). |
-| Identity uncertain | Compare the reference and usable frontal images. | A missing reference, poor lighting or glare can prevent a reliable comparison. Periodic identity checks run every 30 s during warmup, 60 s normally and 120 s under load. |
+| Identity uncertain | Compare the reference and usable frontal images. | Missing references, dim light or glare can prevent comparison. Periodic checks run every 30 s during warmup, 60 s normally and 120 s under load. |
 
-A detector confidence or face distance is a model output. It does not measure the probability of misconduct. Review the recording and document the reason for the decision.
+A detector confidence or face distance is a model output, never a probability of misconduct. Review the recording and document your decision.
 
-## Admission and live analysis
+## Admission, waiting room and live analysis
 
-The identity challenge combines reference comparison, face presence, pose transitions and anti-spoof checks. The client follows the prompts issued for that challenge. Where the optional phoneme model is available, protocol 4 can request MA, MI and MU in a randomized order. The client pauses verification capture during pronunciation playback. When speech recognition is unavailable at issuance, the server can select visual tasks. Exam listening clips follow a different rule and microphone monitoring continues during playback.
+Identity challenges combine reference comparison, face presence, pose transitions and Fasnet anti-spoof checks (plus optional `MA`/`MI`/`MU` phoneme prompts when enabled). With **ExamLobby** (`lobbyMinutes` 0–60, default 15):
 
-The live video route accepts `POST /analyze/frame`. The pipeline analyzes the same decoded image for face landmarks and objects. Periodic identity checks need a usable frontal face; successful checks report verification coverage (`lastIdentityVerifiedAt`, `identityChecksCount`) to Core so the examiner can inspect it in **Device status**. Student-facing `/analyze/frame` and `/analyze/audio` responses omit raw detections, pose angles and identity coverage so the student cannot probe live thresholds. MediaPipe supplies landmarks, DeepFace handles identity comparison, YOLO checks objects and WebRTC VAD estimates speech activity. The exam policy controls permitted speech, objects and reporting of head movement.
+1. Qt requests protocol 4 with `lobby=true`; Core validates group, attempt eligibility and server time.
+2. Completed early challenges enter SQLite lobby state without issuing an admission token yet.
+3. Qt sends lobby keepalive frames roughly every 5 s (re-checking identity/spoof once per minute; > 35 s gaps require re-verification).
+4. Once Core opens the exam, Inference requires one fresh frontal match and anti-spoof check before issuing the 2-minute admission token.
 
-Live signals pass through time-based sliding-window episode tracking (`3/6` samples for objects, `4/6` for face/pose, `2` voice windows, `2` identity checks) with **10-second hysteresis closure** (`ended` vs. `coverage_gap`) and a durable SQLite observation outbox. A delayed delivery can surface in an open review after submission, but never auto-reopens an already finalized teacher verdict. Use the observation time to find the recording. The arrival time may be much later.
-
-### How the camera rate changes under load
-
-Qt checks camera freshness every second and encodes frames at up to 960 px (JPEG quality 85). It sends at most one live frame at a time. Request body reads and Core session-authority checks run outside the serialized inference slot so network I/O does not stall model execution. After processing a frame, Inference reports `next_frame_interval_seconds` (`1`, `2`, `3`, `4` or `6` seconds depending on queue pressure).
-
-Qt honors server intervals from `2` through `6` seconds (and skips a tick on HTTP 429) while ignoring invalid or out-of-range values. Counting starts from the original capture tick so a slow reply does not stack an unnecessary extra pause. Episode sliding windows scale with the effective `sample_interval`. A new session starts at the normal one-second rate.
-
-Only live camera analysis slows down. Audio, identity verification and video recording keep their own schedules. A short event may fall between samples. Review the recording for context between samples. See [measured trade-offs](/docs/performance#adaptive-camera-sampling).
-
-### Waiting room and verification load
-
-Deploy the **ExamLobby** database migration, Core, Inference, Angular and Qt together. Existing exams and API requests that omit `lobbyMinutes` keep early entry disabled. The teacher form defaults to 15 minutes and accepts integers from 0 through 60.
-
-1. Qt requests protocol 4 with `lobby=true`. Core checks the assigned group, attempt eligibility and server time via the internal lobby endpoint. The initial challenge still expires after four minutes.
-2. If verification began before opening, Inference moves a completed challenge to the lobby. It binds the challenge to the authenticated login and stores its state in SQLite. The client holds the challenge ID in memory. It receives no admission token at this point.
-3. Qt sends a fresh camera sample roughly every five seconds. Inference checks pose and quality, repeats identity and anti-spoof checks about once a minute, and requires re-verification after a gap over 35 seconds. The teacher list uses a 25-second in-memory presence cache on one Core instance. It may temporarily lose entries after a restart or across replicas. This cache cannot grant access.
-4. Once Core reports that the exam is open, Inference requires a fresh frontal match and anti-spoof check before consuming the challenge and issuing the normal two-minute admission. Core rechecks the exam window when creating the attempt. The development identity bypass waits for opening without reporting verified presence.
-
-Each Inference process admits at most one pending or active visual verification request per student. The shared queue remains bounded. Qt backs off on overload, honors the numeric retry delay and adds jitter. Challenge and frame requests allow eight consecutive retries. Audio gaps clear buffered speech so disconnected fragments cannot form a single phrase. Rehearse the simultaneous final check on your hardware. Existing live sampling measurements do not establish admission capacity.
-
-## Recorded review
-
-With `RECORDING_REVIEW=1`, Core queues validated face and desk clips. Inference reads the video volume at `RECORDING_REVIEW_PATH`. Both services need access to the same review directory under `INFERENCE_IMAGES_PATH`. A screen clip provides context for the examiner and has no corresponding automated review job.
-
-| Stream | Job for session 42, clip 5 | What the worker checks |
-| --- | --- | --- |
-| Face | `42-5.pending` | No face, several faces or an unclear image |
-| Desk | `42-desk-5.pending` | Possible phones and, separately, visible changes to paper. No face is required in this view. |
-
-The worker prioritizes `-desk-` clips ahead of face clips, decodes sequentially, samples at VFR-accurate one-second timestamps using `CAP_PROP_POS_MSEC` (falling back to FPS frame counting if timestamps do not advance) and combines adjacent samples with the same reason into intervals. The interval starts relative to the clip. Add its start offset to find the moment in the exam. A phone appearing for a fraction of a second may never be sampled.
-
-| Review status | What the examiner should do |
-| --- | --- |
-| `pending` | Wait for the worker. If the queue stops moving, ask the operator to check both mounts and the worker logs. |
-| `review` | Open the indicated intervals and inspect adjacent footage. |
-| `unavailable` | Inspect the footage manually. Check for a missing or unreadable file and record the limitation. |
-| `clear` | No sampled frame triggered the configured check. Inspect other evidence if there is a concern. |
-
-When recording review is enabled, Core waits for pending checks before acceptance. A flagged or unavailable review requires explicit confirmation that the recording was checked. A desk flag does not automatically deduct marks or close access.
-
-### Why a clear desk clip can have paper markers
-
-A phone interval calls for inspection. A paper marker helps locate work. These outputs can coexist independently. The same clip can have a `clear` phone check and several changes on paper.
-
-In `core/paper_review.py`, the worker detects a light sheet with four visible corners on a downscaled copy (≤ 640 px), maps the corners back to the original full-resolution grayscale frame, warps the sheet to `(640, 832)` and filters broad shadow edges before checking for additional dark strokes that persist in a second sample. A large change in page proportions resets the comparison. The reference does not carry into a new clip. A small pencil mark can disappear in compression and a replacement sheet can look like new work. See [the sample cases](/docs/performance#simulated-changes-on-paper) and [how the player uses the result](/docs/code#follow-the-triangle).
-
-## Resource use
-
-One recording worker handles clips sequentially. It yields briefly when live verification or analysis has queued work. The worker shares the live object detector and serializes predictions with a lock. Adding desk cameras increases work even when there are no alerts. Watch both live sample coverage and the time from upload to a finished review.
-
-See [phone detection measurements](/docs/performance#phone-detection) before changing the model. For source-level checks follow `Inference/api/deps.py`, `core/video/pipeline.py`, `core/recording_review.py` and `models/object_detector.py`.
+During the exam, `POST /analyze/frame` runs MediaPipe landmarks and YOLOv8n on the same decoded image while request reads and Core auth checks stay outside the serialized inference slot. Signals pass through time-based sliding windows (`3/6` for objects, `4/6` for face/pose, `2` voice windows, `2` identity checks) with **10-second hysteresis closure** (`ended` vs. `coverage_gap`) and a durable SQLite outbox. Under queue pressure, Inference returns `next_frame_interval_seconds` (`1`, `2`, `3`, `4` or `6` s); see [adaptive sampling benchmarks](/docs/performance#adaptive-camera-sampling).
 
 ## Modules and workers
 
-Paths below are relative to `Inference/`. Begin with `api/main.py` for application startup, model verification, worker lifetime and readiness.
+Paths below are relative to `Inference/`. Start at `api/main.py` for startup, model verification and readiness.
 
 | Question | Follow these symbols | What to verify |
 | --- | --- | --- |
-| Why was a live frame slow? | `api/routes/frame.py` → `analyze_frame`, `core/video/runtime.py` → `FrameRuntime.analyze`, `core/video/pipeline.py` → `process_frame` | Separate request wait time from decoding and model execution. |
-| Why is one alert shown for several frames? | `core/episodes.py` → `observe` and `advance` | Inspect capture times, the previous state and which signals were evaluated. |
-| Why does the preview differ from an event image? | `core/video/storage.py` → `FrameStorage.save_preview` and `save_evidence` | The preview can change on the next frame. Evidence is keyed by event ID. |
-| Why has Core received no observation? | `core/outbox.py` → `enqueue`, `deliver_batch`, `status` | Check pending delivery and failures separately from model readiness. |
-| Why does a paper mark appear without a phone warning? | `core/paper_review.py` → `PaperReview.observe`, then `core/recording_review.py` → `inspect_clip` | Check clear page samples, the comparison interval and the separately reported phone intervals. |
-| Why is a recorded review missing? | `core/recording_review.py` → `review_loop`, `process_job`, `inspect_clip`, `sample_reason` | Check the review directory, stream-specific file path and whether the worker can decode enough frames. |
-
-The observation outbox and the [recording job directory](/docs/recording-trace#2-follow-the-files) are separate queues. An empty outbox cannot establish that recording analysis has finished.
-
-## From clip to review
-
-<Mermaid source={"sequenceDiagram\nparticipant Client as Qt\nparticipant Core as Core\nparticipant Store as Shared storage\nparticipant Worker as Inference\nparticipant Teacher as Examiner\nClient->>Core: Upload a finalized camera or desk clip\nCore->>Store: Save video, metadata and pending job\nCore-->>Client: Confirm hash and index\nWorker->>Store: Read job and clip\nWorker->>Worker: Sample frames and combine intervals\nWorker->>Store: Publish review JSON\nTeacher->>Core: Request stream listing\nCore-->>Teacher: Playback links and review intervals\nTeacher->>Core: Save reasoned decision"} />
+| Why was a live frame slow? | `api/routes/frame.py` → `analyze_frame`, `core/video/runtime.py` → `FrameRuntime.analyze`, `core/video/pipeline.py` → `process_frame` | Separate queue wait time from decoding and model execution. |
+| Why is one alert shown for several frames? | `core/episodes.py` → `observe` and `advance` | Inspect capture times, previous state and evaluated signals. |
+| Why does the preview differ from an event image? | `core/video/storage.py` → `FrameStorage.save_preview` and `save_evidence` | Previews overwrite on each frame; evidence JPEGs are keyed by `event_id`. |
+| Why has Core received no observation? | `core/outbox.py` → `enqueue`, `deliver_batch`, `status` | Check pending outbox delivery separately from model readiness. |
+| How are temporal pipelines tested offline? | `tests/ai_realism/runner.py` → `evaluate_scenario` | Uses virtual clock fast-forward; see [AI testing architecture](/docs/ai-testing-architecture). |

@@ -43,11 +43,11 @@ def _baseline_summary(state: dict, base_yaw: float, base_pitch: float) -> dict:
         "samples": len(yaws),
         "yaw0": round(yaw0, 4),
         "sigma_yaw": round(sigma_yaw, 4),
-        "yaw_threshold": round(min(0.45, max(float(base_yaw), 3.0 * sigma_yaw)), 4),
+        "yaw_threshold": round(min(float(base_yaw) + 0.07, max(float(base_yaw), 3.0 * sigma_yaw)), 4),
         "pitch0": round(pitch0, 4),
         "sigma_pitch": round(sigma_pitch, 4),
-        "pitch_threshold": round(min(0.40, max(float(base_pitch), 3.0 * sigma_pitch)), 4),
-        "camera_off_center": abs(yaw0) > 0.25,
+        "pitch_threshold": round(min(float(base_pitch) + 0.06, max(float(base_pitch), 3.0 * sigma_pitch)), 4),
+        "camera_off_center": abs(yaw0) > 0.25 or abs(pitch0) > 0.22,
     }
 
 
@@ -90,10 +90,11 @@ def evaluate_baseline_pose(yaw: float, pitch: float, summary: dict) -> list[dict
         return []
     yaw0 = float(summary.get("yaw0", 0.0))
     pitch0 = float(summary.get("pitch0", 0.0))
+    effective_pitch0 = max(-0.18, min(0.16, pitch0))
     yaw_threshold = float(summary.get("yaw_threshold", 0.19))
     pitch_threshold = float(summary.get("pitch_threshold", 0.17))
     delta_yaw = yaw - yaw0
-    delta_pitch = pitch - pitch0
+    delta_pitch = pitch - effective_pitch0
     violations: list[dict] = []
 
     if summary.get("camera_off_center"):

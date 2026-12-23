@@ -1,0 +1,38 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Post-exam recording & paper review"
+---
+
+import Mermaid from '../../components/Mermaid.astro';
+
+# Post-exam recording and paper review
+
+Alongside [live frame analysis](/docs/05-ai-engine), ExamGuardian inspects uploaded MP4 clips asynchronously — including clips delivered after an offline recovery.
+
+## Recorded review queue
+
+With `RECORDING_REVIEW=1`, Core queues validated face and desk clips under `INFERENCE_IMAGES_PATH/recording-review/`. Inference reads the video volume at `RECORDING_REVIEW_PATH`. Screen clips provide visual context for the examiner and have no automated review job.
+
+| Stream | Job for session 42, clip 5 | What the worker checks |
+| --- | --- | --- |
+| Face | `42-5.pending` | Missing face, multiple faces or unclear exposure/blur |
+| Desk | `42-desk-5.pending` | Possible phones and, independently, visible new strokes on paper |
+
+One background worker in `Inference/core/recording_review.py` prioritizes `-desk-` jobs ahead of face jobs, yields briefly when live exam requests are waiting, decodes sequentially at VFR-accurate 1 Hz (`CAP_PROP_POS_MSEC` with FPS fallback) and merges adjacent hits into intervals relative to the clip start offset.
+
+| Review status | What the examiner should do |
+| --- | --- |
+| `pending` | Wait for the worker. If stalled, check shared mounts and Inference logs. |
+| `review` | Open the flagged intervals and inspect adjacent footage before accepting. |
+| `unavailable` | Inspect the clip manually and document the limitation. |
+| `clear` | No 1 Hz sample triggered the configured check; inspect other evidence if needed. |
+
+## Paper stroke comparison vs. phone checks
+
+A desk clip can report a `clear` phone status while listing several paper-change markers — the two outputs are independent.
+
+In `Inference/core/paper_review.py`, `PaperReview` locates an upright light quadrilateral (`>= 8%` frame area) on a downscaled copy (`<= 640 px`), maps corners back to full resolution, perspective-warps the sheet to `640 × 832`, rejects broad dark palm/shadow regions and uses adaptive thresholding plus black-hat morphology to confirm thin dark ink additions across two consecutive samples. No page images or OCR text are stored. See [desk and phone benchmarks](/docs/desk-and-phone-benchmarks#simulated-changes-on-paper) and [tracing a recording](/docs/recording-trace#2-follow-the-files).
+
+## From clip to review
+
+<Mermaid source={"sequenceDiagram\nparticipant Client as Qt\nparticipant Core as Core\nparticipant Store as Shared storage\nparticipant Worker as Inference\nparticipant Teacher as Examiner\nClient->>Core: Upload a finalized camera or desk clip\nCore->>Store: Save video, metadata and pending job\nCore-->>Client: Confirm hash and index\nWorker->>Store: Read job and clip\nWorker->>Worker: Sample frames and combine intervals\nWorker->>Store: Publish review JSON\nTeacher->>Core: Request stream listing\nCore-->>Teacher: Playback links and review intervals\nTeacher->>Core: Save reasoned decision"} />
