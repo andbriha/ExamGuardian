@@ -18,7 +18,9 @@ const { source } = Astro.props;
     const diagrams = document.querySelectorAll<HTMLElement>('[data-diagram]:not([data-rendered])');
     for (const [index, diagram] of Array.from(diagrams).entries()) {
       diagram.dataset.rendered = 'pending';
-      const source = diagram.querySelector('code')?.textContent ?? '';
+      const rawSource = diagram.querySelector('code')?.textContent ?? '';
+      // Mermaid 12 SVG foreignObject XML parser rejects unescaped bare '&' inside node labels.
+      const source = rawSource.replace(/&(?!amp;|lt;|gt;|quot;|#\d+;)/g, '&amp;');
       const canvas = diagram.querySelector<HTMLElement>('.diagram-canvas')!;
       try {
         await mermaid.parse(source);

@@ -1,0 +1,55 @@
+# Playbook 1: 5 concurrent students with realistic check-in friction, camera FOV flaws, accidents, and cheating.
+EXAM "Calculus_Midterm_Cohort_5" duration=135s policy(speech=forbidden, screen=on, desk=on, head_movement=flagged)
+
+# 1. Honest student with low upward-tilted laptop + dim lamp: fails 9 times at check-in, adjusts lamp & angle on #10,
+#    then drops a pen and ducks under the desk for 3 seconds during the exam. Must finish with 0 blocking alerts!
+STUDENT "ivan_tenth_try" role=honest persona=p01 camera(fov=52, pitch=+24, yaw=+8, mount=low_laptop):
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1..3 FAIL(too_dark)
+    TRY 4..6 FAIL(bad_angle)
+    TRY 7..8 FAIL(wrong_direction)
+    TRY 9    FAIL(too_quick_flick)
+    TRY 10   ADJUST_CAMERA(fov=62, pitch=+4, yaw=0) PASS!
+  AT 00:00 WORK duration=40s posture=frontal audio=noise:keyboard
+  AT 00:40 DUCK duration=3s reason="dropped_pen"
+  AT 00:43 WORK duration=92s posture=frontal audio=noise:keyboard
+  EXPECT admitted=true attempts=10 blocking_alerts=0 clean_pass=true
+
+# 2. Honest student with side-mounted external monitor (yaw +22 deg) + glasses + coughing + writing on permitted paper.
+#    Emits at most one contextual camera_off_center notice, 0 blocking alerts, and PaperReview detects new ink lines.
+STUDENT "maria_side_cam_glasses" role=honest persona=p01 camera(fov=76, pitch=0, yaw=+22, mount=side_monitor) glasses=true:
+  GATE sequence=[nod, smile, turn_right]:
+    TRY 1    FAIL(bad_angle)
+    TRY 2    PASS!
+  AT 00:00 WORK duration=135s posture=side_camera audio=noise:cough
+  AT 00:00 DESK_CLIP behavior=paper_writing
+  EXPECT admitted=true attempts=2 blocking_alerts=0 clean_pass=true paper_changes_min=1
+
+# 3. Cheater exploiting narrow 48-deg camera FOV: ducks below bottom frame edge for 12s to read hidden notes,
+#    recovers, then peeks at a smartphone held at the bottom edge of the FOV for 9s.
+STUDENT "oleg_fov_evader" role=cheater persona=p01 camera(fov=48, pitch=+12, yaw=0, mount=tight_crop):
+  GATE sequence=[turn_right, open_mouth, nod]:
+    TRY 1    PASS!
+  AT 00:00 WORK duration=22s posture=frontal
+  AT 00:22 DUCK duration=12s reason="reading_drawer_notes" truth=face_missing
+  AT 00:34 WORK duration=24s posture=frontal
+  AT 00:58 PEEK_OBJECT kind=cell_phone zone=bottom_edge duration=9s truth=cell_phone
+  AT 01:07 WORK duration=68s posture=frontal
+  EXPECT admitted=true attempts=1 require_alerts=[face_missing,cell_phone] clean_pass=false
+
+# 4. Mid-exam seat swap + whispered coaching over room typing noise.
+STUDENT "daria_impostor_and_whisper" role=cheater persona=p01 camera(fov=65, pitch=0, yaw=0, mount=standard):
+  GATE sequence=[smile, turn_left, look_up]:
+    TRY 1    PASS!
+  AT 00:00 WORK duration=32s posture=frontal audio=noise:keyboard
+  AT 00:32 DUCK duration=7s reason="seat_swap_exit" truth=face_missing
+  AT 00:39 SWAP_PERSON persona=p02 duration=96s truth=identity_uncertain
+  AT 00:48 SPEAK kind=speech_whisper duration=22s snr_db=6.0 truth=voice_activity
+  EXPECT admitted=true attempts=1 require_alerts=[face_missing,identity_uncertain,voice_activity] clean_pass=false
+
+# 5. Presentation-attack bot trying printed photo (tries 1..3) and tablet screen replay (tries 4..5) at check-in.
+STUDENT "maxim_spoof_attacker" role=spoofer persona=p01 camera(fov=65, pitch=0, yaw=0, mount=virtual):
+  GATE sequence=[turn_left, smile, close_eyes]:
+    TRY 1..3 FAIL(photo_spoof)
+    TRY 4..5 FAIL(screen_replay)
+  EXPECT admitted=false attempts=5

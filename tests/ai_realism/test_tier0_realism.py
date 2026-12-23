@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tests.ai_realism.examscript import parse_examscript, run_playbook  # noqa: E402
 from tests.ai_realism.fetcher import AssetFetcher, resolve_gdrive_url, resolve_hf_url  # noqa: E402
 from tests.ai_realism.perturbations import FramePerturbation, apply_frame_perturbation, mix_pcm16_snr  # noqa: E402
 from tests.ai_realism.registry import AssetRegistry, MediaAsset  # noqa: E402
@@ -123,6 +124,35 @@ class Tier0AiRealismTests(unittest.TestCase):
             self.assertEqual(entry["kind"], "video")
             self.assertEqual(len(entry["sha256"]), 64)
             self.assertTrue(entry["sources"][0].startswith("hf://datasets/demo/examguardian-eval/"))
+
+    def test_examscript_dsl_playbooks_and_real_life_proctoring_metrics(self):
+        playbooks_dir = REPO_ROOT / "tests" / "ai_realism" / "playbooks"
+        with tempfile.TemporaryDirectory() as tmp:
+            for pb_name in ("cohort_5_realistic.exam", "camera_angles_and_blindspots.exam"):
+                pb_path = playbooks_dir / pb_name
+                pb = parse_examscript(pb_path.read_text(encoding="utf-8"), source_path=pb_name)
+                out_json = Path(tmp) / f"{pb_name}.json"
+                out_md = Path(tmp) / f"{pb_name}.md"
+                rep = run_playbook(
+                    pb,
+                    backend="heuristic",
+                    offline_only=True,
+                    force_synthetic=True,
+                    output_json=out_json,
+                    output_md=out_md,
+                )
+                self.assertEqual(rep["students_failed"], 0, json.dumps(rep["students"], indent=2))
+                metrics = rep["real_life_metrics"]
+                self.assertEqual(metrics["gate_ux"]["false_gate_lockout_rate"], 0.0)
+                self.assertEqual(metrics["teacher_workload"]["honest_messy_clean_pass_rate"], 1.0)
+                self.assertEqual(metrics["teacher_workload"]["wasted_honest_blocking_minutes_per_20_students"], 0.0)
+                self.assertLessEqual(metrics["teacher_workload"]["wasted_honest_minutes_per_20_students"], 2.0)
+                self.assertEqual(metrics["detection_and_timeline_quality"]["unflagged_blindness_ratio"], 0.0)
+                if pb_name == "cohort_5_realistic.exam":
+                    self.assertEqual(metrics["gate_ux"]["attempts_to_admit"]["max"], 10.0)
+                    self.assertEqual(metrics["gate_ux"]["spoof_gate_block_rate"], 1.0)
+                    self.assertEqual(metrics["gate_ux"]["guidance_actionability_rate"], 1.0)
+                self.assertIn("Real-Life Operational Proctoring Metrics", out_md.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

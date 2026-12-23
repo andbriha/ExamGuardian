@@ -1,0 +1,33 @@
+# Playbook 2: Camera FOV angles, slouching, dark-room masking, flicker anti-spam, and desk hand-shadow immunity.
+EXAM "Camera_Optics_And_Blindspot_Stress" duration=90s policy(speech=forbidden, screen=on, desk=on, head_movement=flagged)
+
+# 1. Honest student with wide 82-deg webcam, slouching near bottom edge, soft hand shadows on desk paper -> 0 alerts!
+STUDENT "anna_wide_fov_sloucher" role=honest persona=p01 camera(fov=82, pitch=+10, yaw=-4, mount=wide_usb):
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1    FAIL(frozen_frame)
+    TRY 2    FAIL(too_blurry)
+    TRY 3    PASS!
+  AT 00:00 SLOUCH_EDGE duration=45s edge=bottom audio=noise:keyboard
+  AT 00:45 WORK duration=45s posture=frontal light=flicker audio=noise:keyboard
+  AT 00:00 DESK_CLIP behavior=paper_shadow
+  EXPECT admitted=true attempts=3 blocking_alerts=0 clean_pass=true paper_changes_max=0
+
+# 2. Cheater turns off room lamp for 14s (trying to hide silently in darkness) -> must flag analysis_unavailable!
+STUDENT "kirill_darkness_masking" role=cheater persona=p01 camera(fov=60, pitch=0, yaw=0, mount=standard):
+  GATE sequence=[nod, smile, turn_right]:
+    TRY 1    PASS!
+  AT 00:00 WORK duration=20s posture=frontal
+  AT 00:20 WORK duration=14s posture=frontal light=too_dark truth=analysis_unavailable
+  AT 00:34 WORK duration=56s posture=frontal
+  EXPECT admitted=true attempts=1 require_alerts=[analysis_unavailable] clean_pass=false
+
+# 3. Cheater flickers in/out of narrow FOV twice separated by only 4s (< 10s hysteresis) -> must merge into 1 card!
+STUDENT "timur_hysteresis_flicker" role=cheater persona=p01 camera(fov=46, pitch=+16, yaw=0, mount=narrow_clip):
+  GATE sequence=[turn_right, smile, nod]:
+    TRY 1    PASS!
+  AT 00:00 WORK duration=14s posture=frontal
+  AT 00:14 DUCK duration=8s truth=face_missing
+  AT 00:22 WORK duration=4s posture=frontal
+  AT 00:26 DUCK duration=8s truth=face_missing
+  AT 00:34 WORK duration=56s posture=frontal
+  EXPECT admitted=true attempts=1 max_blocking_alerts=1 require_alerts=[face_missing]

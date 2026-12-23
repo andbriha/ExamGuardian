@@ -1,57 +1,82 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "Realistic AI testing architecture"
+title: "Realistic AI testing & ExamScript DSL"
 ---
 
-import Mermaid from '../../components/Mermaid.astro'
+import AiTestingArchitectureDiagram from '../../components/AiTestingArchitectureDiagram.astro'
 
-# Realistic AI testing architecture
+# Realistic AI testing & ExamScript DSL
 
-Single-frame classifiers and blank synthetic load videos cannot tell you how ExamGuardian behaves during a real exam. In production, signals pass through per-student pose baseline calibration, sliding time windows, 10-second hysteresis closure, periodic DeepFace identity checks, WebRTC voice-activity windows and a post-exam MP4 review worker.
+Recruiting 50–100 students to act out cheating scenarios on webcams is expensive, slow and restricted by GDPR/FERPA (classic academic benchmarks such as the MSU Online Exam Proctoring dataset relied on only 24 scripted lab actors, while autonomous-vision teams created domain-specific scenario languages like UC Berkeley's **Scenic** to specify camera geometry and edge-case behaviors declaratively).
 
-The `tests/ai_realism/` framework evaluates that **entire temporal pipeline** against realistic multi-stream scenarios at **zero monthly cost** and without committing binary media files to Git.
+ExamGuardian solves this with `tests/ai_realism/`: a **tag-driven external media catalog**, a **camera-FOV & check-in gate simulator**, a domain-specific language (**ExamScript `.exam`**) for multi-student stories, and **real-life operational proctoring metrics** — all running at **zero monthly cost** and 15–30× faster than real time.
 
 ## Four-layer benchmark architecture
 
-<Mermaid source={"flowchart TB\n  subgraph L1[\"Layer 1: Tagged external catalog (0 MB media in Git)\"]\n    HF[\"Hugging Face Datasets (public CC0/AI + private pilot)\"]\n    GD[\"Google Drive / HTTPS mirrors\"]\n    PROC[\"Offline proc:// generators ($0 CI fallback)\"]\n    CAT[\"tests/ai_realism/catalog.json (tags, SHA-256, license, PII)\"]\n    CACHE[\".cache/ai_realism/ (lazy local cache)\"]\n    HF --> CACHE\n    GD --> CACHE\n    PROC --> CACHE\n    CAT --> CACHE\n  end\n  subgraph L2[\"Layer 2: Hybrid timeline composer & perturbations\"]\n    REG[\"AssetRegistry (semantic tag queries)\"]\n    COMP[\"TimelineComposer (splices clips + auto truth.csv)\"]\n    PERT[\"PerturbationEngine (dark/bright, blur, glare, SNR, spoof)\"]\n    CACHE --> REG --> COMP --> PERT\n  end\n  subgraph L3[\"Layer 3: Four scenario categories\"]\n    S1[\"A. Structured real (S01-S10)\"]\n    S2[\"B. Adversarial & boundary (A01-A08)\"]\n    S3[\"C. Random chaos fuzzing (--seed)\"]\n    S4[\"D. Multi-student biometric load\"]\n    PERT --> S1\n    PERT --> S2\n    PERT --> S3\n    PERT --> S4\n  end\n  subgraph L4[\"Layer 4: Virtual-clock fast-forward & report\"]\n    RUN[\"Production process_frame / process_audio / inspect_clip\"]\n    REP[\"Origin-stratified report.json & report.md\"]\n    S1 --> RUN\n    S2 --> RUN\n    S3 --> RUN\n    S4 --> RUN\n    RUN --> REP\n  end"} />
+<AiTestingArchitectureDiagram />
 
-## External media storage and tag queries
+## ExamScript (`.exam`) — multi-student scenario DSL
 
-Git stores only `tests/ai_realism/catalog.json`. Scenarios never hardcode filenames such as `video_1.mp4`; instead, `AssetRegistry` resolves clips by semantic tags (`stream:face`, `persona:p01`, `behavior:phone`, `attr:glasses`, `cond:side_camera`, `noise:keyboard`, `origin:public_cc0`).
+Instead of opaque Python loops, each classroom scenario is written as a readable `.exam` playbook (`tests/ai_realism/playbooks/`). Every student declares a role (`honest`, `cheater`, `spoofer`), physical camera geometry (`fov`, `pitch`, `yaw`, `mount`), check-in gate struggles (`TRY 1..10`) and timed exam actions (`WORK`, `DUCK`, `SLOUCH_EDGE`, `PEEK_OBJECT`, `SECOND_PERSON`, `SWAP_PERSON`, `SPEAK`, `NETWORK_DROP`, `DESK_CLIP`):
 
-| URI scheme | Role | Cost and privacy model |
+```text
+EXAM "Calculus_Midterm_Cohort_5" duration=135s policy(speech=forbidden, screen=on, desk=on, head_movement=flagged)
+
+# Honest student with upward-tilted laptop (+24 deg) & dim lamp: admitted on attempt #10, later drops a pen (3s duck)
+STUDENT "ivan_tenth_try" role=honest persona=p01 camera(fov=52, pitch=+24, yaw=+8, mount=low_laptop):
+  GATE sequence=[turn_left, smile, nod]:
+    TRY 1..3 FAIL(too_dark)
+    TRY 4..6 FAIL(bad_angle)
+    TRY 7..8 FAIL(wrong_direction)
+    TRY 9    FAIL(too_quick_flick)
+    TRY 10   ADJUST_CAMERA(fov=62, pitch=+4, yaw=0) PASS!
+  AT 00:00 WORK duration=40s posture=frontal audio=noise:keyboard
+  AT 00:40 DUCK duration=3s reason="dropped_pen"
+  AT 00:43 WORK duration=92s posture=frontal audio=noise:keyboard
+  EXPECT admitted=true attempts=10 blocking_alerts=0 clean_pass=true
+
+# Cheater exploiting narrow 48-deg FOV: 12s duck below frame + 9s smartphone peek at bottom FOV edge
+STUDENT "oleg_fov_evader" role=cheater persona=p01 camera(fov=48, pitch=+12, yaw=0, mount=tight_crop):
+  GATE sequence=[turn_right, open_mouth, nod]:
+    TRY 1    PASS!
+  AT 00:00 WORK duration=22s posture=frontal
+  AT 00:22 DUCK duration=12s reason="reading_drawer_notes" truth=face_missing
+  AT 00:34 WORK duration=24s posture=frontal
+  AT 00:58 PEEK_OBJECT kind=cell_phone zone=bottom_edge duration=9s truth=cell_phone
+  EXPECT admitted=true attempts=1 require_alerts=[face_missing,cell_phone] clean_pass=false
+```
+
+Each `GATE` block executes the real SQLite `challenges.create` + `visual.check_frame` state machine (verifying diagnostic reasons and minting an `admission_token` JWT on success), while `camera_optics.py` projects every frame through 3D tilt homography and FOV viewport cropping (`46°` narrow to `82°` wide).
+
+## Real-life operational proctoring metrics
+
+Textbook frame-level precision/recall ignores check-in lockouts and professor alert fatigue. `metrics_real_life.py` measures eight operational metrics tailored to real university exams:
+
+| Operational dimension | Metric | What it measures in real life |
 | --- | --- | --- |
-| `hf://datasets/<owner>/<repo>/<path>@<rev>` | **Primary dataset storage** | Free public repos for CC0 / AI-generated clips; private repos via `HF_TOKEN` for consented volunteer recordings (GDPR separation). Verified by SHA-256. |
-| `gdrive://<file_id>` / `https://...` | **Secondary mirrors** | Convenient drop-in mirror for self-recorded webcam tests or open datasets (`COCO`, `ESC-50`, `LibriSpeech`, `Pexels/Pixabay CC0`), verified by SHA-256. |
-| `proc://<generator>?params` | **Offline CI fallback** | Deterministic OpenCV / NumPy / PCM16 generators so GitHub Actions runs every PR without external downloads. |
+| **Check-in friction** | `Attempts-to-Admit (p50 / p95 / max)` & `Time-to-First-Question (s)` | How many retries and seconds honest students with dim lamps, tilted laptops or mirrored-preview confusion spend before reaching Question 1 (e.g., `1..10` tries). |
+| **Gate fairness vs. security** | `False Gate Lockout Rate` & `Spoof Gate Block Rate` | `%` of legitimate students permanently locked out (`target: 0%`) vs. `%` of photo/screen-replay bots stopped at check-in (`target: 100%`). |
+| **Actionable UX feedback** | `Guidance Actionability Rate (GGAR)` | `%` of failed check-in tries returning the exact fixable diagnosis (`too_dark`, `look_forward_first`, `opposite_direction`, `fresh_frame_required`). |
+| **Honest messy fairness** | `Honest Messy Clean-Pass Rate (HMSCPR)` | `%` of honest students who drop a pen (3 s duck), cough, slouch, wear glasses or use a side monitor and still finish with **0 blocking alerts**. |
+| **Professor workload** | `Teacher Review Burden (min / 20 students)` | Post-exam human review time (`45 s` per blocking episode + `10 s` per context notice), tracking **wasted minutes on honest students** separately. |
+| **Anti-spam grouping** | `Incident Fragmentation Index (IFI)` | Cards emitted per continuous physical incident (`ideal: 1.0`, verifying hysteresis merges rapid head flicker instead of creating 10 spam cards). |
+| **Playback sync** | `Evidence Seek Hit-Rate (ESHR)` | `%` of alert cards whose `relativeTimestampSeconds` lands within `[-2 s, +6 s]` of physical action onset when the teacher clicks **Review**. |
+| **Blind-spot safety** | `Unflagged Blindness Ratio (UBR)` | `%` of exam duration where sustained darkness or out-of-FOV ducking (`>= 6 s`) passed silently without flagging `face_missing` or `analysis_unavailable` (`target: 0%`). |
 
-Because scenarios query tags rather than filenames, uploading higher-diversity clips to Hugging Face and registering their SHA-256 digests with `python -m tests.ai_realism.scripts.build_eval_pack` upgrades every test scenario without editing Python test code.
+## Tagged external media storage (0 MB in Git)
 
-## Hybrid composition and automatic ground truth
+Git stores only `tests/ai_realism/catalog.json` and `.exam` playbooks. `AssetRegistry` resolves clips by semantic tags (`persona:p01`, `behavior:phone`, `attr:glasses`, `cond:side_camera`, `noise:keyboard`, `origin:public_cc0`) from:
 
-Recording and hand-labeling hundreds of 15-minute exams is slow and error-prone. `TimelineComposer` solves both problems:
+1. **Hugging Face Datasets (`hf://datasets/<owner>/<repo>/<path>@<rev>`):** Free public repos for CC0 / AI-generated talking-head clips (`LivePortrait` / `Flux` — zero GDPR PII) and private repos via `HF_TOKEN` for consented volunteer videos.
+2. **Google Drive (`gdrive://<file_id>`) & Local drop-in (`EXAMGUARDIAN_LOCAL_MEDIA_DIR`):** Quick mirror for freshly recorded webcam clips, verified by `SHA-256`.
+3. **Offline procedural fallback (`proc://...`):** Deterministic zero-cost OpenCV / PCM16 generators so GitHub Actions runs every PR without external downloads.
 
-1. **Atomic building blocks:** Only 20–40 short clips (8–15 seconds each) are needed across honest postures, glasses, side-mounted cameras, second persons, phones, books, desk paper writing, speech and non-speech room noises.
-2. **Exact `truth.csv` generation:** When `TimelineComposer` splices `[0..34s honest] → [34..40s face_missing] → [40..135s impostor_p02]` alongside a 16 kHz PCM16 audio track with controlled SNR dB mixing, it computes the exact ground-truth intervals automatically.
-3. **Physical perturbations (`perturbations.py`):** OpenCV and NumPy apply realistic webcam and room defects at zero cost — `too_dark` (`median < 40`), `too_bright` (`> 45%` clipped pixels), motion blur, 50 Hz lamp flicker, low-quality JPEG compression, distant tiny faces (`< 60 px`), glasses glare, planar photo-spoof warps, screen-replay moiré and network packet drops.
+## Running the 3-tier zero-cost pyramid
 
-## Four scenario categories
-
-| Category | Module | What it verifies |
-| --- | --- | --- |
-| **A. Structured real (`S01–S10`)** | `scenarios/structured_real.py` | Clean 0-FP honest sessions, glasses and side-camera `yaw0` calibration (`camera_off_center` one-shot), noisy rooms without speech, two phone peeks separated by 10 s hysteresis, mid-exam impostor swaps, second person + whisper, desk paper writing vs soft shadows, adaptive `4 s` frame spacing, and exam policy isolation (`allowSpeech`, `allowedObjects`). |
-| **B. Adversarial & unreal (`A01–A08`)** | `scenarios/adversarial_unreal.py` | 2-second pulse attacks against sliding windows, rapid face-in/face-out flicker against hysteresis (`cards_per_true_interval` anti-spam check), turning off room lights before swapping person (`analysis_unavailable` → `identity_uncertain`), printed-photo and screen-replay spoofs, frozen virtual-camera loops, extreme glare/blur/corrupt JPEGs, brief 2 s pass-by vs 8 s helper, and `-2 dB` whispered speech under keyboard noise. |
-| **C. Random chaos fuzzing** | `scenarios/random_chaos.py` | Seed-reproducible Monte Carlo sessions (`--seed 2026`) combining random personas, lighting, noises, network drops, `sample_interval` steps and 0–3 misconduct intervals; checks universal crash-safety, monotonic episode revisions and outbox invariants. |
-| **D. Biometric concurrency** | `scenarios/realistic_load.py` | Drives `N` concurrent virtual students with **real face frames and enrolled reference photos** so MediaPipe, YOLOv8n and periodic DeepFace identity checks all execute under load. |
-
-## Zero-cost 3-tier execution pyramid (15–30× faster than real-time)
-
-`Inference/core/outbox.py` (`should_emit`) and `Inference/core/video/pipeline.py` (`process_frame`) accept an optional virtual timestamp (`virtual_now`) while defaulting to wall-clock `time.time()` in production. Offline benchmark runs advance virtual time directly without `sleep(1)`, evaluating an hour of exam footage in a couple of minutes on CPU.
-
-| Tier | Command | Runtime & cost | Scope |
+| Tier | Command | Speed & cost | Purpose |
 | --- | --- | --- | --- |
-| **Tier 0 (PR CI)** | `python -m unittest discover -s tests/ai_realism -t . -v` | `< 15 s`, **$0** | Runs on every GitHub Actions PR using `proc://` assets, real `frame_quality`, real `WebRTC VAD`, real `PaperReview`, real `episodes` + `outbox` SQLite state machine. |
-| **Tier 1 (Local / Colab real models)** | `python -m tests.ai_realism.runner --backend real --suite all` | `2–5 min`, **$0** | Loads real `MediaPipe`, `YOLOv8n`, `DeepFace (Facenet512 + Fasnet)` and `WebRTC VAD` against cached Hugging Face / local clips. |
-| **Tier 2 (Full-stack pilot)** | `./tests/run-core-contracts.ps1` + private `HF_TOKEN` pack | `10–15 min`, **$0** | End-to-end Docker stack + consented volunteer recordings + multi-student concurrency. |
+| **Tier 0 (PR CI)** | `python -m unittest discover -s tests/ai_realism -t . -v` | `< 45 s`, **$0** | Runs `.exam` playbooks, structured (`S01–S10`), adversarial (`A01–A08`) and random-chaos (`--seed`) suites on every PR. |
+| **Tier 1 (Real models + ExamScript)** | `python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --backend real` | `1–3 min`, **$0** | Runs real `MediaPipe`, `YOLOv8n`, `DeepFace (Facenet512 + MiniFASNet)`, `WebRTC VAD` and `PaperReview` 15–30× faster than real time via virtual clock. |
+| **Tier 2 (Pack upload & full stack)** | `python -m tests.ai_realism.scripts.build_eval_pack ./clips --hf-repo <me>/pack --output patch.json` | `5–15 min`, **$0** | Registers real/AI clips with SHA-256 for Hugging Face and replays concurrent multi-student cohorts. |
 
-> **Scientific reporting rule:** `report.py` stratifies every metric (`Episode Recall`, `False Cards / Hour`, `Cards / True Interval`, `Detection Delay p50/p95`) by **asset origin** (`public_cc0`, `synthetic_ai`, `composited`, `private_pilot`, `procedural`) so synthetic numbers are never mixed with real-camera measurements. See [Capacity and load results](/docs/performance) and [Desk and phone benchmarks](/docs/desk-and-phone-benchmarks).
+> **Scientific reporting rule:** Reports (`report.json`, `cohort_report.md`) always separate metrics by **asset origin** (`public_cc0`, `synthetic_ai`, `composited`, `private_pilot`, `procedural`). See [Capacity and load results](/docs/performance) and [Desk and phone benchmarks](/docs/desk-and-phone-benchmarks).
