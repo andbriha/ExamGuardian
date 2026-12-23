@@ -24,11 +24,11 @@ Every `.exam` file begins with one `EXAM` header followed by one or more `STUDEN
 
 ```text
 # 1. Global exam duration and proctoring policy
-EXAM "Calculus_Midterm_Cohort_5" duration=135s policy(speech=forbidden, head_movement=flagged, allowed_objects=none)
+EXAM "Calculus_Midterm_5" duration=135s policy(speech=forbidden, head_movement=flagged)
 
 # 2. One block per student in the cohort
-STUDENT "ivan_tenth_try" role=honest persona=p01 camera(fov=52, pitch=+24, yaw=+8, mount=low_laptop) glasses=false:
-  # 2a. Pre-exam identity & liveness check-in story (optional; defaults to TRY 1 PASS!)
+STUDENT "ivan_tenth_try" role=honest persona=p01 camera(fov=52, pitch=+24, yaw=+8):
+  # 2a. Pre-exam check-in story (optional; defaults to TRY 1 PASS!)
   GATE sequence=[turn_left, smile, nod]:
     TRY 1..3 FAIL(too_dark)
     TRY 4..6 FAIL(bad_angle)

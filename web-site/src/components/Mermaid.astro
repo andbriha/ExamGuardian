@@ -11,10 +11,14 @@ const { source } = Astro.props;
   <p class="diagram-error" hidden role="status">This diagram could not be rendered. Its source is available below.</p>
 </figure>
 <script>
-  import mermaid from 'mermaid';
+  // Use Mermaid's pre-bundled pure-ESM entry so Vite `astro dev` never hits unbundled CJS sub-packages
+  // (`@braintree/sanitize-url`, `dayjs`, `cytoscape-fcose`) before renderDiagrams() starts.
+  import mermaid from 'mermaid/dist/mermaid.esm.mjs';
   mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'default', fontFamily: 'Arial, sans-serif' });
   async function renderDiagrams() {
-    await document.fonts.ready;
+    if (document.fonts?.ready) {
+      await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 1500))]);
+    }
     const diagrams = document.querySelectorAll<HTMLElement>('[data-diagram]:not([data-rendered])');
     for (const [index, diagram] of Array.from(diagrams).entries()) {
       diagram.dataset.rendered = 'pending';
