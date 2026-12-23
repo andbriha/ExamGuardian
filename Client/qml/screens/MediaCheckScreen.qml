@@ -162,7 +162,7 @@ Page {
 
     Component.onCompleted: {
         const camName = preview.startPreview(videoOutput)
-        if (MediaVM.isVirtualCamera(camName)) {
+        if (MediaVM.isVirtualCamera(camName) && ExamVM.environmentOverrides.indexOf("camera") < 0) {
             step = 1
         } else {
             MediaVM.setVideoSink(videoOutput.videoSink)

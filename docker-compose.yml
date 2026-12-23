@@ -120,10 +120,9 @@ services:
     networks:
       app_network:
         ipv4_address: ${PROXY_IP:-172.30.0.10}
+    restart: unless-stopped
     depends_on:
       api:
-        condition: service_healthy
-      ai_service:
         condition: service_healthy
 
 volumes:

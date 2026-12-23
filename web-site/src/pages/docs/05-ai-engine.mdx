@@ -14,10 +14,10 @@ A teacher needs to know **what the system sampled, what it missed and which reco
 | Signal | Evidence to inspect | Common ambiguity |
 | --- | --- | --- |
 | Face missing or multiple faces | Open the face clip before and after the interval. Check camera angle, lighting and movement. | A student may lean out of view. A detection cannot establish why. |
-| Head turned or lowered | Compare face, screen and permitted paper use. | Head direction cannot identify a student's point of gaze. Looking down to write or rest is expected in some exams. |
+| Head turned or lowered | Compare face, screen and permitted paper use. | Head pose is measured relative to each student's own calibrated median/MAD baseline (frozen after 60 samples or ≥ 60 s). A side-mounted webcam with resting `|yaw0| > 0.25` emits a one-shot `camera_off_center` notice instead of spamming `looking_away_*`. Looking down to write or rest is expected in some exams. |
 | Possible phone | Inspect the object in the original view and compare the same moment on the other streams. | A small or partly covered phone may be missed. Other rectangular objects can resemble a phone. |
-| Voice activity | Listen to the face recording and check whether a listening exercise was playing. | Microphone activity does not identify the speaker, words or source. |
-| Identity uncertain | Compare the reference and usable frontal images. | A missing reference or poor frame can prevent a reliable comparison. |
+| Voice activity | Listen to the face recording and check whether a listening exercise was playing. | Microphone activity does not identify the speaker, words or source. Live Vosk transcription is off by default (`LIVE_AUDIO_TRANSCRIPTION=false`). |
+| Identity uncertain | Compare the reference and usable frontal images. | A missing reference, poor lighting or glare can prevent a reliable comparison. Periodic identity checks run every 30 s during warmup, 60 s normally and 120 s under load. |
 
 A detector confidence or face distance is a model output. It does not measure the probability of misconduct. Review the recording and document the reason for the decision.
 
@@ -25,15 +25,15 @@ A detector confidence or face distance is a model output. It does not measure th
 
 The identity challenge combines reference comparison, face presence, pose transitions and anti-spoof checks. The client follows the prompts issued for that challenge. Where the optional phoneme model is available, protocol 4 can request MA, MI and MU in a randomized order. The client pauses verification capture during pronunciation playback. When speech recognition is unavailable at issuance, the server can select visual tasks. Exam listening clips follow a different rule and microphone monitoring continues during playback.
 
-The live video route accepts `POST /analyze/frame`. The pipeline analyzes the same decoded image for face landmarks and objects. Periodic identity checks need a usable frontal face. MediaPipe supplies landmarks, DeepFace handles identity comparison, YOLO checks objects and WebRTC VAD estimates speech activity. The exam policy controls permitted speech, objects and reporting of head movement.
+The live video route accepts `POST /analyze/frame`. The pipeline analyzes the same decoded image for face landmarks and objects. Periodic identity checks need a usable frontal face; successful checks report verification coverage (`lastIdentityVerifiedAt`, `identityChecksCount`) to Core so the examiner can inspect it in **Device status**. Student-facing `/analyze/frame` and `/analyze/audio` responses omit raw detections, pose angles and identity coverage so the student cannot probe live thresholds. MediaPipe supplies landmarks, DeepFace handles identity comparison, YOLO checks objects and WebRTC VAD estimates speech activity. The exam policy controls permitted speech, objects and reporting of head movement.
 
-Live signals pass through episode tracking and a durable observation outbox. A delayed delivery can change the review state after submission. Use the observation time to find the recording. The arrival time may be much later.
+Live signals pass through time-based sliding-window episode tracking (`3/6` samples for objects, `4/6` for face/pose, `2` voice windows, `2` identity checks) with **10-second hysteresis closure** (`ended` vs. `coverage_gap`) and a durable SQLite observation outbox. A delayed delivery can surface in an open review after submission, but never auto-reopens an already finalized teacher verdict. Use the observation time to find the recording. The arrival time may be much later.
 
 ### How the camera rate changes under load
 
-Qt checks camera freshness every second. It sends at most one live frame at a time. After processing a frame, Inference reports `next_frame_interval_seconds`. With the default queue of 16, three or more waiting requests trigger a two-second interval. The threshold is half the waiting limit rounded down, bounded between one and three.
+Qt checks camera freshness every second and encodes frames at up to 960 px (JPEG quality 85). It sends at most one live frame at a time. Request body reads and Core session-authority checks run outside the serialized inference slot so network I/O does not stall model execution. After processing a frame, Inference reports `next_frame_interval_seconds` (`1`, `2`, `3`, `4` or `6` seconds depending on queue pressure).
 
-Qt skips one capture tick when the server requests two seconds or refuses a frame with HTTP 429. It counts from the original capture tick. If the reply already took a second, the client can send the next available frame without an extra pause. A missing or invalid recommendation restores the normal one-second interval. A new session starts at the normal rate.
+Qt honors server intervals from `2` through `6` seconds (and skips a tick on HTTP 429) while ignoring invalid or out-of-range values. Counting starts from the original capture tick so a slow reply does not stack an unnecessary extra pause. Episode sliding windows scale with the effective `sample_interval`. A new session starts at the normal one-second rate.
 
 Only live camera analysis slows down. Audio, identity verification and video recording keep their own schedules. A short event may fall between samples. Review the recording for context between samples. See [measured trade-offs](/docs/performance#adaptive-camera-sampling).
 
@@ -57,7 +57,7 @@ With `RECORDING_REVIEW=1`, Core queues validated face and desk clips. Inference 
 | Face | `42-5.pending` | No face, several faces or an unclear image |
 | Desk | `42-desk-5.pending` | Possible phones and, separately, visible changes to paper. No face is required in this view. |
 
-The worker decodes sequentially, samples roughly once per second and combines adjacent samples with the same reason into intervals. The interval starts relative to the clip. Add its start offset to find the moment in the exam. A phone appearing for a fraction of a second may never be sampled.
+The worker prioritizes `-desk-` clips ahead of face clips, decodes sequentially, samples at VFR-accurate one-second timestamps using `CAP_PROP_POS_MSEC` (falling back to FPS frame counting if timestamps do not advance) and combines adjacent samples with the same reason into intervals. The interval starts relative to the clip. Add its start offset to find the moment in the exam. A phone appearing for a fraction of a second may never be sampled.
 
 | Review status | What the examiner should do |
 | --- | --- |
@@ -72,7 +72,7 @@ When recording review is enabled, Core waits for pending checks before acceptanc
 
 A phone interval calls for inspection. A paper marker helps locate work. These outputs can coexist independently. The same clip can have a `clear` phone check and several changes on paper.
 
-In `core/paper_review.py`, the worker looks for a light sheet with four visible corners. It aligns the sheet, filters broad shadow edges and looks for additional dark strokes that persist in a second sample. A large change in page proportions resets the comparison. The reference does not carry into a new clip. A small pencil mark can disappear in compression and a replacement sheet can look like new work. See [the sample cases](/docs/performance#simulated-changes-on-paper) and [how the player uses the result](/docs/code#follow-the-triangle).
+In `core/paper_review.py`, the worker detects a light sheet with four visible corners on a downscaled copy (≤ 640 px), maps the corners back to the original full-resolution grayscale frame, warps the sheet to `(640, 832)` and filters broad shadow edges before checking for additional dark strokes that persist in a second sample. A large change in page proportions resets the comparison. The reference does not carry into a new clip. A small pencil mark can disappear in compression and a replacement sheet can look like new work. See [the sample cases](/docs/performance#simulated-changes-on-paper) and [how the player uses the result](/docs/code#follow-the-triangle).
 
 ## Resource use
 

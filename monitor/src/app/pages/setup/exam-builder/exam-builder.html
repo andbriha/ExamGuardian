@@ -108,6 +108,11 @@
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Speech is allowed by exam rules</label></div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Flag prolonged head turns or tilts for review</label></div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowBook"> Books allowed</label><label><input type="checkbox" [(ngModel)]="exam.allowLaptop"> Additional laptop allowed</label></div>
+      <div class="input-group full">
+        <label><input type="checkbox" [(ngModel)]="exam.shuffleQuestions"> Shuffle question order for each student</label>
+        <label><input type="checkbox" [(ngModel)]="exam.shuffleOptions"> Shuffle answer options for each student</label>
+        <small>Shuffled order stays fixed for each attempt so answers, grades and activity logs remain aligned. Disable when questions reference earlier items or use "All of the above".</small>
+      </div>
       <p class="input-group full">Signals help with review. They do not change the answer score and are not an automatic verdict of misconduct.</p>
     </div>
   </div>

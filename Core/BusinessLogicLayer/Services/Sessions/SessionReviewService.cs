@@ -37,7 +37,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         return s.ToDto();
     }
 
-    public async Task<ExamSessionDto> ReviewSessionAsync(int sessionId, Guid reviewerId, string verdict, string notes, string expectedVersion) {
+    public async Task<ExamSessionDto> ReviewSessionAsync(int sessionId, Guid reviewerId, string verdict, string notes, string expectedVersion, bool acceptIncompleteEvidence = false) {
         if (verdict is not ("Accepted" or "Rejected" or "Inconclusive" or ExamSession.Retake) || string.IsNullOrWhiteSpace(notes) || notes.Length > 2000) throw new ArgumentException("A verdict and its reason are required.");
         await using var tx = await db.Database.BeginTransactionAsync();
         if (verdict == ExamSession.Retake)
@@ -60,13 +60,21 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
             throw new InvalidOperationException("Access to this exam was already closed.");
         if (verdict == "Accepted" && SessionGrading.Pending(s)) throw new InvalidOperationException("Grade written responses first.");
         if (verdict == "Accepted" && s.AdmissionId?.StartsWith("dev_") == true) throw new InvalidOperationException("DEV attempt: identity verification was skipped. This result cannot be accepted.");
-        if (verdict == "Accepted" && s.Violations.Any(v => !ObservationPolicy.IsCleared(v.ReviewDecision))) throw new InvalidOperationException("Resolve every observation as a detection error or no violation before accepting the attempt.");
-        if (verdict == "Accepted" && s.EvidenceStatus != "Delivered") throw new InvalidOperationException("Complete evidence is required for acceptance. Use Inconclusive for missing recordings.");
+        if (verdict == "Accepted" && s.Violations.Any(v => ObservationPolicy.BlocksAcceptance(v.ViolationType, v.ReviewDecision))) throw new InvalidOperationException("Resolve every warning or intervention observation as a detection error or no violation before accepting the attempt.");
+        if (verdict == "Accepted" && s.EvidenceStatus != "Delivered")
+        {
+            if (s.EvidenceStatus == "Expired")
+                throw new InvalidOperationException("Evidence expired before review and cannot be accepted.");
+            if (!acceptIncompleteEvidence)
+                throw new InvalidOperationException("Complete evidence is required for acceptance. Confirm accepting a documented recording gap or use Inconclusive.");
+        }
         if (verdict == "Rejected" && !s.Violations.Any(v => v.ReviewDecision == "Confirmed")) throw new InvalidOperationException("Rejection requires a confirmed observation. Use Inconclusive for insufficient evidence.");
         var now = DateTime.UtcNow;
+        var acceptedWithGap = verdict == "Accepted" && s.EvidenceStatus != "Delivered";
         var history = JsonSerializer.Deserialize<List<object>>(s.IntegrityHistoryJson ?? "[]") ?? new();
-        history.Add(new { reviewerId, verdict, notes, at = now, evidenceStatus = s.EvidenceStatus });
+        history.Add(new { reviewerId, verdict, notes, at = now, evidenceStatus = s.EvidenceStatus, acceptedWithGap });
         s.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+        s.AcceptedWithGap = acceptedWithGap;
         s.IntegrityVerdict = verdict; s.IntegrityReviewedBy = reviewerId; s.IntegrityReviewedAt = now; s.IntegrityNotes = notes;
         await db.SaveChangesAsync(); await tx.CommitAsync(); return s.ToDto();
     }

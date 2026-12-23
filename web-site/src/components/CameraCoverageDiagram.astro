@@ -1,0 +1,175 @@
+<figure class="coverage-visual" aria-label="Top-down camera coverage diagram showing visible zones, blind spots, and measured phone detection rates">
+  <div class="coverage-grid">
+    <div class="coverage-map">
+      <div class="visual-title">What two cameras cover — and where blind spots remain</div>
+      <svg viewBox="0 0 420 296" role="img" aria-label="Top-down desk diagram: face camera covers head and shoulders, side desk camera covers paper and hands, while areas behind the screen and beside the desk remain outside both camera views.">
+        <defs>
+          <pattern id="blindspot-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <line x1="0" y1="0" x2="0" y2="9" stroke="#94a3b8" stroke-width="1.5" stroke-opacity="0.32" />
+          </pattern>
+        </defs>
+
+        {/* Room background = blind spots */}
+        <rect x="8" y="8" width="404" height="280" rx="12" fill="#f1f5f9" stroke="#cbd5e1" />
+        <rect x="8" y="8" width="404" height="280" rx="12" fill="url(#blindspot-hatch)" />
+        <text x="210" y="29" text-anchor="middle" fill="#64748b" font-size="11" font-weight="700">OUTSIDE CAMERA VIEWS (BLIND SPOTS)</text>
+
+        {/* Desk surface */}
+        <rect x="44" y="46" width="332" height="168" rx="10" fill="#f8e8d4" stroke="#c89250" stroke-width="1.5" />
+
+        {/* Face camera field of view */}
+        <polygon points="210,72 132,256 288,256" fill="#12334a" fill-opacity="0.14" stroke="#12334a" stroke-width="1.3" stroke-dasharray="4 3" />
+
+        {/* Desk camera field of view (from left side opposite right writing hand) */}
+        <polygon points="84,126 286,104 296,208 118,208" fill="#148174" fill-opacity="0.18" stroke="#148174" stroke-width="1.4" />
+
+        {/* Laptop */}
+        <rect x="148" y="60" width="124" height="46" rx="6" fill="#12334a" />
+        <rect x="158" y="68" width="104" height="28" rx="3" fill="#234d68" />
+        <text x="210" y="86" text-anchor="middle" fill="#e2f1f5" font-size="10.5" font-weight="700">Laptop</text>
+        {/* Front webcam dot */}
+        <circle cx="210" cy="66" r="4" fill="#38bdf8" stroke="#ffffff" stroke-width="1.4" />
+
+        {/* Paper sheet */}
+        <rect x="152" y="124" width="116" height="72" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="1.2" />
+        <line x1="166" y1="142" x2="248" y2="142" stroke="#94a3b8" stroke-width="1.5" />
+        <line x1="166" y1="158" x2="236" y2="158" stroke="#94a3b8" stroke-width="1.5" />
+        <line x1="166" y1="174" x2="220" y2="174" stroke="#148174" stroke-width="2" />
+        <text x="210" y="190" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="600">Permitted paper</text>
+
+        {/* Secondary desk camera on left stand (label cleanly above in open desk space) */}
+        <text x="84" y="96" text-anchor="middle" fill="#0f5c52" font-size="10" font-weight="700">Desk cam</text>
+        <text x="84" y="108" text-anchor="middle" fill="#475569" font-size="9">(left side)</text>
+        <circle cx="84" cy="126" r="9" fill="#148174" stroke="#ffffff" stroke-width="2" />
+
+        {/* Front seating zone (abstract technical marker, no character drawing) */}
+        <rect x="134" y="232" width="152" height="30" rx="15" fill="#12334a" />
+        <text x="210" y="251" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">Front seat · Face cam zone</text>
+
+        {/* Blind spot callout right side */}
+        <rect x="306" y="68" width="58" height="34" rx="5" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 2" />
+        <text x="335" y="83" text-anchor="middle" fill="#9f1239" font-size="9" font-weight="700">Off-frame</text>
+        <text x="335" y="95" text-anchor="middle" fill="#9f1239" font-size="8.5">device</text>
+      </svg>
+    </div>
+
+    <div class="coverage-stats">
+      <div class="visual-title">Measured phone detection (YOLOv8n @ 640 px)</div>
+      <p class="stats-note">On 214 labeled COCO validation photos — even <em>inside</em> the frame, small or brief phones are often missed:</p>
+
+      <div class="bar-group">
+        <div class="bar-head">
+          <span>All labeled phones</span>
+          <strong>59 / 214 (27.6%)</strong>
+        </div>
+        <div class="bar-track" role="img" aria-label="59 of 214 phones localized, 27.6 percent">
+          <div class="bar-fill" style="width: 27.6%"></div>
+        </div>
+        <small>155 missed in single-frame static detection</small>
+      </div>
+
+      <div class="bar-group">
+        <div class="bar-head">
+          <span>Small phones (&lt; 1% of image area)</span>
+          <strong>18 / 130 (13.8%)</strong>
+        </div>
+        <div class="bar-track" role="img" aria-label="18 of 130 small phones localized, 13.8 percent">
+          <div class="bar-fill warn" style="width: 13.8%"></div>
+        </div>
+        <small>112 missed — distance and angle matter heavily</small>
+      </div>
+
+      <div class="honest-callout">
+        <strong>Design rule:</strong> No alert never proves no phone, and a flagged box never proves cheating. Combine camera review with randomized questions or supervised rooms for high-stakes exams.
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Left: mounting the desk camera opposite the writing hand covers the sheet and both hands while leaving off-frame blind spots visible as a design boundary. Right: reproducible measurements from <a href="/docs/performance#phone-detection">Phone detection measurements</a>.
+  </figcaption>
+</figure>
+
+<style>
+  .coverage-visual {
+    margin: 1.75rem 0;
+    padding: 1.25rem;
+    border: 1px solid #d4e3e5;
+    border-radius: 14px;
+    background: #f8fbfb;
+  }
+  .coverage-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 1.2rem;
+    align-items: start;
+  }
+  .coverage-map, .coverage-stats {
+    background: #ffffff;
+    border: 1px solid #dce7ea;
+    border-radius: 10px;
+    padding: 1rem;
+  }
+  .visual-title {
+    font-size: .92rem;
+    font-weight: 750;
+    color: #12334a;
+    margin-bottom: .75rem;
+  }
+  .coverage-map svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .stats-note {
+    margin: 0 0 1rem;
+    font-size: .86rem;
+    line-height: 1.5;
+    color: #475569;
+  }
+  .bar-group { margin-bottom: .95rem; }
+  .bar-head {
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    font-size: .85rem;
+    margin-bottom: .35rem;
+    color: #1e293b;
+  }
+  .bar-head strong { color: #12334a; }
+  .bar-track {
+    height: 12px;
+    border-radius: 999px;
+    background: #e2ecf0;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #148174;
+  }
+  .bar-fill.warn { background: #d97706; }
+  .bar-group small {
+    display: block;
+    margin-top: .28rem;
+    font-size: .78rem;
+    color: #64748b;
+  }
+  .honest-callout {
+    margin-top: 1rem;
+    padding: .75rem .85rem;
+    border-left: 3px solid #12334a;
+    background: #f1f6f8;
+    border-radius: 0 8px 8px 0;
+    font-size: .84rem;
+    line-height: 1.5;
+    color: #1e3a4c;
+  }
+  .coverage-visual figcaption {
+    margin-top: .85rem;
+    font-size: .88rem;
+    color: #475569;
+  }
+  @media (max-width: 860px) {
+    .coverage-grid { grid-template-columns: 1fr; }
+  }
+</style>

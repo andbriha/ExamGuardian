@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 import httpx
@@ -13,13 +14,38 @@ from core.config import settings
 logger = logging.getLogger(__name__)
 STATE_PATH = Path(os.environ.get("OBSERVATION_STATE_PATH", "state/observations.sqlite3"))
 STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+_WAL_MIN_SQLITE = (3, 51, 3)
+_init_lock = threading.Lock()
+_initialized_paths: set[tuple[str, int, int]] = set()
+
+
+def _wal_supported(version_info=None) -> bool:
+    return (version_info or sqlite3.sqlite_version_info) >= _WAL_MIN_SQLITE
+
 
 @contextmanager
 def connect():
     db = sqlite3.connect(STATE_PATH, timeout=10)
     try:
-        db.execute("CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, payload TEXT, attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0, error TEXT, dead INTEGER DEFAULT 0)")
-        db.execute("CREATE TABLE IF NOT EXISTS streaks (session INTEGER, kind TEXT, count INTEGER, last_seen REAL, last_sent REAL, PRIMARY KEY(session,kind))")
+        db.execute("PRAGMA busy_timeout=10000")
+        if _wal_supported():
+            db.execute("PRAGMA journal_mode=WAL")
+        resolved = str(STATE_PATH.resolve())
+        stat = STATE_PATH.stat() if STATE_PATH.exists() else None
+        key = (resolved, stat.st_dev if stat else 0, stat.st_ino if stat else 0)
+        needs_init = False
+        if key not in _initialized_paths:
+            needs_init = True
+        if needs_init:
+            with _init_lock:
+                if key not in _initialized_paths:
+                    db.execute("CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, payload TEXT, attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0, error TEXT, dead INTEGER DEFAULT 0)")
+                    db.execute("CREATE TABLE IF NOT EXISTS streaks (session INTEGER, kind TEXT, count INTEGER, last_seen REAL, last_sent REAL, PRIMARY KEY(session,kind))")
+                    db.execute("CREATE TABLE IF NOT EXISTS episodes (session INTEGER PRIMARY KEY, state TEXT, touched REAL)")
+                    db.execute("CREATE TABLE IF NOT EXISTS audio_windows (session INTEGER PRIMARY KEY, pcm BLOB, rate INTEGER, end REAL, touched REAL)")
+                    stat = STATE_PATH.stat() if STATE_PATH.exists() else None
+                    key = (resolved, stat.st_dev if stat else 0, stat.st_ino if stat else 0)
+                    _initialized_paths.add(key)
         with db:
             yield db
     finally:
@@ -29,14 +55,14 @@ def enqueue(event_id: str, payload: dict):
     with connect() as db:
         db.execute("INSERT INTO outbox(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, attempts=0, next_try=0, error=NULL, dead=0", (event_id, json.dumps(payload)))
 
-def should_emit(session: int, kind: str) -> bool:
+def should_emit(session: int, kind: str, min_interval: float = 15.0) -> bool:
     now = time.time()
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT count,last_seen,last_sent FROM streaks WHERE session=? AND kind=?", (session,kind)).fetchone()
         count = row[0]+1 if row and now-row[1] < 3 else 1
         last_sent = row[2] if row else 0
-        ready = count >= (3 if kind.startswith("looking_") or kind == "face_missing" else 1) and now-last_sent > 15
+        ready = count >= (3 if kind.startswith("looking_") or kind == "face_missing" else 1) and now-last_sent > min_interval
         db.execute("INSERT OR REPLACE INTO streaks VALUES (?,?,?,?,?)", (session,kind,count,now,now if ready else last_sent))
         db.execute("DELETE FROM streaks WHERE last_seen < ?", (now-3600,))
     return ready

@@ -12,7 +12,7 @@ class UploadStore {
     QString directory() const;
     bool saveQueue() const;
     bool saveTokens() const;
-    int nextUpload(const QSet<QString> &deferredManifests) const;
+    int nextUpload(const QSet<QString> &deferredManifests, bool deferEvents = false) const;
 
     QJsonArray entries;
     QJsonObject evidenceTokens;

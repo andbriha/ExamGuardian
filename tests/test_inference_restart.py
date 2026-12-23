@@ -33,12 +33,21 @@ class InferenceRestart(unittest.TestCase):
             status, result = call(f"/analyze/frame?session_id={sid}&relative_ts={tick}",
                                   token, attempt["attemptToken"], body, mime)
             self.assertEqual(status, 200, result)
-            self.assertFalse(result["has_face"])
+            self.assertEqual(result["status"], "processed")
+            self.assertIs(result["violation"], False)
+            self.assertNotIn("has_face", result)
+            self.assertNotIn("violations", result)
             return result
 
-        # Three consecutive capture timestamps are required for a face_missing episode.
-        for tick in (0, 1):
-            self.assertFalse(any(v["type"] == "face_missing" for v in analyze(tick)["violations"]))
+        def read(path):
+            status, data = core.request(path, token=fixture.teacher)
+            self.assertEqual(status, 200)
+            return data
+
+        # Four capture timestamps within six seconds are required for a face_missing episode.
+        for tick in (0, 1, 2):
+            analyze(tick)
+        self.assertEqual([v for v in read(f"/api/Violations/by-session/{sid}") if v["violationType"] == "face_missing"], [])
         started = time.monotonic()
         subprocess.run(["docker", "stop", "--timeout", "15", ai], check=True, timeout=30)
         answers = {str(fixture.exam["questions"][0]["id"]): 0}
@@ -61,19 +70,14 @@ class InferenceRestart(unittest.TestCase):
             self.fail("Inference did not restart")
         print("AI downtime including Core requests (s)", round(time.monotonic() - started, 2))
         # Replay the next captured frame after reconnecting, then retry the same timestamp.
-        updates = [v for v in analyze(2)["violations"] if v["type"] == "face_missing"]
-        self.assertEqual(len(updates), 1)
-        self.assertFalse(any(v["type"] == "face_missing" for v in analyze(2)["violations"]))
+        analyze(3)
+        analyze(3)
         for _ in range(50):
             if call("/health/ready")[1]["delivery"] == {"pending": 0, "failed": 0}:
                 break
             time.sleep(.2)
         else:
             self.fail("Delivery did not drain")
-        def read(path):
-            status, data = core.request(path, token=fixture.teacher)
-            self.assertEqual(status, 200)
-            return data
         events = [v for v in read(f"/api/Violations/by-session/{sid}") if v["violationType"] == "face_missing"]
         self.assertEqual(len(events), 1)
         preview, evidence = expected_images([frame])[0]

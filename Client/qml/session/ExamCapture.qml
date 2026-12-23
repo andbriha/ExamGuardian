@@ -24,6 +24,8 @@ Item {
     readonly property alias cameraRecorder: cameraWriter
     readonly property alias screenRecorder: screenWriter
     signal failed(string message)
+    signal streamError(string streamName, string message)
+    signal streamReady(string streamName)
 
     function startPreview(output) {
         previewing = true
@@ -47,8 +49,12 @@ Item {
         audioInput: AudioInput { device: devices.defaultAudioInput; muted: false }
         recorder: MediaRecorder {
             id: cameraWriter
+            videoFrameRate: 15
+            encodingMode: MediaRecorder.AverageBitRateEncoding
+            videoBitRate: 800000
+            videoResolution: Qt.size(1280, 720)
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Camera recording not confirmed: " + errorString)
+                capture.streamError("camera", "Camera recording not confirmed: " + errorString)
             }
         }
     }
@@ -62,14 +68,14 @@ Item {
                 freshness.stop()
                 capture.deskFrames = 0
             }
-            onErrorOccurred: (error, message) => capture.failed(qsTr("Desk camera unavailable. ") + message)
+            onErrorOccurred: (error, message) => capture.streamError("desk", qsTr("Desk camera unavailable. ") + message)
         }
         videoOutput: deskOutput
         recorder: MediaRecorder {
             id: deskWriter
             videoFrameRate: 10
             videoResolution: Qt.size(1280, 720)
-            onErrorOccurred: (error, message) => capture.failed(qsTr("Desk recording failed. ") + message)
+            onErrorOccurred: (error, message) => capture.streamError("desk", qsTr("Desk recording failed. ") + message)
         }
     }
     property Item deskPreview: null
@@ -89,14 +95,17 @@ Item {
             freshness.restart()
         }
     }
-    Timer { id: freshness; interval: 3000; onTriggered: capture.deskFrames = 0 }
+    Timer { id: freshness; interval: 5000; onTriggered: capture.deskFrames = 0 }
     onRecordingChanged: {
         if (recording && deskId && !deskReady)
-            failed(qsTr("Desk camera is unavailable. Contact your instructor."))
+            streamError("desk", qsTr("Desk camera unavailable"))
     }
     onDeskReadyChanged: {
-        if (recording && deskId && !deskReady)
-            failed(qsTr("Desk camera stopped sending frames. Contact your instructor."))
+        if (!recording || !deskId) return
+        if (!deskReady)
+            streamError("desk", qsTr("Desk camera stopped sending frames"))
+        else
+            streamReady("desk")
     }
 
     CaptureSession {
@@ -104,7 +113,7 @@ Item {
             screen: capture.targetScreen
             active: capture.recording && capture.recordScreen
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Screen recording unavailable: " + errorString)
+                capture.streamError("screen", "Screen recording unavailable: " + errorString)
             }
         }
         recorder: MediaRecorder {
@@ -118,7 +127,7 @@ Item {
                                2 * Math.floor(capture.targetScreen.height * scale / 2))
             }
             onErrorOccurred: function(error, errorString) {
-                capture.failed("Screen recording not confirmed: " + errorString)
+                capture.streamError("screen", "Screen recording not confirmed: " + errorString)
             }
         }
     }

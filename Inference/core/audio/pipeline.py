@@ -3,6 +3,7 @@
 import logging
 
 from core.audio.window import append_audio
+from core.config import settings
 from core.episodes import observe
 
 
@@ -25,7 +26,7 @@ def process_audio(session_id, session, pcm_bytes, sample_rate, relative_ts, anal
         "window_end": window_end,
         "desc": "Сумарна мовленнєва активність перевищила поріг у вікні до 10 секунд. Це не доказ підказки чи стороннього голосу; перевірте запис.",
     }
-    if result.get("violation"):
+    if result.get("violation") and settings.live_audio_transcription:
         speech = speech_provider()
         if speech.available:
             try:

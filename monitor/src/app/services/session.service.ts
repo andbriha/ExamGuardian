@@ -24,13 +24,17 @@ export interface ExamSessionDto {
   isFinished: boolean;
   violationCount: number;
   pendingObservationCount?: number;
+  blockingPendingObservationCount?: number;
   confirmedObservationCount?: number;
   deadlineUtc?: string;
   lastSeenAt?: string;
   lastAnalysisAt?: string;
   lastAudioAt?: string;
+  lastIdentityVerifiedAt?: string | null;
+  identityChecksCount?: number;
   status: string;
   evidenceStatus: string;
+  acceptedWithGap?: boolean;
   integrityVerdict: string;
   integrityNotes?: string;
   integrityReviewedAt?: string;
@@ -49,8 +53,14 @@ export type LiveAttempt = Pick<ExamSessionDto,
   lastSeenAt: string | null;
   lastAnalysisAt: string | null;
   lastAudioAt: string | null;
+  lastIdentityVerifiedAt?: string | null;
+  identityChecksCount?: number;
+  measuredOutageSeconds?: number;
+  lastOutageSeconds?: number;
+  concurrentOutageCount?: number;
   score: number | null;
   pendingObservationCount: number;
+  blockingPendingObservationCount?: number;
   confirmedObservationCount: number;
 };
 
@@ -97,5 +107,5 @@ export class SessionService {
   gradeWritten(id: number, awards: Record<number, number>, expectedVersion: string) {
     return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/written`, {awards, expectedVersion});
   }
-  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
+  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false, acceptIncompleteEvidence = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(acceptIncompleteEvidence ? {acceptIncompleteEvidence} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
 }

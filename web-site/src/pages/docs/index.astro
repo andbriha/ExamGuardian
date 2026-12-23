@@ -6,24 +6,26 @@ import { sections } from '../../data/navigation'
 <DocsLayout title="All guides">
   <h1>Find your starting point</h1>
   <a class="featured" href="/docs/one-exam">
-    <img src="/story/geometry.webp" width="1320" height="880" alt="" />
+    <img src="/guides/reports-review.png" width="1366" height="1240" alt="Post-exam Reports archive showing scores, verdicts and exports" />
     <span>
       <small>New to ExamGuardian?</small>
-      <strong>One exam, two perspectives</strong>
-      Follow a student and her teacher through a geometry question, a lost connection and a decision about the result.
-      <b>Read the illustrated guide →</b>
+      <strong>One exam, start to export</strong>
+      Follow one attempt across camera geometry, offline recovery, post-exam review and LMS grade export — without watching live webcams.
+      <b>Walk through one attempt →</b>
     </span>
   </a>
   <ReaderPaths />
   <p>Ready to try it? <a href="/tutorials">See the teacher panel</a> or <a href="/docs/first-run">run a practice exam</a> with one student.</p>
   <h2>Find a specific answer</h2>
   <ul>
+    <li><a href="/why">What can AI prove, and what can’t ExamGuardian see?</a></li>
+    <li><a href="/docs/privacy">What personal data is recorded and how is it deleted?</a></li>
+    <li><a href="/docs/review-evidence#choose-what-happens-at-the-deadline">Should I choose Strict, Balanced or Lenient reconnection mode?</a></li>
+    <li><a href="/docs/07-student-portal#if-the-computer-check-blocks-entry">What should a student do if the computer check blocks entry?</a></li>
     <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
-    <li><a href="/docs/review-evidence#without-a-screen-recording">What can I review without a screen recording?</a></li>
-    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection?</a></li>
-    <li><a href="/docs/recording-trace">Why is a delivered recording still awaiting review?</a></li>
-    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my export?</a></li>
-    <li><a href="/docs/code#follow-the-triangle">Where does the player get a question number for a change on paper?</a></li>
+    <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection or shutdown?</a></li>
+    <li><a href="/start#existing-data-backups-and-rollback">How do I back up, restore or roll back a deployment?</a></li>
+    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my LMS export?</a></li>
   </ul>
   {sections.map(section => <section>
     <h2>{section.title}</h2>

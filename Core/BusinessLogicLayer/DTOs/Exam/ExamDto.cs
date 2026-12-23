@@ -26,7 +26,10 @@ public class ExamDto
     public bool AllowDigitalScratchpad { get; set; }
     public bool AllowSpeech { get; set; }
     public bool FlagHeadMovement { get; set; } = true;
+    public bool ShuffleQuestions { get; set; }
+    public bool ShuffleOptions { get; set; }
     public List<string> AllowedObjects { get; set; } = new();
+    public List<string> EnvironmentOverrides { get; set; } = new();
 
     public Guid CreatorId { get; set; }
 

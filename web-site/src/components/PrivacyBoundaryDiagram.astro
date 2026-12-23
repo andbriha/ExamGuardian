@@ -1,0 +1,109 @@
+<figure class="privacy-visual" aria-label="Self-hosted data boundary and retention split diagram">
+  <div class="privacy-shell">
+    <div class="boundary-header">
+      <strong>Inside your school’s server</strong>
+      <span class="zero-cloud">0 third-party cloud uploads</span>
+    </div>
+    <div class="boundary-lanes">
+      <div class="lane keep">
+        <div class="lane-tag">Preserved for academic records</div>
+        <ul>
+          <li>Student accounts &amp; class roster</li>
+          <li>Submitted answers &amp; final scores</li>
+          <li>Teacher integrity verdicts &amp; written reasons</li>
+          <li>Audit history (re-checks, overrides, late evidence)</li>
+        </ul>
+      </div>
+      <div class="lane expire">
+        <div class="lane-tag">Deleted when admin applies retention</div>
+        <ul>
+          <li>Face, screen &amp; desk MP4 recordings</li>
+          <li>Observation evidence snapshots &amp; previews</li>
+          <li>Question-activity timeline files (never keystrokes)</li>
+          <li>Per-answer receipt timestamps</li>
+        </ul>
+      </div>
+    </div>
+    <div class="boundary-footer">
+      <span><strong>Default:</strong> Automatic deletion is <em>off</em> until an administrator configures a window, previews eligible reviewed attempts and applies it.</span>
+      <span><strong>Never collected by default:</strong> Live speech transcripts, full running-process lists, raw keystrokes.</span>
+    </div>
+  </div>
+  <figcaption>
+    Local AI inference (MediaPipe, DeepFace, YOLO, WebRTC VAD) runs inside your own Docker network with no external media API calls.
+  </figcaption>
+</figure>
+
+<style>
+  .privacy-visual {
+    margin: 1.65rem 0;
+  }
+  .privacy-shell {
+    border: 2px dashed #148174;
+    border-radius: 14px;
+    background: #f6fbfa;
+    padding: 1.15rem 1.25rem;
+  }
+  .boundary-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .5rem;
+    margin-bottom: .95rem;
+    color: #12334a;
+  }
+  .zero-cloud {
+    background: #12334a;
+    color: #ffffff;
+    font-size: .78rem;
+    font-weight: 700;
+    padding: .24rem .68rem;
+    border-radius: 999px;
+  }
+  .boundary-lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .95rem;
+  }
+  .lane {
+    background: #ffffff;
+    border: 1px solid #d4e3e5;
+    border-radius: 10px;
+    padding: .9rem 1rem;
+  }
+  .lane.keep { border-top: 3px solid #148174; }
+  .lane.expire { border-top: 3px solid #d97706; }
+  .lane-tag {
+    font-size: .82rem;
+    font-weight: 750;
+    color: #12334a;
+    margin-bottom: .5rem;
+  }
+  .lane.expire .lane-tag { color: #92400e; }
+  .lane ul {
+    margin: 0;
+    padding-left: 1.15rem;
+    font-size: .87rem;
+    line-height: 1.55;
+    color: #334e5e;
+  }
+  .lane li { margin: .25rem 0; }
+  .boundary-footer {
+    display: grid;
+    gap: .35rem;
+    margin-top: .95rem;
+    padding-top: .75rem;
+    border-top: 1px solid #d4e3e5;
+    font-size: .84rem;
+    color: #334e5e;
+  }
+  .privacy-visual figcaption {
+    margin-top: .7rem;
+    font-size: .88rem;
+    color: #475569;
+  }
+  @media (max-width: 720px) {
+    .boundary-lanes { grid-template-columns: 1fr; }
+  }
+</style>

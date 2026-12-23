@@ -5,6 +5,8 @@ title: "Performance and test results"
 
 # How many students can take an exam together?
 
+> **Important condition for all synthetic runs below:** the simulated camera frames in the 15- and 20-student CPU tests **did not contain human faces**, so periodic DeepFace identity matching and speech transcription did not load the server. These numbers measure HTTP transport, YOLO/MediaPipe frame loops and clip delivery — **not** full biometric classroom capacity. Rehearse with real participants, cameras and microphones before committing to a class size.
+
 **15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
 
 The first table covers face and screen recording. For exams that require a second camera, see [paper exams](#paper-exams).
@@ -34,7 +36,14 @@ We compared three 30-second runs with 20 simulated students, 100 questions each,
 
 Each row accounts for 600 possible one-second samples. Adaptive sampling reduced delays and avoided refusals in this run. It checked slightly fewer moments than the fixed one-second schedule. Each student received 22 to 27 checks. The earlier capacity table above describes a separate run.
 
-In a longer 90-second test the same prototype missed 18 ticks and received one refusal. All 80 clips arrived. We lowered the threshold to [three waiting requests](/docs/05-ai-engine#how-the-camera-rate-changes-under-load). During a concurrent Windows release build, the revised version received no refusals but missed 36 ticks. Keep unrelated workloads off the exam server when measuring capacity.
+In a longer 90-second test the same prototype missed 18 ticks and received one refusal. All 80 clips arrived. The current implementation scales `next_frame_interval_seconds` dynamically across `1 / 2 / 3 / 4 / 6 s` based on live queue pressure (and Qt honors `2..6 s` while rejecting out-of-range values). In addition:
+
+- Live camera frames are capped at **960 px** (JPEG quality 85) and face recordings target **720p / 15 fps / 800 kbps**.
+- Periodic DeepFace identity checks adapt from **30 s** (first two minutes warmup) to **60 s** normally and **120 s** under load, while live Vosk speech-to-text is **off by default**.
+- Core session-auth checks and analysis receipts are throttled/cached for 10 s (while active-session revocation checks remain uncached), and frame reads/auth happen outside the inference execution slot.
+- Episode alerts use time-based sliding windows with **10 s hysteresis closure** and scale cleanly with `sample_interval`. Use `Inference/evaluate_episodes.py` on labeled recordings to measure precision/recall before changing thresholds.
+
+Keep unrelated workloads off the exam server when measuring capacity.
 
 To test the current threshold, use a current Inference image and a populated model cache. Run from the repository root in PowerShell.
 

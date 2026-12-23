@@ -49,6 +49,8 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
             RecordScreen = ExamSession.ReadFlag(root, "RecordScreen", true),
             CorrectiveGlassesAllowed = session.CorrectiveGlassesAllowed,
             EstimateGaze = ExamSession.ReadFlag(root, "EstimateGaze", false),
+            ShuffleQuestions = ExamSession.ReadFlag(root, "ShuffleQuestions", false),
+            ShuffleOptions = ExamSession.ReadFlag(root, "ShuffleOptions", false),
             DisconnectPolicy = ExamSession.ReadPolicy(root),
             RecordQuestionActivity = ExamSession.ReadFlag(root, "RecordQuestionActivity", false),
             RequireDeskCamera = root.ValueKind == JsonValueKind.Object

@@ -31,6 +31,7 @@ TestCase {
             property int proctoring: 0
             property string refuse: ""
             property var events: []
+            property var observations: []
             property int durationSeconds: 90
             property bool requireDeskCamera: false
             property bool recordScreen: true
@@ -40,13 +41,12 @@ TestCase {
             screenRecorder: Recorder {}
             exam: attempt
             media: attempt
-            processes: attempt
             function elapsedSeconds() { return 7.5 }
             function prepareRecording() { requests++ }
-            function runFullScan() {}
             function setKeyBlock(enabled) { locked = enabled; return true }
             function startContinuousProctoring(offset) { proctoring++ }
             function stopContinuousProctoring() { proctoring-- }
+            function reportEnvironmentObservation(type, details) { observations.push([type, details]) }
             function beginVideoChunk(name, index, offset) {
                 const key = name + index
                 return key === refuse ? "" : key
@@ -101,14 +101,22 @@ TestCase {
         compare(a.cameraRecorder.starts, 0)
     }
 
-    function test_deskFailureStopsAllRecorders() {
+    function test_deskFailureDegradesWithoutStoppingExam() {
         const a = createTemporaryObject(fixture, this, {requireDeskCamera: true})
+        a.desk.retryDelayMs = 20
         a.prepare()
         a.recordingReady(1, 1, 1)
         a.deskRecorder.finish()
-        verify(!a.active)
-        tryCompare(a, "locked", false)
-        compare(a.events[3], ["final", 1, 1, 1])
+        verify(a.active && a.locked)
+        verify(a.desk.degraded)
+        verify(!a.camera.degraded && !a.screen.degraded)
+        compare(a.observations[0][0], "recording_gap")
+        // Automatic retry recovers desk stream.
+        tryCompare(a.desk, "degraded", false, 500)
+        compare(a.observations[1], ["recording_resumed", "desk"])
+        a.stop()
+        verify(!a.active && !a.locked)
+        compare(a.events[a.events.length - 1], ["final", 1, 1, 2])
     }
 
     function test_cancelWhilePreparing() {
@@ -159,44 +167,82 @@ TestCase {
         compare(a.events[3], ["final",3,7])
     }
 
-    function test_diskFullDoesNotInventChunk() {
+    function test_diskFullDegradesAndRecoversWithoutInventingChunk() {
         const a = prepared()
+        a.camera.retryDelayMs = 20
         a.recordingReady(5, 3, 0)
         a.refuse = "camera6"
         a.rotation.triggered()
-        verify(!a.active && !a.locked)
-        compare(a.events.length, 3)
-        compare(a.events[2], ["final",5,3])
+        verify(a.active && a.locked)
+        verify(a.camera.degraded && !a.screen.degraded)
+        compare(a.events.length, 2)
+        compare(a.observations[0][0], "recording_gap")
+        a.refuse = ""
+        tryCompare(a.camera, "degraded", false, 500)
+        compare(a.observations[1], ["recording_resumed", "camera"])
+        a.stop()
+        compare(a.events[a.events.length - 1], ["final", 6, 4])
     }
 
-    function test_unexpectedStopEndsBothStreams() {
+    function test_unexpectedStopIsolatesStreamAndKeepsExamActive() {
         const a = prepared()
+        a.screen.retryDelayMs = 10000
         a.recordingReady(1, 2, 0)
         a.screenRecorder.finish()
-        verify(!a.active)
-        tryCompare(a, "locked", false)
-        compare(a.events.length, 3)
-        compare(a.events[2], ["final",1,2])
+        verify(a.active && a.locked)
+        verify(a.screen.degraded && !a.camera.degraded)
+        compare(a.proctoring, 1)
+        compare(a.observations[0][0], "recording_gap")
+        a.stop()
+        verify(!a.active && !a.locked)
+        compare(a.events[a.events.length - 1], ["final", 1, 2])
         compare(a.proctoring, 0)
     }
 
-    function test_errorDuringPendingRotation() {
+    function test_errorDuringPendingRotationDoesNotStopOtherStreams() {
         const a = prepared()
+        a.camera.retryDelayMs = 10000
         a.recordingReady(2, 3, 0)
         a.cameraRecorder.delayed = true
         a.rotation.triggered()
         a.recordingError("camera failure")
         a.cameraRecorder.finish()
-        tryCompare(a, "locked", false)
+        verify(a.active && a.locked)
+        verify(a.camera.degraded && !a.screen.degraded)
         compare(a.cameraRecorder.starts, 1)
-        compare(a.events[3], ["final",2,4])
+        a.stop()
+        verify(!a.active && !a.locked)
+        compare(a.events[a.events.length - 1], ["final", 2, 4])
     }
 
-    function test_secondStreamCannotStart() {
+    function test_secondStreamCannotStartDoesNotAbortExam() {
         const a = prepared()
+        a.screen.retryDelayMs = 10000
         a.refuse = "screen8"
         a.recordingReady(4, 8, 0)
-        verify(!a.active && !a.locked)
+        verify(a.active && a.locked)
+        verify(a.screen.degraded && !a.camera.degraded)
+        compare(a.observations[0][0], "recording_gap")
+        a.stop()
         compare(a.events, [["camera4",4,"camera",7.5,1.75], ["final",4,7]])
+    }
+
+    function test_errorWhileDrainedDoesNotBreakNextRotation() {
+        const a = prepared()
+        a.screen.retryDelayMs = 20
+        a.refuse = "screen8"
+        a.recordingReady(4, 8, 0)
+        verify(a.screen.degraded && a.screen.drained)
+        // Error arriving while drained must not leave faultPending set for next recording.
+        a.handleStreamError("screen", "late device error")
+        a.refuse = ""
+        tryCompare(a.screen, "degraded", false, 500)
+        verify(!a.screen.faultPending)
+        a.rotation.triggered()
+        // Both camera (4 -> 5) and screen (8 -> 9) rotate cleanly.
+        compare(a.camera.lastIndex, 5)
+        compare(a.screen.lastIndex, 9)
+        a.stop()
+        compare(a.events[a.events.length - 1], ["final", 5, 9])
     }
 }

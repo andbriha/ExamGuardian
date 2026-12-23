@@ -25,6 +25,7 @@
             <summary>Verified and present ({{ exam.lobbyStudents.length }})</summary>
             <ul>@for (name of exam.lobbyStudents; track $index) { <li>{{ name }}</li> }</ul>
           </details>
+          <a class="secondary" [routerLink]="['/monitor', exam.id]">Monitor &amp; overrides</a>
         } @else {
         <div class="meta">
           <span>Unfinished attempts</span

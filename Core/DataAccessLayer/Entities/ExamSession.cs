@@ -5,10 +5,27 @@ public class ExamSession
     public bool? CorrectiveGlassesAllowed { get; set; }
     public const string Retake = "Retake";
 
-    // Late recordings and observations must not reopen a closed exam.
+    public bool IsFinalizedVerdict => IntegrityVerdict is "Accepted" or "Rejected" or Retake;
+
+    // Late recordings and observations must not silently overturn a finalized verdict.
     public void ReopenReview() {
-        if (IntegrityVerdict != Retake) IntegrityVerdict = "UnderReview";
+        if (!IsFinalizedVerdict)
+        {
+            IntegrityVerdict = "UnderReview";
+            AcceptedWithGap = false;
+        }
     }
+
+    // Explicit examiner edits to an observation reopen Accepted/Rejected/Inconclusive, never Retake.
+    public void ReopenReviewByTeacher() {
+        if (IntegrityVerdict != Retake)
+        {
+            IntegrityVerdict = "UnderReview";
+            AcceptedWithGap = false;
+        }
+    }
+
+    public bool AcceptedWithGap { get; set; }
 
     public int Id { get; set; }
     public Guid StudentId { get; set; }
@@ -20,6 +37,9 @@ public class ExamSession
     public bool IsFinished { get; set; }
     public DateTime? DeadlineUtc { get; set; }
     public DateTime? LastSeenAt { get; set; }
+    public int MeasuredOutageSeconds { get; set; }
+    public DateTime? LastOutageStartedAt { get; set; }
+    public int LastOutageSeconds { get; set; }
     public string Status { get; set; } = "InProgress";
     public string SavedAnswersJson { get; set; } = "{}";
     public string? LateAnswersJson { get; set; }
@@ -61,6 +81,8 @@ public class ExamSession
     public string? EvidenceManifestJson { get; set; }
     public DateTime? LastAnalysisAt { get; set; }
     public DateTime? LastAudioAt { get; set; }
+    public DateTime? LastIdentityVerifiedAt { get; set; }
+    public int IdentityChecksCount { get; set; }
     public string IntegrityVerdict { get; set; } = "UnderReview";
     public string? IntegrityNotes { get; set; }
     public Guid? IntegrityReviewedBy { get; set; }

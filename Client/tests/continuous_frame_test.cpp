@@ -13,9 +13,10 @@ private slots:
     void encodingProfilesPreserveAspectRatio() {
         QImage image(1280, 720, QImage::Format_RGB32);
         image.fill(Qt::green);
-        QCOMPARE(QImage::fromData(FrameEncoder::continuous(image)).size(), image.size());
+        QCOMPARE(QImage::fromData(FrameEncoder::continuous(image)).size(), QSize(960, 540));
         QCOMPARE(QImage::fromData(FrameEncoder::verification(image)).size(), QSize(960, 540));
         const auto small = image.copy(0, 0, 320, 240);
+        QCOMPARE(QImage::fromData(FrameEncoder::continuous(small)).size(), small.size());
         QCOMPARE(QImage::fromData(FrameEncoder::verification(small)).size(), small.size());
     }
 
@@ -57,8 +58,14 @@ private slots:
         respond(6, 999);
         respond(7, 0);
         respond(8, 2);
+        client.sendFrameForContinuousAnalysis(frame, 9);
+        respond(10, 4);
+        client.sendFrameForContinuousAnalysis(frame, 11);
+        client.sendFrameForContinuousAnalysis(frame, 12);
+        client.sendFrameForContinuousAnalysis(frame, 13);
+        respond(14, 1);
         client.startContinuousAnalysis();
-        respond(9, 1);
+        respond(15, 1);
     }
 
     void backpressureAndRestart() {

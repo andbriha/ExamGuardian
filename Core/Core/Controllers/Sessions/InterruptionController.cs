@@ -24,7 +24,7 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{id})");
         var session = await access.VisibleSessions(User).SingleOrDefaultAsync(s => s.Id == id);
         if (session == null) return NotFound();
-        if (session.IsFinished || session.DeadlineUtc <= DateTime.UtcNow || session.Status != "InProgress")
+        if (session.IsFinished || session.DeadlineUtc <= DateTime.UtcNow || session.Status is not ("InProgress" or "Extended"))
             return Conflict();
         if (appeal.Photo != null) {
             Directory.CreateDirectory(Path.GetDirectoryName(storage.Photo(id))!);

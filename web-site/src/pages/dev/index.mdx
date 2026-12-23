@@ -32,26 +32,26 @@ Nginx provides one application origin. The native client runs on the student's m
 | Qt client | Device/environment checks, student UI, local answer copy, capture, durable upload queues | [Client internals](/docs/03-qt-client) |
 | Core API | Accounts, admission, frozen exam definition, deadline, answers, score, evidence authorization, review history | [Core API & data](/docs/04-core-api) |
 | AI service | Identity/pose checks, face/object observations, speech activity, durable observation delivery | [AI engine](/docs/05-ai-engine) |
-| Angular panel | Examiner workflow, periodic refresh, preview/playback, review and printable report | [Examiner panel](/docs/06-angular-monitor) |
-| Nginx & portal | Public routing and native installer distribution | [Student portal](/docs/07-student-portal) |
+| Angular panel | Teacher workflow, periodic refresh, preview/playback, review and printable report | [Teacher panel](/docs/06-angular-monitor) |
+| Nginx &amp; portal | Public routing and native installer distribution | [Student portal](/docs/07-student-portal) |
 
-Core is the authority for attempts. AI validates active attempts with Core; it does not decide the academic score or integrity verdict. The examiner makes the integrity decision.
+Core is the authority for attempts. AI validates active attempts with Core; it does not decide the academic score or integrity verdict. The teacher makes the integrity decision.
 
 ## Follow an attempt
 
-1. The examiner creates accounts, reference photos, an exam, and its policy.
+1. The teacher creates accounts, reference photos, an exam, and its policy.
 2. The client requests an identity/pose challenge. Successful verification allows signed admission.
 3. Core freezes the exam definition and controls timing. The client saves answers and records the face and microphone, plus the screen and desk views when enabled. AI receives live samples through Nginx.
-4. AI observations reach Core through a durable outbox. The examiner panel polls Core and loads authorized previews and recordings.
-5. Submission freezes the answers. Core scores objective questions immediately. Written work awaits examiner marks. Evidence can continue arriving and is reviewed separately.
+4. AI observations reach Core through a durable outbox. The teacher panel polls Core and loads authorized previews and recordings.
+5. Submission freezes the answers (subject to the exam's frozen `Strict` / `Balanced` / `Lenient` reconnection policy). Core scores objective questions immediately. Written work awaits teacher marks. Evidence can continue arriving and is reviewed separately.
 
-[Runtime sequences](/docs/08-runtime-view) explain the detailed transitions. Resume preserves the original deadline, and late evidence can reopen review without changing the score.
+[Runtime sequences](/docs/08-runtime-view) explain the detailed transitions. Resume preserves the original deadline, unresolved interruptions at expiry preserve saved work in `UnderReview`, and once a final teacher verdict is recorded, late evidence is logged as `LateEvidenceReceived` without silently reopening the grade.
 
 ## Data survives at different layers
 
 PostgreSQL stores accounts, exam definitions, attempts, answers, and decisions. Server volumes store media and images. AI SQLite state supports challenges and observation retries. The native client keeps pending answers and uploads on disk so delivery can resume after interruptions.
 
-A database dump alone is therefore not a complete evidence backup. See [deployment and storage](/docs/09-deployment-view) and the [backup limitation in the launch guide](/start#existing-data-and-backups).
+A database dump alone is therefore not a complete evidence backup. See [deployment and storage](/docs/09-deployment-view) and [backups and rollback in the launch guide](/start#existing-data-backups-and-rollback).
 
 ## Development and production
 

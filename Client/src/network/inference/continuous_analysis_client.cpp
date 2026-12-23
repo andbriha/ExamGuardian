@@ -112,8 +112,9 @@ void ContinuousAnalysisClient::postFrame(const QByteArray &imageBytes, int relat
         if (reply->error() == QNetworkReply::NoError && result["status"].toString() == "processed"
             && result["violation"].isBool()) {
             if (gazeEnabled) emit gazeSample(relativeSec, result["eyes"].toArray().toVariantList());
-            if (result["next_frame_interval_seconds"].toInt() == 2)
-                m_nextCameraTick = tick + 2;
+            const int spacing = result["next_frame_interval_seconds"].toInt();
+            if (spacing >= 2 && spacing <= 6)
+                m_nextCameraTick = tick + spacing;
             if (result["violation"].toBool()) {
                 emit violationDetected("anomaly_detected");
                 emit continuousAnalysisFinished(false, "Violation detected!");

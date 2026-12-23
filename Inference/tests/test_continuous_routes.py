@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 import cv2
 import numpy as np
-from core import outbox
+from core import episodes, outbox
 from core.video import pipeline, storage
 from core.video.runtime import FrameRuntime
 from core.capacity import CapacityGate
@@ -23,7 +23,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         deps = types.ModuleType('api.deps')
-        for name in ('get_identity_analyzer','analysis_slot','audio_slot','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
+        for name in ('get_identity_analyzer','analysis_slot','audio_slot','audio_gate','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
             setattr(deps,name,lambda: None)
         models = {}
         for module, name in [('liveness_analyzer','LivenessAnalyzer'),('object_detector','ObjectDetector')]:
@@ -42,6 +42,8 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             is_disconnected=AsyncMock(return_value=False), state=types.SimpleNamespace(frame_runtime=runtime)
         )
         self.enterContext(patch.object(self.frame, "analysis_slot", self.gate.slot))
+        self.audio_gate_obj = CapacityGate("audio")
+        self.enterContext(patch.object(self.audio, "audio_gate", self.audio_gate_obj.slot))
         self.session={}
         for route in (self.frame,self.audio):
             self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
@@ -49,7 +51,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(self.audio,'get_speech_analyzer',return_value=types.SimpleNamespace(available=False)))
 
     async def test_camera_spacing_recovers_after_queue_drains(self):
-        for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (0, 1)]):
+        for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (6, 3), (10, 4), (14, 6), (0, 1)]):
             self.gate.pending = waiting
             result = await self.frame_at(tick)
             self.assertEqual(result["next_frame_interval_seconds"], spacing)
@@ -58,11 +60,11 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         with outbox.connect() as db:
             return [json.loads(row[0]) for row in db.execute('SELECT payload FROM outbox').fetchall()]
 
-    async def frame_at(self,tick,objects=(),quality=None,content=None):
+    async def frame_at(self,tick,objects=(),quality=None,content=None,yaw=0,pitch=0):
         if content is None:
             content=cv2.imencode('.jpg',np.full((120,120,3),128,np.uint8))[1].tobytes()
         file=types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
-        pose={'has_face':True,'quality_reason':quality,'yaw':0,'mouth':0,'eyes_closed':0,
+        pose={'has_face':True,'quality_reason':quality,'yaw':yaw,'pitch':pitch,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
         return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
@@ -85,10 +87,17 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         phone={'type':'cell phone','confidence':.9}
         for tick in (0,1,2): await self.frame_at(tick,[phone])
         first=self.rows()[0]
+        # One missed frame at tick 3 followed by phone at tick 4 stays the same episode.
         await self.frame_at(3)
+        await self.frame_at(4,[phone])
+        for tick in range(5, 15):
+            await self.frame_at(tick)
         rows=self.rows(); self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]['eventId'],first['eventId'])
-        self.assertEqual(json.loads(rows[0]['metadata'])['episode']['status'],'ended')
+        meta = json.loads(rows[0]['metadata'])['episode']
+        self.assertEqual(meta['status'],'ended')
+        self.assertEqual(meta['samples'],4)
+        self.assertEqual(meta['last_observed'],4)
         self.assertTrue((Path(self.folder.name)/'evidence'/(first['eventId']+'.jpg')).is_file())
 
     async def test_disconnected_student_does_not_start_inference_or_block_next_frame(self):
@@ -125,7 +134,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             self.frame.require_active_session.assert_not_awaited()
 
     async def test_receipt_does_not_hold_the_model_slot(self):
-        async def acknowledge(*args):
+        async def acknowledge(*args, **kwargs):
             self.assertEqual(self.gate.active, 0)
         self.frame.acknowledge_analysis.side_effect = acknowledge
         await self.frame_at(0)
@@ -256,13 +265,16 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
 
         async def send():
             return await self.audio.analyze_audio(
-                None, session_token="test", user_info={}, _slot=None,
+                None, session_token="test", user_info={},
                 session_id=3, relative_ts=0, sample_rate=16000,
                 file=types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000))),
                 analyzer=types.SimpleNamespace(analyze=analyze),
             )
 
-        self.assertFalse((await send())["violation"])
+        first = await send()
+        self.assertEqual(first["status"], "processed")
+        self.assertNotIn("violation", first)
+        self.assertNotIn("speech_detected", first)
         self.assertEqual((await send())["status"], "duplicate")
         self.assertEqual(len(calls), 1)
         self.assertNotEqual(calls[0], threading.get_ident())
@@ -272,11 +284,126 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         async def send(sid,tick):
             file=types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00'*32000))
             analyzer=types.SimpleNamespace(analyze=lambda pcm,rate:{'speech_detected':True,'speech_seconds':len(pcm)/(rate*2),'violation':len(pcm)/(rate*2)>3})
-            return await self.audio.analyze_audio(None,session_token='test',user_info={},_slot=None,
+            return await self.audio.analyze_audio(None,session_token='test',user_info={},
                 session_id=sid,relative_ts=tick,sample_rate=16000,file=file,analyzer=analyzer)
-        self.assertFalse((await send(1,0))['violation'])
-        self.assertTrue((await send(1,2))['violation'])
+        for tick in (0, 2):
+            res = await send(1, tick)
+            self.assertEqual(res['status'], 'processed')
+            self.assertNotIn('violation', res)
+            self.assertNotIn('speech_detected', res)
+        self.assertEqual(self.rows(),[])  # requires two positive windows
+        await send(1, 4)
         self.assertEqual(len(self.rows()),1)
         self.session={'allowSpeech':True}
-        await send(2,0); self.assertFalse((await send(2,2))['violation'])
+        await send(2,0); await send(2,2)
+        await send(2,4)
         self.assertEqual(len(self.rows()),1)
+
+    async def test_session_check_runs_outside_model_slot(self):
+        async def check_session(*args):
+            self.assertEqual(self.gate.active, 0)
+            return self.session
+        with patch.object(self.frame, 'require_active_session', AsyncMock(side_effect=check_session)):
+            result = await self.frame_at(0)
+        self.assertEqual(result['status'], 'processed')
+        self.assertIs(result['violation'], False)
+        for hidden in ('violations', 'has_face', 'yaw', 'pitch', 'person_count', 'identity_coverage'):
+            self.assertNotIn(hidden, result)
+
+    async def test_side_camera_baseline_emits_single_notice_not_repeated_turns(self):
+        self.enterContext(patch.object(pipeline, 'should_emit', return_value=False))
+        for tick in range(25):
+            result = await self.frame_at(tick, yaw=-0.32, pitch=0.02)
+        rows = self.rows()
+        self.assertEqual([r['violationType'] for r in rows], ['camera_off_center'])
+        self.assertEqual(rows[0]['confidence'], 0)
+        self.assertNotIn('identity_coverage', result)
+        _, coverage = episodes.read_session_meta(1)
+        self.assertEqual(coverage['face_frames'], 25)
+        self.assertEqual(coverage['skipped_non_frontal'], 25)
+
+    async def test_identity_match_reports_verified_telemetry_without_exposing_to_student(self):
+        self.session = {'referenceId': 'ref-1'}
+        ref_img = np.full((120, 120, 3), 128, np.uint8)
+        with patch.object(storage.FrameStorage, 'read_reference', return_value=ref_img):
+            result = await self.frame_at(0)
+        self.assertEqual(result['status'], 'processed')
+        self.assertIs(result['violation'], False)
+        self.assertNotIn('identity_coverage', result)
+        self.assertNotIn('identity_verified', result)
+        self.frame.acknowledge_analysis.assert_awaited_once_with(
+            {}, 1, 'camera', identity_verified=True, identity_checks=1
+        )
+
+    async def test_future_relative_ts_rejected_and_does_not_poison_watermarks(self):
+        self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}
+        with self.assertRaises(HTTPException) as caught:
+            await self.frame_at(86400)
+        self.assertEqual(caught.exception.status_code, 400)
+        phone = {'type': 'cell phone', 'confidence': .9}
+        for tick in (0, 1, 2):
+            await self.frame_at(tick, [phone])
+        self.assertEqual(len(self.rows()), 1)
+        file = types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00' * 16000))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'speech_detected': False, 'speech_seconds': 0, 'violation': False})
+        with self.assertRaises(HTTPException) as caught_audio:
+            await self.audio.analyze_audio(
+                None, session_token='test', user_info={},
+                session_id=1, relative_ts=86400, sample_rate=16000, file=file, analyzer=analyzer
+            )
+        self.assertEqual(caught_audio.exception.status_code, 400)
+
+    async def test_audio_validation_runs_outside_audio_gate(self):
+        self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}
+        file = types.SimpleNamespace(read=AsyncMock(return_value=b'\x01\x00' * 16000))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'speech_detected': False, 'speech_seconds': 0, 'violation': False})
+        with patch.object(self.audio, 'audio_gate') as gate:
+            with self.assertRaises(HTTPException) as caught:
+                await self.audio.analyze_audio(
+                    None, session_token='test', user_info={'id': 'student-a'},
+                    session_id=1, relative_ts=86400, sample_rate=16000, file=file, analyzer=analyzer
+                )
+            self.assertEqual(caught.exception.status_code, 400)
+            gate.assert_not_called()
+            with self.assertRaises(HTTPException) as caught_rate:
+                await self.audio.analyze_audio(
+                    None, session_token='test', user_info={'id': 'student-a'},
+                    session_id=1, relative_ts=0, sample_rate=12345, file=file, analyzer=analyzer
+                )
+            self.assertEqual(caught_rate.exception.status_code, 400)
+            gate.assert_not_called()
+
+    async def test_per_student_concurrency_blocks_duplicate_in_flight(self):
+        started = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def model(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(timeout=3)
+            return {"status": "processed"}
+
+        content = cv2.imencode('.jpg', np.full((120, 120, 3), 128, np.uint8))[1].tobytes()
+        def make_file():
+            return types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
+
+        pose = {'has_face': True, 'quality_reason': None, 'yaw': 0, 'mouth': 0, 'eyes_closed': 0, 'violations': []}
+        async def call_for(student_id):
+            return await self.frame.analyze_frame(
+                self.request, session_token='test', user_info={'id': student_id},
+                session_id=1, relative_ts=0, file=make_file(),
+                liveness=types.SimpleNamespace(analyze_continuous=lambda data: pose),
+                detector=types.SimpleNamespace(detect=lambda data: {'violations': []}),
+                identity=types.SimpleNamespace(compare=lambda *args: {'match': True}),
+            )
+
+        with patch.object(pipeline, 'process_frame', side_effect=model):
+            first = asyncio.create_task(call_for('student-a'))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                with self.assertRaises(HTTPException) as caught:
+                    await call_for('student-a')
+                self.assertEqual(caught.exception.status_code, 429)
+            finally:
+                release.set()
+            self.assertEqual((await first)['status'], 'processed')

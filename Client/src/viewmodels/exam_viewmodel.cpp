@@ -22,6 +22,10 @@ ExamViewModel::ExamViewModel(QObject *parent)
     connect(&m_catalog, &ExamCatalog::loadFailed, this, &ExamViewModel::catalogLoadFailed);
     connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::availableExamsChanged);
     connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::selectedExamChanged);
+    connect(&m_catalog, &ExamCatalog::examsChanged, this, [this] {
+        if (m_examId > 0 && m_sessionId == 0)
+            updateEnvironmentOverrides(selectedExam().value("environmentOverrides").toStringList());
+    });
     connect(&m_interruptions, &InterruptionClient::finished, this, &ExamViewModel::resumeMessage);
     connect(&m_answerSync, &AnswerSync::saving, this, &ExamViewModel::answersSaving);
     connect(&m_answerSync, &AnswerSync::saved, this, &ExamViewModel::answersSaved);
@@ -79,6 +83,28 @@ void ExamViewModel::loadAvailableExams() {
     m_catalog.refresh(m_token);
 }
 
+void ExamViewModel::selectExam(int id) {
+    m_examId = id;
+    m_admissionToken.clear();
+    updateEnvironmentOverrides(selectedExam().value("environmentOverrides").toStringList());
+    emit selectedExamChanged();
+}
+
+void ExamViewModel::updateEnvironmentOverrides(const QStringList &overrides) {
+    QStringList normalized;
+    for (const auto &raw : overrides) {
+        const auto value = raw.trimmed().toLower();
+        if (value == "vm" || value == "displays" || value == "camera" || value == "programs")
+            normalized.append(value);
+    }
+    normalized.sort();
+    normalized.removeDuplicates();
+    if (m_environmentOverrides == normalized)
+        return;
+    m_environmentOverrides = normalized;
+    emit environmentOverridesChanged(m_environmentOverrides);
+}
+
 void ExamViewModel::requestResume(int sessionId, const QString &reason, const QUrl &photo) {
     m_interruptions.requestResume(m_token, sessionId, reason, photo);
 }
@@ -89,6 +115,7 @@ void ExamViewModel::playQuestionAudio(int questionId) {
     QNetworkRequest request(QUrl(clientServerUrl() + path));
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setPriority(QNetworkRequest::HighPriority);
     m_listening.play(m_net, request, questionId);
 }
 
@@ -117,6 +144,7 @@ void ExamViewModel::loadExam() {
 #endif
         m_attemptToken = session["attemptToken"].toString();
         m_evidenceToken = session["evidenceToken"].toString();
+        updateEnvironmentOverrides(session["environmentOverrides"].toVariant().toStringList());
         if (m_sessionId <= 0 || m_attemptToken.isEmpty() || m_evidenceToken.isEmpty()) { emit examLoadFailed("The server did not confirm the attempt."); reply->deleteLater(); return; }
         m_examStartTime = QDateTime::fromString(session["startTime"].toString(), Qt::ISODateWithMs);
         const auto serverTime = QDateTime::fromString(session["serverTimeUtc"].toString(), Qt::ISODateWithMs);
@@ -126,6 +154,7 @@ void ExamViewModel::loadExam() {
         m_durationSeconds = qMax(0, int(serverTime.secsTo(deadline)));
         m_editTimes.clear();
         m_submitted = false;
+        m_extended = (session["status"].toString() == "Extended");
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/"+QString::fromLatin1(QCryptographicHash::hash(clientServerUrl().toUtf8(),QCryptographicHash::Sha256).toHex().left(16))+"/"+session["studentId"].toString();
         QDir().mkpath(directory);
         const auto path = directory + QString("/answers_%1.json").arg(m_sessionId);
@@ -143,7 +172,6 @@ void ExamViewModel::loadExam() {
             auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
             m_recordScreen = exam["recordScreen"].toBool(true);
             m_disconnectPolicy = exam["disconnectPolicy"].toString("Balanced");
-            m_extended = false;
             m_recordQuestionActivity = exam["recordQuestionActivity"].toBool();
             m_estimateGaze = exam["estimateGaze"].toBool();
             m_requireDeskCamera = exam["requireDeskCamera"].toBool();
@@ -163,6 +191,7 @@ void ExamViewModel::saveAnswers(const QVariantMap &answers) {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    req.setPriority(QNetworkRequest::HighPriority);
     m_answerSync.save(answers, m_net, req);
 }
 
@@ -174,7 +203,10 @@ void ExamViewModel::heartbeat() {
     auto *reply = m_net.post(req, QByteArray());
     connect(reply, &QNetworkReply::finished, this, [this,reply,attempt=m_attemptToken]() {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool finished = status == 200 && QJsonDocument::fromJson(reply->readAll()).object()["isFinished"].toBool();
+        const auto body = status == 200 ? QJsonDocument::fromJson(reply->readAll()).object() : QJsonObject{};
+        if (status == 200 && attempt == m_attemptToken && body.contains("environmentOverrides"))
+            updateEnvironmentOverrides(body["environmentOverrides"].toVariant().toStringList());
+        const bool finished = status == 200 && body["isFinished"].toBool();
         if (!m_submitted && attempt == m_attemptToken && (finished || status == 403 || status == 409)) {
             m_submitted = true;
             emit sessionTerminated();
@@ -194,6 +226,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     request.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    request.setPriority(QNetworkRequest::HighPriority);
 
     const auto answersJson = QJsonObject::fromVariantMap(answers);
 

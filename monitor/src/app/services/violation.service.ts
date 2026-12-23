@@ -7,6 +7,7 @@ export interface ViolationAlertDto {
   id: number;
   examSessionId: number;
   violationType: string;
+  source?: 'client' | 'ai';
   priority?: 'Observation' | 'Warning' | 'Intervention';
   confidence: number;
   relativeTimestampSeconds: number;
@@ -47,8 +48,9 @@ export class ViolationService {
 
   constructor(private http: HttpClient) {}
 
-  getUnreviewed(): Observable<ViolationAlertDto[]> {
-    return this.http.get<ViolationAlertDto[]>(`${this.apiUrl}/unreviewed`);
+  getUnreviewed(examId?: number): Observable<ViolationAlertDto[]> {
+    const query = examId && examId > 0 ? `?examId=${examId}` : '';
+    return this.http.get<ViolationAlertDto[]>(`${this.apiUrl}/unreviewed${query}`);
   }
 
   getById(id: number): Observable<ViolationAlertDto> {

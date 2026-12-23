@@ -1,10 +1,9 @@
-# Verification engine
+# Verification and inference engine
 
-The Qt client and inference service must be updated together (challenge protocol 3;
-the server retains protocol 2 for older clients).
+The Qt client and inference service must be updated together (current challenge **protocol 4** with 42 five-syllable speech sequences when the phoneme model is loaded; protocols 2 and 3 remain supported for visual-only fallback).
 `GET /verify/capabilities` exposes the protocol and optional features without
 authentication. `scripts/Start-Client.ps1` checks this endpoint before launch.
-The service selects three distinct actions using the system random generator, with
+For visual-only challenges, the service selects three distinct actions using the system random generator, with
 at least one head movement and one facial expression. Supported actions: own-left,
 own-right, nod down, chin up, smile, open mouth, close and reopen both eyes.
 
@@ -119,8 +118,8 @@ accuracy or anti-spoofing claims.
 The speech task uses a three-sound alphabet in 42 five-syllable sequences.
 `core/syllable_challenges.py` owns the alphabet, generation and matching;
 `models/phoneme_analyzer.py` owns recognition. The expected phrase is never fed
-into the recognizer. Short/long vowel variants and narrow aliases (ɑ/ɐ → a,
-ɪ → i, ʊ → u) are grouped before CTC decoding. Each matched phoneme needs a
+into the recognizer. Short/long vowel variants and narrow aliases (É‘/É� â†’ a,
+Éª â†’ i, ÊŠ â†’ u) are grouped before CTC decoding. Each matched phoneme needs a
 model score of at least 0.65. Complete retries are allowed; partial sequences,
 reordered consonants and unrelated sounds fail. Scores are not calibrated
 probabilities of identity. These sequences are a usability task, not a
@@ -148,7 +147,7 @@ These fixes are covered by simulated motion, audio queue and admission-contract 
 
 ## Inference review and concurrency (2026-10-25)
 
-- **Capacity:** a semaphore with one permit serializes work; it does not reject a second student immediately. Separate analysis/verification/audio queues now bound waiting requests (default 16 per queue), expose active/waiting/rejected counts in `/health/ready`, and return `429` with `Retry-After: 1` on overload. `INFERENCE_QUEUE_LIMIT` (1�256) and `INFERENCE_WAIT_SECONDS` (>0�30, default 5) are available in Compose and native settings. Cancellation and model exceptions release capacity. Model execution remains serialized within each lane: raising concurrency on shared mutable models is not a throughput solution. Queue tuning does not establish classroom capacity. Measure latency on target hardware before choosing worker replicas; multiple processes also duplicate model memory and share challenge/media state.
+- **Capacity:** a semaphore with one permit serializes work; it does not reject a second student immediately. Separate analysis/verification/audio queues now bound waiting requests (default 16 per queue), expose active/waiting/rejected counts in `/health/ready`, and return `429` with `Retry-After: 1` on overload. `INFERENCE_QUEUE_LIMIT` (1–256) and `INFERENCE_WAIT_SECONDS` (>0–30, default 5) are available in Compose and native settings. Cancellation and model exceptions release capacity. Model execution remains serialized within each lane: raising concurrency on shared mutable models is not a throughput solution. Queue tuning does not establish classroom capacity. Measure latency on target hardware before choosing worker replicas; multiple processes also duplicate model memory and share challenge/media state.
 - **Reference cache:** byte content is the key. Changed enrollment bytes are computed immediately; an older cached entry cannot override the new one. An already issued challenge/attempt intentionally keeps its frozen reference. An explicit cache regression test covers new content without restart.
 - **SQLite:** `core/verification_store.py` centralizes connection lifetime, rollback and lock handling. Runtime lock waits are capped at 50 ms so synchronous SQLite cannot stall the async loop for the old default five seconds. Contention returns retryable `503`; short `BEGIN IMMEDIATE` transactions and post-inference state checks remain. Audio revalidation uses the same transaction rather than a second connection. Connections never cross threads, so `check_same_thread=False` is unnecessary. This is bounded contention handling, not distributed database scaling.
 - **WAL caveat:** the inspected container links SQLite 3.46.1. WAL is not enabled as part of this patch: [SQLite documents a concurrent WAL-reset corruption bug](https://www.sqlite.org/wal.html#walreset) fixed in 3.51.3 (and selected vendor backports). Upgrade/verify the linked SQLite before considering WAL. WAL still permits only one writer and can return busy errors. Keep the state database on local persistent storage; multi-host replication needs a separate shared-state design.
@@ -159,4 +158,4 @@ These fixes are covered by simulated motion, audio queue and admission-contract 
 - **Incident identity:** removed unused `student_id=0` arguments. The outbox already stored `examSessionId`, not a zero student ID; Core resolves the student from that attempt.
 - **Speech challenge:** expanded from six permutations to 42 varied sequences while retaining the same bundled pronunciation samples and protocol 4. Avoid monotonous adjacent repeats: real-model checks showed poorer recognition on long uniform runs. The recognizer receives no expected phrase and thresholds are unchanged. A short right-context silence pad helps chunk-boundary decoding; missing phonemes are never fabricated. Synthetic full-sequence checks pass, but replayed/spliced speech remains possible; this is not voice biometrics or a substitute for live face checkpoints.
 
-Validation: 45 unit/contract tests; real phoneme model checks of 6 legacy and 42 current sequences, wrong sequences, silence and noise. These do not replace concurrent real-device classroom tests or population-level accuracy measurements.
+Validation: 105 unit/contract tests (`.\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v`); offline episode evaluator (`Inference/evaluate_episodes.py`); real phoneme model checks of 6 legacy and 42 current sequences, wrong sequences, silence and noise. Continuous analysis adds per-student median/MAD pose baseline (`camera_off_center`), time-based sliding-window episodes with 10 s hysteresis closure, adaptive frame cadence (`1..6 s`), adaptive identity checking (`30 s` warmup / `60 s` normal / `120 s` under load), resolution-invariant 160 px blur normalization, live Vosk disabled by default (`LIVE_AUDIO_TRANSCRIPTION=false`), VFR `CAP_PROP_POS_MSEC` recording review prioritizing desk clips, full-resolution `(640, 832)` paper warp, and SQLite outbox `busy_timeout=10000` with WAL gated on SQLite `>= 3.51.3`. These unit tests do not replace concurrent real-device classroom tests or population-level accuracy measurements.

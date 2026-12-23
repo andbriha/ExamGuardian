@@ -27,7 +27,9 @@ export class ExtensionDecision implements OnChanges {
     if (this.sessionId === this.student.sessionId) return;
     this.sessionId = this.student.sessionId;
     this.reason = '';
-    this.extraMinutes = 5;
+    this.extraMinutes = this.student.measuredOutageSeconds
+      ? Math.min(15, Math.max(1, Math.ceil(this.student.measuredOutageSeconds / 60)))
+      : 5;
     this.error.set('');
   }
 

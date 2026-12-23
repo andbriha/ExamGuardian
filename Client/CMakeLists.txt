@@ -133,6 +133,7 @@ qt_add_qml_module(appClient
         src/media/exam_audio_session.cpp
         src/core/audio_capture.h
         src/core/pronunciation_player.h
+        src/core/camera_policy.h
         src/core/media_validator.h
         src/core/media_validator.cpp
         src/system/process_scanner.h
@@ -141,6 +142,7 @@ qt_add_qml_module(appClient
         src/system/environment_detector.cpp
         src/system/vm_windows.cpp
         src/system/vm_windows.h
+        src/system/smbios_parser.h
         src/system/vm_policy.h
         ${inference_sources}
         ${recording_sources}
@@ -178,7 +180,7 @@ target_link_libraries(appClient
 )
 
 if(WIN32)
-    target_link_libraries(appClient PRIVATE user32 psapi version setupapi advapi32 crypt32)
+    target_link_libraries(appClient PRIVATE user32 version setupapi advapi32 crypt32 wintrust wtsapi32)
 endif()
 
 include(GNUInstallDirs)
@@ -240,6 +242,16 @@ if(EXAMGUARDIAN_BUILD_TESTS)
         target_link_libraries(upload_queue_test PRIVATE crypt32)
     endif()
     add_test(NAME disk_queue_contract COMMAND upload_queue_test)
+    qt_add_executable(environment_scan_test tests/environment_scan_test.cpp
+        src/system/process_scanner.cpp src/system/environment_detector.cpp src/system/vm_windows.cpp
+        src/viewmodels/process_viewmodel.cpp src/viewmodels/process_viewmodel.h)
+    target_include_directories(environment_scan_test PRIVATE src/system src/viewmodels)
+    target_link_libraries(environment_scan_test PRIVATE Qt6::Test Qt6::Multimedia Qt6::Concurrent)
+    if(WIN32)
+        target_link_libraries(environment_scan_test PRIVATE user32 version setupapi advapi32 wintrust wtsapi32)
+    endif()
+    add_test(NAME environment_scan COMMAND environment_scan_test)
+    set_tests_properties(environment_scan PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     qt_add_executable(vm_policy_test tests/vm_policy_test.cpp)
     target_include_directories(vm_policy_test PRIVATE src/system)
     target_link_libraries(vm_policy_test PRIVATE Qt6::Test)

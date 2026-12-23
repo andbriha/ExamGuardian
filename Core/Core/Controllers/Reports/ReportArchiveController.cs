@@ -74,7 +74,7 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
                 s.StartTime, s.EndTime, s.Score, s.PassingScoreAtStart, s.IsFinished,
                 ScoreCalculated = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut"),
                 Status = s.IsFinished && s.Status == "InProgress" ? "Completed" : s.Status,
-                s.EvidenceStatus, s.IntegrityVerdict,
+                s.EvidenceStatus, s.AcceptedWithGap, s.IntegrityVerdict,
                 IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
                 IdentityVerificationSkipped = s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"),
                 ViolationCount = s.Violations.Count

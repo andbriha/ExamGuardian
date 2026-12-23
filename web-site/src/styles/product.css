@@ -29,8 +29,30 @@
 .switches button:hover {background:white}
 .switches button[aria-pressed=true] {background:#102c44;color:white}
 .product .caption {margin-top:.8rem;text-align:center;font-size:.8rem}
-.audience {padding-block:clamp(2.25rem,4vw,4rem)}
+.audience {padding-block:clamp(2.25rem,4vw,3.75rem)}
 .audience h2 {font-size:clamp(1.55rem,2.5vw,2rem)}
+.principle {background:#f8fbfa;border-bottom:1px solid #e1ece8;padding-block:clamp(2.25rem,4vw,3.5rem)}
+.principle-head {display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:1rem 2rem;margin-bottom:1.6rem}
+.principle-head h2 {font-size:clamp(1.65rem,2.7vw,2.35rem);max-width:28ch}
+.pillars {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25rem;list-style:none;margin:0;padding:0}
+.pillars li {background:white;border:1px solid #d5e4e2;border-radius:12px;padding:1.25rem 1.35rem;color:#486077;font-size:.96rem}
+.pillars strong {display:block;color:#102c44;font-size:1.05rem;margin-bottom:.4rem}
+.moment-showcase {background:#f3f7f8;border-top:1px solid #dce6ec;border-bottom:1px solid #dce6ec;padding-block:clamp(2.75rem,5vw,4.5rem)}
+.moment-intro {display:grid;grid-template-columns:1fr 1fr;gap:clamp(1.75rem,4vw,4rem);align-items:start;margin-bottom:2rem}
+.moment-intro p:not(.kicker) {margin-block:1rem 1.25rem}
+.exam-stages {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:.85rem}
+.exam-stages li {background:white;border:1px solid #d4e1e8;border-radius:10px;padding:.95rem 1.05rem;font-size:.9rem;color:#486077}
+.exam-stages strong {display:block;color:#102c44;margin-bottom:.25rem;font-size:.95rem}
+.moment-card {background:white;border:1px solid #d0e1e4;border-radius:16px;padding:clamp(1rem,2.4vw,1.8rem)}
+.context {padding-block:clamp(2.75rem,5vw,4.5rem)}
+.limits-lede {max-width:74ch;margin-top:1rem;font-size:1.05rem}
+.limits-grid {display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;margin-top:2rem}
+.limits-col {background:#173752;border:1px solid #2b4d68;border-radius:12px;padding:1.4rem 1.5rem}
+.limits-col h3 {color:white;font-size:1.15rem;margin-bottom:.9rem}
+.limits-col ul {list-style:disc;padding-left:1.25rem;margin:0}
+.limits-col li {margin:.55rem 0;border:0;padding:0}
+.limits-link {margin-top:1.75rem}
+.privacy-band {background:#fbf9f2;border-top:1px solid #e7e3d4;border-bottom:1px solid #e7e3d4}
 .workspace-preview.split {grid-template-columns:.8fr 1.2fr}
 .workspace-preview h2 {margin-bottom:1.2rem}
 .capacity {background:#f1f7f5}
@@ -41,14 +63,21 @@
 .context p,.context li {color:#ccdeeb}
 .split p:not(.kicker) {margin-bottom:1.25rem}
 .context h2 {margin-bottom:1.25rem}
-.context strong {display:block;color:white;margin-bottom:.35rem}
-.context li+li {border-top:1px solid #345166;margin-top:1.25rem;padding-top:1.25rem}
+.context strong {color:white}
 .product-footer .wrap {padding-block:2rem;font-size:.9rem}
 .product-footer strong {margin-right:auto}
 .lessons {padding-block:3rem}
 .lesson {grid-template-columns:.8fr 1.2fr;border-top:1px solid #dce5ed;margin-top:2.5rem;padding-block:2.5rem 0}
+.lesson-meta {display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}
+.lesson-badge {display:inline-block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:.2rem .6rem;border-radius:999px;background:#e6f4f1;color:#075e56}
+.lesson-badge.role-student {background:#e8f1fb;color:#114b7a}
+.lesson-badge.role-admin {background:#f3edf9;color:#52307c}
+.lesson-steps {margin:1rem 0 1.25rem;padding-left:1.25rem;color:#3d546a;font-size:.95rem}
+.lesson-steps li {margin:.35rem 0}
+.lesson-group-title {margin-top:3rem;padding-top:2rem;border-top:2px solid #d5e2ea;font-size:clamp(1.5rem,2.4vw,2rem)}
 @media(max-width:900px){
- .hero-grid,.split,.workspace-preview.split,.lesson {grid-template-columns:minmax(0,1fr)}
+ .hero-grid,.split,.workspace-preview.split,.lesson,.moment-intro,.limits-grid,.pillars {grid-template-columns:minmax(0,1fr)}
+ .exam-stages {grid-template-columns:minmax(0,1fr)}
  .hero-grid {padding-block:2rem}
  .hero-grid .links {gap:1rem}
  .cover figcaption {font-size:.86rem}

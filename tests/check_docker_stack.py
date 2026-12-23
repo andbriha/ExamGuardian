@@ -123,12 +123,16 @@ def main():
             assert manifest['flavor'] == 'production'
             package_hashes = {entry['path']: entry['sha256'].lower() for entry in manifest['files']}
             for kind, extension in [('Setup', 'exe'), ('Client', 'zip')]:
-                link = f'Online_Proctoring_System_{kind}.{extension}'
+                link = f'ExamGuardian_{kind}.{extension}'
+                legacy = f'Online_Proctoring_System_{kind}.{extension}'
                 assert link.encode() in portal, link
-                status, _, package = request('/landing/' + link)
-                assert status == 200, link
-                assert hashlib.sha256(package).hexdigest() == package_hashes[f'ExamGuardian_{kind}_Prod.{extension}'], link
+                for candidate in (link, legacy):
+                    status, _, package = request('/landing/' + candidate)
+                    assert status == 200, candidate
+                    assert hashlib.sha256(package).hexdigest() == package_hashes[f'ExamGuardian_{kind}_Prod.{extension}'], candidate
                 assert request(f'/landing/ExamGuardian_{kind}_Dev.{extension}')[0] == 404
+            status, _, served_manifest = request('/landing/release-manifest.json')
+            assert status == 200 and served_manifest['flavor'] == 'production', served_manifest
             status, headers, body = request('/api/Auth/login', {'login': 'admin', 'password': password})
             assert status == 200, body
             cookie = headers['Set-Cookie']

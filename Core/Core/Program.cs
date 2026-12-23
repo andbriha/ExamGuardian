@@ -1,4 +1,5 @@
 using Core.Configuration;
+using Core.Security;
 using Core.Services.Recordings;
 using BusinessLogicLayer.Security;
 using BusinessLogicLayer.Services.Authentication;
@@ -35,6 +36,8 @@ public class Program
         if (string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Issuer"]) || string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Audience"])) throw new InvalidOperationException("JWT issuer and audience are required.");
         if (string.IsNullOrWhiteSpace(builder.Configuration["AiService:ApiKey"]) || builder.Configuration["AiService:ApiKey"]!.Length < 32) throw new InvalidOperationException("Configure AiService__ApiKey.");
 
+        builder.Services.AddSingleton<DeviceReportBudget>();
+        builder.Services.AddSingleton<StudentRequestBudget>();
         builder.Services.AddControllers();
         builder.Services.AddProblemDetails();
         builder.Services.Configure<ForwardedHeadersOptions>(options => {
@@ -134,10 +137,41 @@ public class Program
                 ClockSkew = TimeSpan.FromSeconds(5),
             };
             options.Events = new JwtBearerEvents {
+                OnChallenge = context => {
+                    if (context.HttpContext.Items.ContainsKey(typeof(DeviceReportBudget)))
+                    {
+                        context.HandleResponse();
+                        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                        context.Response.Headers.RetryAfter = "1";
+                    }
+                    return Task.CompletedTask;
+                },
                 OnTokenValidated = async context => {
                     var principal = context.Principal!;
                     if (!Guid.TryParse(principal.FindFirst("sid")?.Value, out var sid)) { context.Fail("Session required"); return; }
-                    var db = context.HttpContext.RequestServices.GetRequiredService<DataAccessLayer.Data.AppDbContext>();
+                    var http = context.HttpContext;
+                    // Throttle only this endpoint after JWT verification but before the database lookup.
+                    if (http.GetEndpoint()?.Metadata.GetMetadata<DeviceReportAttribute>() != null)
+                    {
+                        if (!http.RequestServices.GetRequiredService<DeviceReportBudget>().TryAcquire(SessionAccess.UserId(principal)))
+                        {
+                            http.Items[typeof(DeviceReportBudget)] = true;
+                            context.Fail("Device report budget exhausted.");
+                            return;
+                        }
+                    }
+                    else if (principal.FindFirst(ClaimTypes.Role)?.Value == BusinessLogicLayer.Constants.SystemRoles.Student)
+                    {
+                        var studentLease = http.RequestServices.GetRequiredService<StudentRequestBudget>().TryAcquire(SessionAccess.UserId(principal));
+                        if (studentLease is null)
+                        {
+                            http.Items[typeof(DeviceReportBudget)] = true;
+                            context.Fail("Student request budget exhausted.");
+                            return;
+                        }
+                        http.Response.RegisterForDispose(studentLease);
+                    }
+                    var db = http.RequestServices.GetRequiredService<DataAccessLayer.Data.AppDbContext>();
                     var session = await db.AuthSessions.AsNoTracking().Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sid);
                     if (session is null || session.RevokedAt is not null || session.ExpiresAt <= DateTime.UtcNow ||
                         session.UserId != Core.Security.SessionAccess.UserId(principal) || session.CredentialStamp != AuthService.Hash(session.User.PasswordHash) ||
@@ -163,7 +197,15 @@ public class Program
             app.MapScalarApiReference();
         }
 
-        app.UseExceptionHandler();
+        app.UseExceptionHandler(new Microsoft.AspNetCore.Builder.ExceptionHandlerOptions
+        {
+            StatusCodeSelector = error => error switch
+            {
+                Microsoft.AspNetCore.Http.BadHttpRequestException bad => bad.StatusCode,
+                Npgsql.PostgresException { SqlState: "55P03" } => StatusCodes.Status503ServiceUnavailable,
+                _ => StatusCodes.Status500InternalServerError
+            }
+        });
         app.UseForwardedHeaders();
         app.UseRateLimiter();
         app.MapGet("/.well-known/jwks.json", () => Results.Ok(accessKeys.PublicJwks()));

@@ -15,5 +15,7 @@ QByteArray FrameEncoder::verification(const QImage &image) {
 }
 
 QByteArray FrameEncoder::continuous(const QImage &image) {
-    return jpeg(image, -1);
+    const auto upload = image.width() > 960 || image.height() > 960
+        ? image.scaled(960, 960, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
+    return jpeg(upload, 85);
 }

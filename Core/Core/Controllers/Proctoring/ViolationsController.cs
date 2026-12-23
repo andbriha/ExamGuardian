@@ -23,7 +23,7 @@ public class ViolationsController : ControllerBase
     }
 
     // FastAPI надсилає алерт — захищено API-ключем (не JWT)
-    [HttpPost]
+    [HttpPost, RequestSizeLimit(131072)]
     [ApiKey]
     public async Task<IActionResult> Create([FromBody] CreateViolationDto dto)
     {
@@ -44,8 +44,8 @@ public class ViolationsController : ControllerBase
         }
     }
 
-    [HttpPost("report")]
-    [Authorize]
+    [HttpPost("report"), RequestSizeLimit(8192)]
+    [Authorize(Roles = SystemRoles.Student), DeviceReport]
     public async Task<IActionResult> ReportClientViolation([FromBody] CreateViolationDto dto)
     {
         if (dto.ExamSessionId <= 0 || string.IsNullOrWhiteSpace(dto.ViolationType))
@@ -53,13 +53,15 @@ public class ViolationsController : ControllerBase
             return BadRequest(new { message = "ExamSessionId and ViolationType are required." });
         }
 
-        if (!User.IsInRole(SystemRoles.Student) || !await _access.OwnsSessionAsync(User, dto.ExamSessionId)) return Forbid();
-
-        if (!await _access.CanCommandAsync(User,dto.ExamSessionId,Request.Headers["X-Session-Token"]) && !await _access.CanCommandAsync(User,dto.ExamSessionId,Request.Headers["X-Evidence-Token"],true)) return Forbid();
-        dto.EvidenceUrl = null;
+        if (!await _access.CanCommandAsync(User, dto.ExamSessionId, Request.Headers["X-Session-Token"]) &&
+            !await _access.CanCommandAsync(User, dto.ExamSessionId, Request.Headers["X-Evidence-Token"], true))
+            return Forbid();
         try
         {
-            var violation = await _violationService.CreateAsync(dto);
+            var violation = await _violationService.CreateAsync(dto, fromClient: true);
+            // Qt retires a queued report only when its own event id is acknowledged.
+            if (violation.EventId != dto.EventId)
+                return Ok(new { eventId = dto.EventId, violation.Id, grouped = true });
             return Ok(violation);
         }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
@@ -67,14 +69,11 @@ public class ViolationsController : ControllerBase
         {
             return NotFound(new { message = ex.Message });
         }
-        catch (Exception ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+
     }
 
     [HttpGet("by-session/{sessionId:int}")]
-    [Authorize]
+    [Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> GetBySession(int sessionId)
     {
         if (!await _access.CanReadAsync(User, sessionId)) return NotFound();
@@ -83,7 +82,7 @@ public class ViolationsController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
-    [Authorize]
+    [Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> GetById(int id)
     {
         var violation = await _violationService.GetByIdAsync(id);
@@ -91,18 +90,21 @@ public class ViolationsController : ControllerBase
     }
 
     [HttpGet("unreviewed")]
-    [Authorize]
-    public async Task<IActionResult> GetUnreviewed()
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> GetUnreviewed([FromQuery] int? examId = null)
     {
-        var allowed = await _access.VisibleSessions(User).Select(s => s.Id).ToListAsync();
+        var visible = _access.VisibleSessions(User);
+        if (examId is int id && id > 0)
+            visible = visible.Where(s => s.ExamId == id);
+        var allowed = await visible.Select(s => s.Id).ToListAsync();
         return Ok(await _violationService.GetUnreviewedForSessionsAsync(allowed));
     }
 
-    [HttpGet("evidence/{eventId:guid}"), Authorize]
+    [HttpGet("evidence/{eventId:guid}"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Evidence(Guid eventId, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
         var v = await db.Violations.FirstOrDefaultAsync(v => v.EventId == eventId);
-        if (v is null || !await _access.CanReadEvidenceAsync(User,v.ExamSessionId,Request.Headers["X-Evidence-Token"])) return NotFound();
+        if (v is null || !await _access.CanReadAsync(User, v.ExamSessionId)) return NotFound();
         var root = Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
         if (string.IsNullOrWhiteSpace(root)) return NotFound();
         var path = Path.Combine(root, "evidence", eventId + ".jpg");

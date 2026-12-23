@@ -29,11 +29,17 @@
           <p class="tag">Student portal · Windows 64-bit</p>
           <h1>Get ready for<br>your <em>exam.</em></h1>
           <p class="intro">Download the ExamGuardian student app before exam day. Use the account and server address your teacher provided.</p>
-          <a class="download" href="Online_Proctoring_System_Setup.exe" download>
+          <a class="download" href="ExamGuardian_Setup.exe" download>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             Download installer
           </a>
-          <p class="portable">Prefer a portable copy? <a href="Online_Proctoring_System_Client.zip" download>Download ZIP</a></p>
+          <p class="portable">Prefer a portable copy? <a href="ExamGuardian_Client.zip" download>Download ZIP</a></p>
+          <details class="verify-box">
+            <summary>Verify download integrity (SHA-256 manifest)</summary>
+            <p>Windows 64-bit · Protocol 4 · <a href="release-manifest.json">Download release manifest (JSON)</a></p>
+            <p>The manifest served by your school lists the exact SHA-256 hash for this environment’s installer and portable ZIP. Check your download in PowerShell:</p>
+            <pre><code>Get-FileHash .\ExamGuardian_Setup.exe -Algorithm SHA256</code></pre>
+          </details>
         </div>
         <aside id="requirements">
           <h2>Before you start</h2>
@@ -106,21 +112,28 @@
     <section class="rules" id="rules">
       <div class="wrap">
         <h2>What gets recorded?</h2>
-        <p>The app records your camera, microphone and screen during the exam. It also checks for voice activity. A required desk camera records your work surface. Close private windows and remove personal items before starting.</p>
+        <p>Before starting, the app compares your face with the reference photograph enrolled by your school. During the exam, it records your face camera and microphone and checks for voice activity. <strong>Screen recording is optional</strong> and runs only if your teacher enabled it for this exam. Paper exams also record a second desk camera. All recordings stay on your school’s server; your school sets the retention and deletion schedule. Close private windows and remove personal items before starting.</p>
         <h3 id="prohibited">Follow your exam rules</h3>
-        <p>Stay in view. Close unrelated apps, including messaging, remote access and screen-sharing tools. Use only the materials your teacher allows. The app checks running programs and can flag activity for teacher review.</p>
+        <p>Stay in view. Close unrelated apps, including messaging, remote-access and screen-sharing tools, and disconnect extra monitors. Keep Windows built-in protection enabled — the app never disables Windows security or saves a full list of your installed programs. Automated signals only point your teacher to moments worth reviewing; your teacher makes every decision.</p>
       </div>
     </section>
     <section class="wrap help" id="faq">
       <h2>Need help?</h2>
-      <details><summary>Windows blocked the download. What should I do?</summary><p>Check that the address matches the link from your school. Ask your school’s IT team to verify the package before running it. Keep Windows protection enabled.</p></details>
+      <details><summary>Windows blocked the download. What should I do?</summary><p>Check that the address matches the link from your school and compare the file’s SHA-256 hash against the <strong>Verify download</strong> section above (or ask your school’s IT team to verify the package). Keep Windows protection enabled.</p></details>
+      <details><summary>Why did the computer check block me from starting?</summary><p>Close messaging, remote-access or recording apps (including from the system tray), disconnect extra monitors, and select <strong>Check again</strong>. Built-in Windows 11 security features (VBS / Memory Integrity) are allowed on physical PCs. If a legitimate hardware setup still blocks entry, contact your teacher — they can grant an audited override for your exam.</p></details>
       <details><summary>Why can’t I see my exam?</summary><p>Check the server address and your username, then refresh the exam list. Ask your teacher to confirm your group, schedule and remaining attempts.</p></details>
       <details><summary>What if a camera or identity check fails?</summary><p>Check permissions, close other camera apps and improve the lighting. For a desk view, use two different cameras. Ask your teacher to check your reference photo if verification keeps failing.</p></details>
-      <details><summary>What if I lose my connection?</summary><p>Keep the app open and stay in view. Local recording depends on the devices and available disk space. Reconnect and check that your answers are saved before the deadline. The timer keeps running.</p></details>
-      <details><summary>What if the computer shuts down?</summary><p>Sign back in and follow the continuation prompt. Explain the interruption to your teacher. Approval is required to resume an interrupted attempt, and the original deadline still applies.</p></details>
+      <details><summary>What if I lose my connection?</summary><p>Keep the app open and stay in view. Local recording depends on your devices and disk space, and the app retries uploads automatically when Wi-Fi returns. Near the deadline, your exam’s reconnection rule applies: in <strong>Strict</strong> mode only answers saved before the deadline count; in <strong>Balanced</strong> mode you have five minutes after the deadline to send offline edits for teacher review; in <strong>Lenient</strong> mode you can request a one-time teacher-approved extension.</p></details>
+      <details><summary>What if the computer shuts down?</summary><p>Sign back in and follow the continuation prompt to explain what happened. Your teacher can approve continuation within the original deadline. Even if the deadline passes before your teacher responds, answers already saved on the server are preserved and graded for review.</p></details>
       <details><summary>Can I close the app after submitting?</summary><p>Wait until pending uploads finish. If they remain pending, keep the same user profile and contact your teacher with the session details.</p></details>
     </section>
   </main>
-  <footer class="wrap">ExamGuardian · Student portal <a href="#download">Back to downloads ↑</a></footer>
+  <footer class="wrap">
+    <span>ExamGuardian · Student portal</span>
+    <span class="footer-links">
+      <a href="https://andbriha.github.io/ExamGuardian/why" target="_blank" rel="noopener">How ExamGuardian works &amp; what teachers see ↗</a>
+      <a href="#download">Back to downloads ↑</a>
+    </span>
+  </footer>
 </body>
 </html>

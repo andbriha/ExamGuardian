@@ -12,6 +12,7 @@ namespace DataAccessLayer.Data
         public DbSet<User> Users => Set<User>();
         public DbSet<Exam> Exams => Set<Exam>();
         public DbSet<ExamSession> Sessions => Set<ExamSession>();
+        public DbSet<EnvironmentOverride> EnvironmentOverrides => Set<EnvironmentOverride>();
         public DbSet<ViolationAlert> Violations => Set<ViolationAlert>();
         public DbSet<QuestionAudio> QuestionAudio => Set<QuestionAudio>();
         public DbSet<Question> Questions => Set<Question>();
@@ -33,6 +34,15 @@ namespace DataAccessLayer.Data
             modelBuilder.Entity<ExaminerGroupGrant>().HasOne<User>().WithMany().HasForeignKey(g => g.ExaminerId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<StudentGroup>().HasKey(g => g.Name);
             modelBuilder.Entity<StudentGroup>().Property(g => g.Name).HasMaxLength(100);
+            modelBuilder.Entity<EnvironmentOverride>(entity =>
+            {
+                entity.HasKey(o => o.Id);
+                entity.HasIndex(o => new { o.ExamId, o.StudentId });
+                entity.Property(o => o.Reason).IsRequired().HasMaxLength(1000);
+                entity.Property(o => o.ControlsJson).IsRequired();
+                entity.HasOne(o => o.Exam).WithMany().HasForeignKey(o => o.ExamId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(o => o.Student).WithMany().HasForeignKey(o => o.StudentId).OnDelete(DeleteBehavior.Restrict);
+            });
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
         }
     }

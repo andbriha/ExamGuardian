@@ -43,7 +43,7 @@ public sealed class GroupResultsService(AppDbContext db, SessionAccess access, R
             var approved = session is { IsFinished: true, IntegrityVerdict: "Accepted", Status: "Completed" or "TimedOut" } && !(session.AdmissionId?.StartsWith("dev_") ?? false);
             var status = session is null ? "Not started" : !session.IsFinished ? "In progress" : session.AdmissionId?.StartsWith("dev_") == true ? "Test attempt" :
                 session.IntegrityVerdict == "Retake" ? "Access closed" :
-                approved ? "Accepted" : session.IntegrityVerdict == "Rejected" ? "Rejected" : "Under review";
+                approved ? (session!.AcceptedWithGap || session.EvidenceStatus is not ("Delivered" or "Expired") ? "Accepted (recording gap)" : "Accepted") : session.IntegrityVerdict == "Rejected" ? "Rejected" : "Under review";
             var categories = approved ? Breakdown(session!) : [];
             if (approved && categories.Length == 0) status += " (no breakdown)";
             return new StudentResult(student.FullName, status, approved ? session!.Score : null, categories, session?.Id);

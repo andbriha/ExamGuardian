@@ -1,4 +1,5 @@
 using BusinessLogicLayer.Constants;
+using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -47,6 +48,7 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
     {
         var creator = SessionAccess.UserId(User);
         if (creator == Guid.Empty) return Forbid();
+        var contextual = ObservationPolicy.ContextualTypes;
         var attempts = await db.Sessions
             .Where(s => s.ExamId == examId && s.Exam.CreatorId == creator)
             .OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id)
@@ -55,14 +57,37 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                 s.CorrectiveGlassesAllowed, s.Id, s.ExamId, s.StudentId, StudentName = s.Student.FullName,
                 s.StartTime, s.EndTime, s.DeadlineUtc,
                 LateAnswerCount = BusinessLogicLayer.Services.Sessions.LateAnswerReview.PendingCount(s.LateAnswersJson),
-                s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt, s.EvidenceStatus,
+                s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt,
+                s.LastIdentityVerifiedAt, s.IdentityChecksCount, s.EvidenceStatus,
+                s.MeasuredOutageSeconds, s.LastOutageSeconds, s.LastOutageStartedAt,
                 Score = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut")
                     ? (double?)s.Score : null,
                 ViolationCount = s.Violations.Count(),
                 PendingObservationCount = s.Violations.Count(v => v.ReviewDecision == "Pending" ||
                     v.ReviewDecision == "LegacyReviewed" || v.ReviewDecision == "InsufficientEvidence"),
+                BlockingPendingObservationCount = s.Violations.Count(v => !contextual.Contains(v.ViolationType) &&
+                    (v.ReviewDecision == "Pending" || v.ReviewDecision == "LegacyReviewed" || v.ReviewDecision == "InsufficientEvidence")),
                 ConfirmedObservationCount = s.Violations.Count(v => v.ReviewDecision == "Confirmed")
             }).ToListAsync(cancellationToken);
-        return Ok(attempts);
+        return Ok(attempts.Select(a =>
+        {
+            var concurrent = a.LastOutageStartedAt is DateTime start
+                ? attempts.Where(other => other.StudentId != a.StudentId &&
+                    ((other.LastOutageStartedAt is DateTime os && Math.Abs((os - start).TotalSeconds) <= 60) ||
+                     (!other.IsFinished && other.Status is "AwaitingReconnect" or "ExtraTimeRequested" &&
+                      other.LastSeenAt is DateTime ols && Math.Abs((ols - start).TotalSeconds) <= 60)))
+                    .Select(other => other.StudentId).Distinct().Count()
+                : 0;
+            return new
+            {
+                a.CorrectiveGlassesAllowed, a.Id, a.ExamId, a.StudentId, a.StudentName,
+                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount,
+                a.IsFinished, a.Status, a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt,
+                a.LastIdentityVerifiedAt, a.IdentityChecksCount, a.EvidenceStatus,
+                a.MeasuredOutageSeconds, a.LastOutageSeconds, concurrentOutageCount = concurrent,
+                a.Score, a.ViolationCount, a.PendingObservationCount, a.BlockingPendingObservationCount,
+                a.ConfirmedObservationCount
+            };
+        }));
     }
 }

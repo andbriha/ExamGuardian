@@ -2,49 +2,103 @@
 import Layout from '../layouts/Layout.astro'
 import { tutorials } from '../data/tutorials'
 import ReaderPaths from '../components/ReaderPaths.astro'
+import ExamMoment from '../components/ExamMoment.astro'
 const preview = tutorials.filter(lesson => lesson.tab)
 ---
-<Layout title="ExamGuardian — Open-source online exams and proctoring" description="Run online exams on your own servers. See how a teacher reviews an answer using the exam rules, camera recordings and a student's work.">
+<Layout title="ExamGuardian — Open-source online exams and proctoring" description="Run online exams on your own servers. Automated checks point to moments worth inspecting; the teacher always makes the final decision.">
   <main id="main" class="product">
     <section class="hero">
       <div class="wrap hero-grid">
         <div>
-          <p class="kicker">Open-source exam platform</p>
-          <h1>See the work<br/> behind <em>an answer.</em></h1>
-          <p class="lede">ExamGuardian runs online exams and proctoring on your school’s servers. Students use a desktop app. Teachers follow the class in a browser, review moments flagged by AI and grade answers.</p>
+          <p class="kicker">Open-source · Self-hosted</p>
+          <h1>Review what matters.<br/><em>Skip live webcam duty.</em></h1>
+          <p class="lede">ExamGuardian runs online exams and proctoring on your school’s servers. You do not need to watch students on live video during the exam: the server enforces the deadline, scores objective answers and records required views. Come back afterwards to inspect flagged moments, approve clean attempts and export grades.</p>
           <div class="links"><a class="cta" href="/docs/one-exam">Follow one exam →</a><a href="/docs/first-run">Run a practice exam</a></div>
         </div>
         <figure class="cover">
-          <img src="/story/geometry.webp" width="1320" height="880" alt="A timed geometry exam on Maya’s laptop asks her to prove that ABC is isosceles. She calculates AC and BC on paper." fetchpriority="high" />
-          <figcaption><span>Student app</span><a href="/docs/one-exam#the-glance">See Question 4 from the teacher’s side →</a></figcaption>
+          <img src="/guides/reports-review.png" width="1366" height="1240" alt="ExamGuardian Reports view showing group scores, integrity verdicts, pending decisions filter and LMS CSV export" fetchpriority="high" />
+          <figcaption><span>Post-exam Reports</span><a href="/docs/one-exam#the-glance">See how four scenarios look across channels →</a></figcaption>
         </figure>
       </div>
     </section>
+
+    <section class="principle">
+      <div class="wrap">
+        <div class="principle-head">
+          <div>
+            <p class="kicker">Core design principle</p>
+            <h2>The system points to a moment. The teacher decides.</h2>
+          </div>
+          <a href="/why">Why it works this way →</a>
+        </div>
+        <ul class="pillars">
+          <li><strong>No live webcam watching required</strong>In Strict and Balanced modes, come back after the deadline. Clean attempts with no blocking warnings are ready to approve and export; Live monitoring stays optional for real-time help.</li>
+          <li><strong>Grades come only from answers</strong>Academic scores, recording delivery and integrity decisions are stored separately. AI never deducts marks and contextual glances never block acceptance.</li>
+          <li><strong>Every decision records a reason</strong>Accepting, rejecting, granting extra time or approving a documented recording gap requires a written teacher explanation.</li>
+        </ul>
+      </div>
+    </section>
+
     <section class="wrap audience">
       <h2>Where would you like to start?</h2>
       <ReaderPaths />
     </section>
-    <section class="context">
-      <div class="wrap split">
-        <div>
-          <p class="kicker">An illustrated example</p>
-          <h2>A glance down can mean more than one thing.</h2>
-          <p>Maya’s teacher allows paper for geometry but rules out phones. The front camera shows her looking down. The desk camera shows her working out the side lengths. She types the proof into the exam app.</p>
-          <a href="/docs/one-exam#the-glance">Compare three versions of this moment →</a>
+
+    <section class="moment-showcase">
+      <div class="wrap">
+        <div class="moment-intro">
+          <div>
+            <p class="kicker">How detection actually works</p>
+            <h2>Four real scenarios across Face, Desk and Server.</h2>
+            <p>Switch between permitted paper work, a phone beside the sheet, an offline clock-edit attempt and an off-frame blind spot. See what each channel detects — and what stays honestly outside the cameras.</p>
+            <a href="/docs/one-exam#the-glance">Walk through a full attempt →</a>
+          </div>
+          <ol class="exam-stages">
+            <li><strong>Before the exam</strong>Set rules, reconnection policy, optional shuffling and group roster once.</li>
+            <li><strong>During the exam (hands-off)</strong>No need to watch live feeds: Core holds the clock and saves answers while the app records views and flags only episodes worth checking.</li>
+            <li><strong>Live desk (optional)</strong>Open Live monitoring only if you use Lenient extensions or want to approve restarts and device overrides immediately.</li>
+            <li><strong>After the exam</strong>Open Reports, grade written work, check only blocking warnings or gaps, approve clean attempts and download LMS CSV or group PDF.</li>
+          </ol>
         </div>
-        <ol>
-          <li><strong>Before the exam</strong>The teacher sets the rules. Maya checks both views while writing and typing.</li>
-          <li><strong>During the exam</strong>The app records the required views. Automated checks can point the teacher to moments worth a closer look.</li>
-          <li><strong>After the exam</strong>The teacher compares the recordings and explains the decision. The mark comes from the submitted answer.</li>
-        </ol>
+        <div class="moment-card">
+          <ExamMoment />
+        </div>
       </div>
     </section>
+
+    <section class="context">
+      <div class="wrap">
+        <p class="kicker">Honest limits</p>
+        <h2>What the system can show — and what it cannot see</h2>
+        <p class="limits-lede">A phone outside the camera frame, a second computer beside the desk or an earpiece will not appear in any recording. On 214 labeled COCO photographs, the deployed phone detector found <strong>59 of 214 phones</strong> (and 18 of 130 small phones).</p>
+        <div class="limits-grid">
+          <div class="limits-col">
+            <h3>What ExamGuardian can show</h3>
+            <ul>
+              <li>Saved answers, server timestamps and optional question-visit timelines (without logging raw keystrokes).</li>
+              <li>Synchronized face, optional screen and optional desk recordings with explicit gap indicators.</li>
+              <li>Sampled visual, audio and client-environment prompts tied to exact moments in the recording.</li>
+            </ul>
+          </div>
+          <div class="limits-col">
+            <h3>What it cannot prove or detect</h3>
+            <ul>
+              <li>Objects, notes, people or screens located outside the camera views or behind a closed laptop.</li>
+              <li>Who spoke into a microphone, what a student was thinking, or whether an offline device clock was accurate.</li>
+              <li>Automatic guilt: no signal establishes misconduct without human review of the surrounding context.</li>
+            </ul>
+          </div>
+        </div>
+        <p class="limits-link"><a href="/why#what-the-system-cannot-see">Read the full capability and trust boundaries →</a></p>
+      </div>
+    </section>
+
     <section class="wrap split workspace-preview">
       <div>
         <p class="kicker">Inside the teacher panel</p>
-        <h2>From the class list to the last mark</h2>
-        <p>Prepare a group, schedule questions and see who needs help. After submission you can mark written work while the last recordings arrive. A score can be ready before the review is complete.</p>
-        <a href="/tutorials">Explore the four tutorials →</a>
+        <h2>From setup to exported grades</h2>
+        <p>Prepare a group, configure rules once, come back after submission to inspect only flagged attempts and export approved grades.</p>
+        <a href="/tutorials">Explore step-by-step tutorials →</a>
       </div>
       <div class="tour" aria-label="Teacher panel preview">
         {preview.map((lesson,i) => <figure hidden={i !== 0}>
@@ -59,12 +113,27 @@ const preview = tutorials.filter(lesson => lesson.tab)
         <p class="caption">Teacher panel with sample data · Select the image to enlarge</p>
       </div>
     </section>
+
+    <section class="privacy-band">
+      <div class="wrap split">
+        <div>
+          <p class="kicker">Data ownership &amp; privacy</p>
+          <h2>Photos, video and audio stay on your school’s server.</h2>
+        </div>
+        <div>
+          <p>Nothing is uploaded to a third-party cloud. Screen recording and desk cameras are optional per exam, and live speech transcription is off by default.</p>
+          <p>Automatic media deletion is <strong>off by default</strong> until your administrator configures a retention window, previews the plan and applies it — preserving final grades and review history.</p>
+          <a href="/docs/privacy">Read Data and privacy →</a>
+        </div>
+      </div>
+    </section>
+
     <section class="capacity">
       <div class="wrap split">
-        <div><p class="kicker">Planning a class</p><h2>How many students can take an exam together?</h2></div>
+        <div><p class="kicker">Planning a class</p><h2>Measured capacity — with the test conditions stated</h2></div>
         <div>
-          <p>In a 30-second test with <strong>15 simulated students</strong>, the server processed all 450 scheduled camera samples. At 20 students, live analysis missed 53 of 600 samples. All recording clips arrived in both tests.</p>
-          <p>Those tests used one camera per student. Rehearse with your own hardware, exam length and camera settings before inviting a class.</p>
+          <p>In a 30-second single-host CPU test with <strong>15 simulated students</strong>, all 450 scheduled camera samples were processed; at 20 students, 53 of 600 live samples were missed while all recordings arrived. <strong>Those synthetic frames contained no human faces</strong>, so periodic identity matching and speech transcription did not load the CPU.</p>
+          <p>Adaptive sampling (1–6 s under load) and 960 px frame caps reduce bandwidth and queuing, but classroom capacity still requires a rehearsal with real cameras, faces and your own server.</p>
           <a href="/docs/performance">Read the test results →</a>
         </div>
       </div>

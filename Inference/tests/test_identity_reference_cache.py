@@ -27,3 +27,37 @@ class ReferenceCache(unittest.TestCase):
         self.assertEqual(deepface.represent.call_count, 65)
         analyzer._reference(b'old photo')
         self.assertEqual(deepface.represent.call_count, 66)
+
+    def test_compare_downscales_large_frames_and_catches_typed_spoof_exception(self):
+        class FakeSpoofDetected(Exception):
+            pass
+
+        deepface = Mock()
+        deepface.represent.return_value = [{'embedding': [1.0, 0.0], 'facial_area': {'w': 100, 'h': 100}}]
+        exceptions = types.ModuleType('deepface.modules.exceptions')
+        exceptions.SpoofDetected = FakeSpoofDetected
+        modules = types.ModuleType('deepface.modules')
+        modules.exceptions = exceptions
+        spec = importlib.util.spec_from_file_location('isolated_identity_spoof', Path(__file__).parents[1] / 'models/identity_analyzer.py')
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict('sys.modules', {
+            'deepface': types.SimpleNamespace(DeepFace=deepface),
+            'deepface.modules': modules,
+            'deepface.modules.exceptions': exceptions,
+        }):
+            spec.loader.exec_module(module)
+        with patch.object(module.IdentityAnalyzer, '_warmup'):
+            analyzer = module.IdentityAnalyzer(model_name='test')
+        big = numpy.zeros((1080, 1920, 3), dtype=numpy.uint8)
+        prepared = analyzer._prepare_image(big)
+        self.assertEqual(prepared.shape[:2], (360, 640))
+
+        analyzer._reference = lambda _: [{'embedding': [1.0, 0.0]}]
+        deepface.represent.side_effect = FakeSpoofDetected("spoof")
+        result = analyzer.compare(b'ref', big)
+        self.assertEqual(result['reason'], 'spoof_suspected')
+        self.assertFalse(result['match'])
+        deepface.represent.side_effect = None
+        deepface.represent.return_value = [{'embedding': [1.0, 0.0], 'facial_area': {'w': 100, 'h': 100}}]
+        self.assertTrue(analyzer.compare(b'ref', big)['match'])
+        self.assertEqual(deepface.represent.call_args.kwargs['img_path'].shape[:2], (360, 640))

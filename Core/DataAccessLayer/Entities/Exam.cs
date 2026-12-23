@@ -23,6 +23,8 @@ public class Exam
     public bool AllowDigitalScratchpad { get; set; }
     public bool AllowSpeech { get; set; }
     public bool FlagHeadMovement { get; set; } = true;
+    public bool ShuffleQuestions { get; set; }
+    public bool ShuffleOptions { get; set; }
     public string AllowedObjectsJson { get; set; } = "[]";
 
 

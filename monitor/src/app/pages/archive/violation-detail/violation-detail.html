@@ -140,6 +140,9 @@
               ></div>
             </div>
           </div>
+          <p *ngIf="isClientReported(currentViolation)" role="note">
+            Reported by the student desktop client (unverified). A modified client can omit or forge these notices; verify against recordings.
+          </p>
 
           <p *ngIf="review.error" role="alert">
             {{ review.error }}

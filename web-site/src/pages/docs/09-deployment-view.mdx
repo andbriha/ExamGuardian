@@ -52,7 +52,7 @@ A normal stop never uses `down --volumes`. Existing `proctoring_*` installations
 
 ## Development services and automatic documentation
 
-In DEV, `prepare_images` prepares the shared image volume before the API starts. The .NET SDK watcher runs as UID 0 with capabilities dropped. Inference runs as UID 1654. The helper gives both processes access through the owner and group permissions on the shared directories. It exits after setup. Inference mounts source directories separately so Docker can attach writable state and shared images alongside read-only recordings. Nginx waits for Inference readiness.
+In DEV, `prepare_images` prepares the shared image volume before the API starts. The .NET SDK watcher runs as UID 0 with capabilities dropped. Inference runs as UID 1654. The helper gives both processes access through the owner and group permissions on the shared directories. It exits after setup. Inference mounts source directories separately so Docker can attach writable state and shared images alongside read-only recordings. Nginx starts without waiting on Inference readiness so exam access and grading remain available even if AI models are still loading or restarting.
 
 Core uses `dotnet watch`, Inference reloads Python modules and Angular runs its development server. Source edits update the corresponding service without rebuilding the complete stack. Dependency changes rebuild the affected image.
 
@@ -74,7 +74,7 @@ The release process should use reviewed build manifests and matching installers.
 
 PostgreSQL stores accounts, exam snapshots, answers, outcomes and review history. Camera/screen files and their timing/hash sidecars use media storage. AI previews, reference snapshots and event images use shared image storage; its durable outbox and challenge state use SQLite. Each environment owns its storage.
 
-A complete checkpoint needs PostgreSQL, media and online SQLite snapshots with checksums. The current `scripts/Backup.ps1` invokes the legacy default Compose project; it must not be assumed to back up the new profiles unchanged. See the [operational limitation](/start#existing-data-and-backups). Restore verifies integrity and creates an isolated target; switching the working deployment is a separate operation. Retention remains disabled until an administrator configures a period, previews the plan and applies it. Only old finished/reviewed attempts qualify; media expiration preserves answers, scores and decision history.
+A complete checkpoint captures PostgreSQL, media volumes, shared images, `credential_keys` and online SQLite snapshots with SHA-256 checksums. Use `scripts/Backup.ps1 -Destination <dir> -ProjectName examguardian-production -EnvFile .env.production -ComposeFile compose.base.yml,compose.production.yml` on Windows or `scripts/backup.sh --production <dir>` and `scripts/restore-checkpoint.sh <backup_dir> <restore_dir> [port]` on Linux. See [Backups and rollback](/start#existing-data-backups-and-rollback). Restore verifies integrity and creates an isolated target; switching the working deployment is a separate operation. Retention remains disabled until an administrator configures a period, previews the plan and applies it. Only old finished/reviewed attempts qualify; media expiration preserves answers, scores and decision history.
 
 ### Verify recorded review after deployment
 
@@ -92,7 +92,7 @@ The paths below are container paths in `compose.base.yml`. Keep the volume ident
 4. Open the monitor as the examiner. Compare timestamps across views. A pending job with no progress calls for checking Inference logs, mount paths and permissions. A Partial delivery calls for checking the upload queue, indices and time coverage first.
 5. Verify that a fresh login can retrieve historical evidence after a controlled service restart. Check the deployment's retention settings before interpreting an expired file as an upload failure.
 
-Before upgrading, back up the database, videos, inference data and credential keys. The schema changes for this branch include `ListeningAndMultipleAnswers`, `InteractiveQuestions` and `DeskCameraPolicy`. Apply migrations in order through the documented deployment workflow. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
+Before upgrading, back up the database, videos, inference data and credential keys. Recent schema migrations include `ListeningAndMultipleAnswers`, `InteractiveQuestions`, `DeskCameraPolicy`, `DeadlockRecoveryAndOverrides` and `SprintBSecurityShufflingAndOutages`. Apply migrations in order through the documented deployment workflow. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
 
 ## Verifying environment isolation
 

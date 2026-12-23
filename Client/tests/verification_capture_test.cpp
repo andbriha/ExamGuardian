@@ -96,6 +96,21 @@ private slots:
         QTest::qWait(550);
         QCOMPARE(frames.count(), count);
     }
+    void audioClockResetsAfterDriverGapAndIgnoresSmallJitter() {
+        bool jumped = true;
+        // Normal jitter (+0.3s) keeps sample-based timing continuous.
+        QCOMPARE(AudioCapture::resolveBatchSamples(0, 16000, 5, 5300, 0.0, &jumped), qint64(0));
+        QVERIFY(!jumped);
+        // 3.05s audio driver stall advances timestamp cleanly by 3 seconds.
+        QCOMPARE(AudioCapture::resolveBatchSamples(80000, 16000, 5, 13050, 0.0, &jumped), qint64(128000));
+        QVERIFY(jumped);
+        // Buffered catch-up audio already waiting in queue must not look like a drop.
+        QCOMPARE(AudioCapture::resolveBatchSamples(0, 16000, 5, 10000, 5.0, &jumped), qint64(0));
+        QVERIFY(!jumped);
+        // Negative clock drift never moves timestamps backwards.
+        QCOMPARE(AudioCapture::resolveBatchSamples(80000, 16000, 5, 9000, 0.0, &jumped), qint64(80000));
+        QVERIFY(!jumped);
+    }
     void noFramesBeforeChallengeOrAfterSuccess() {
         MediaValidator validator;
         QVideoSink sink;
