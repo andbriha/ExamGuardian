@@ -45,6 +45,9 @@ public class ExamSessionDto
     public string? IntegrityHistoryJson { get; set; }
     public string EvidenceStatus { get; set; } = "Pending";
     public bool AcceptedWithGap { get; set; }
+    public DateTime? ConsentAcceptedAtUtc { get; set; }
+    public string? ConsentPolicyVersion { get; set; }
+    public string? ConsentSummaryJson { get; set; }
     public string[] EnvironmentOverrides { get; set; } = [];
     public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 

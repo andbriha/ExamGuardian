@@ -55,12 +55,14 @@ public class UserService : IUserService
         return Map(user);
     }
 
-    public async Task<UserDto> UpdatePhotoAsync(Guid id, string photoUrl)
+    public async Task<UserDto> UpdatePhotoAsync(Guid id, string? photoUrl)
     {
         var user = await _users.GetByIdAsync(id)
             ?? throw new KeyNotFoundException($"User {id} was not found.");
 
         user.PhotoUrl = photoUrl;
+        if (photoUrl is null)
+            user.BioVector = null;
         _users.Update(user);
         await _users.SaveChangesAsync();
         return Map(user);
@@ -81,7 +83,8 @@ public class UserService : IUserService
         FullName = u.FullName,
         Login = u.Login,
         Role = u.Role,
-        Group = u.Group ?? "Default group",
+        Group = u.AnonymizedAt is not null ? null : (u.Group ?? "Default group"),
         PhotoUrl = u.PhotoUrl,
+        AnonymizedAt = u.AnonymizedAt,
     };
 }

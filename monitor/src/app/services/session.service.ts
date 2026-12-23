@@ -35,6 +35,8 @@ export interface ExamSessionDto {
   status: string;
   evidenceStatus: string;
   acceptedWithGap?: boolean;
+  consentAcceptedAtUtc?: string | null;
+  consentPolicyVersion?: string | null;
   integrityVerdict: string;
   integrityNotes?: string;
   integrityReviewedAt?: string;

@@ -53,6 +53,7 @@ public:
     Q_INVOKABLE double catalogTimeMs() const { return m_catalog.serverTimeMs(); }
     bool catalogLoading() const { return m_catalog.loading(); }
     Q_INVOKABLE void selectExam(int id);
+    Q_INVOKABLE void acceptConsent(const QString &policyVersion);
     Q_INVOKABLE void setAdmissionToken(const QString &token) { m_admissionToken = token; }
     Q_INVOKABLE bool configureServer(const QString &url);
     Q_INVOKABLE void noteAnswerEdit(int id) { if (durationSeconds() > 0) m_editTimes[QString::number(id)] = elapsedSeconds(); }
@@ -132,6 +133,8 @@ private:
     AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
+    bool m_consentAccepted = false;
+    QString m_consentPolicyVersion;
     QStringList m_environmentOverrides;
     QHash<QString,double> m_lastObservation;
     QString m_attemptToken;

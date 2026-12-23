@@ -28,6 +28,24 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         var exam = await db.Exams.Include(e => e.Questions).ThenInclude(q => q.Options).FirstOrDefaultAsync(e => e.Id == dto.ExamId)
             ?? throw new KeyNotFoundException("Exam not found.");
         if (student.Role != SystemRoles.Student) throw new InvalidOperationException("Student access required.");
+        if (student.AnonymizedAt is not null) throw new InvalidOperationException("This account has been anonymized.");
+        if (dto.ConsentAccepted == false)
+            throw new ArgumentException("Explicit privacy and recording consent is required before starting the exam.");
+        string? consentPolicyVersion = null;
+        if (dto.ConsentAccepted == true)
+        {
+            var rawVersion = dto.ConsentPolicyVersion?.Trim();
+            if (!string.IsNullOrEmpty(rawVersion))
+            {
+                if (rawVersion.Length > 64 || rawVersion.Any(char.IsControl))
+                    throw new ArgumentException("Invalid consent policy version.");
+                consentPolicyVersion = rawVersion;
+            }
+            else
+            {
+                consentPolicyVersion = "2026-12-v1";
+            }
+        }
         if (!string.IsNullOrWhiteSpace(exam.AllowedGroup) && exam.AllowedGroup != student.Group)
             throw new InvalidOperationException("This exam is not assigned to your group.");
         if (await db.Sessions.AnyAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && s.IntegrityVerdict == ExamSession.Retake))
@@ -60,6 +78,12 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 CorrectiveGlassesAllowed = exam.GlassesStudentIds.Contains(student.Id),
                 PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = scheduledEnd, AdmissionId = dto.AdmissionId,
                 ExamSnapshotJson = SessionSnapshot.Create(exam), LastSeenAt = now };
+            if (dto.ConsentAccepted == true)
+            {
+                session.ConsentAcceptedAtUtc = now;
+                session.ConsentPolicyVersion = consentPolicyVersion;
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!);
+            }
             if (activeOverride is not null)
             {
                 session.IntegrityHistoryJson = JsonSerializer.Serialize(new[]
@@ -85,6 +109,12 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             history.Add(new { verdict = "Resumed", at = now, approvedInterruption, lastSeenAt = session.LastSeenAt,
                               lastCameraAt = session.LastAnalysisAt, lastAudioAt = session.LastAudioAt });
             session.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+            if (session.ConsentAcceptedAtUtc is null && dto.ConsentAccepted == true)
+            {
+                session.ConsentAcceptedAtUtc = now;
+                session.ConsentPolicyVersion = consentPolicyVersion;
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!);
+            }
         }
         session.LastSeenAt = now;
         session.ActiveClientId = Guid.NewGuid().ToString("N");
@@ -106,6 +136,20 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         startedDto.EnvironmentOverrides = overrideScopes;
         return startedDto;
     }
+
+    private static string BuildConsentSummaryJson(Exam exam, string policyVersion) =>
+        JsonSerializer.Serialize(new
+        {
+            policyVersion,
+            biometricVerification = true,
+            faceCameraAndMicrophone = true,
+            screenRecording = exam.RecordScreen,
+            deskCamera = exam.RequireDeskCamera,
+            questionActivityLog = exam.RecordQuestionActivity,
+            gazeEstimation = exam.EstimateGaze,
+            speechAllowed = exam.AllowSpeech,
+            disconnectPolicy = exam.DisconnectPolicy
+        });
 
     private Task<EnvironmentOverride?> ActiveOverrideAsync(int examId, Guid studentId) =>
         db.EnvironmentOverrides.AsNoTracking()

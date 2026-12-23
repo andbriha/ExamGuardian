@@ -13,6 +13,7 @@ namespace DataAccessLayer.Data
         public DbSet<Exam> Exams => Set<Exam>();
         public DbSet<ExamSession> Sessions => Set<ExamSession>();
         public DbSet<EnvironmentOverride> EnvironmentOverrides => Set<EnvironmentOverride>();
+        public DbSet<DataAccessLog> DataAccessLogs => Set<DataAccessLog>();
         public DbSet<ViolationAlert> Violations => Set<ViolationAlert>();
         public DbSet<QuestionAudio> QuestionAudio => Set<QuestionAudio>();
         public DbSet<Question> Questions => Set<Question>();
@@ -42,6 +43,17 @@ namespace DataAccessLayer.Data
                 entity.Property(o => o.ControlsJson).IsRequired();
                 entity.HasOne(o => o.Exam).WithMany().HasForeignKey(o => o.ExamId).OnDelete(DeleteBehavior.Cascade);
                 entity.HasOne(o => o.Student).WithMany().HasForeignKey(o => o.StudentId).OnDelete(DeleteBehavior.Restrict);
+            });
+            modelBuilder.Entity<DataAccessLog>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ActorRole).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.Action).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.Resource).HasMaxLength(256);
+                entity.Property(e => e.IpAddress).HasMaxLength(64);
+                entity.HasIndex(e => e.OccurredAtUtc);
+                entity.HasIndex(e => e.SubjectStudentId);
+                entity.HasIndex(e => new { e.SubjectStudentId, e.OccurredAtUtc });
             });
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
         }

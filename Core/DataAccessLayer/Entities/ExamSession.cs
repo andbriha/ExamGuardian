@@ -90,6 +90,9 @@ public class ExamSession
     public string? IntegrityHistoryJson { get; set; }
     public long EvidenceRevision { get; set; }
     public string EvidenceStatus { get; set; } = "Pending";
+    public DateTime? ConsentAcceptedAtUtc { get; set; }
+    public string? ConsentPolicyVersion { get; set; }
+    public string? ConsentSummaryJson { get; set; }
 
 
     public virtual User Student { get; set; } = null!;

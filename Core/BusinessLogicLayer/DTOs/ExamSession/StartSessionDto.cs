@@ -9,6 +9,8 @@ public class StartSessionDto
     public int QuestionFormatVersion { get; set; }
     public int ExamId { get; set; }
     public string AdmissionToken { get; set; } = "";
+    public bool? ConsentAccepted { get; set; }
+    public string? ConsentPolicyVersion { get; set; }
     [JsonIgnore] public string LoginSession { get; set; } = "";
     [JsonIgnore] public string? CurrentClientId { get; set; }
     public string AdmissionId { get; set; } = "";

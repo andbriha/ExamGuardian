@@ -3,6 +3,7 @@ using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using Core.Attributes;
 using Core.Security;
+using Core.Services.Privacy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,11 +16,13 @@ public class ViolationsController : ControllerBase
 {
     private readonly IViolationAlertService _violationService;
     private readonly SessionAccess _access;
+    private readonly DataAccessAuditService _audit;
 
-    public ViolationsController(IViolationAlertService violationService, SessionAccess access)
+    public ViolationsController(IViolationAlertService violationService, SessionAccess access, DataAccessAuditService audit)
     {
         _violationService = violationService;
         _access = access;
+        _audit = audit;
     }
 
     // FastAPI надсилає алерт — захищено API-ключем (не JWT)
@@ -103,12 +106,18 @@ public class ViolationsController : ControllerBase
     [HttpGet("evidence/{eventId:guid}"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Evidence(Guid eventId, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
-        var v = await db.Violations.FirstOrDefaultAsync(v => v.EventId == eventId);
+        var v = await db.Violations.AsNoTracking()
+            .Where(x => x.EventId == eventId)
+            .Select(x => new { x.ExamSessionId, x.Session.StudentId })
+            .FirstOrDefaultAsync();
         if (v is null || !await _access.CanReadAsync(User, v.ExamSessionId)) return NotFound();
         var root = Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
         if (string.IsNullOrWhiteSpace(root)) return NotFound();
         var path = Path.Combine(root, "evidence", eventId + ".jpg");
-        return System.IO.File.Exists(path) ? PhysicalFile(path, "image/jpeg") : NotFound();
+        if (!System.IO.File.Exists(path)) return NotFound();
+        await _audit.RecordAsync(User, "EvidenceFrameViewed", subjectStudentId: v.StudentId, sessionId: v.ExamSessionId,
+            resource: $"eventId={eventId}", ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
+        return PhysicalFile(path, "image/jpeg");
     }
 
     [HttpPatch("{id:int}/review")]
