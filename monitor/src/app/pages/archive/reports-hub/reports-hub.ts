@@ -45,6 +45,7 @@ export class ReportsHubComponent implements OnInit {
   reviewSaving = false;
   needsRecordingCheck = false;
   recordingChecked = false;
+  acceptIncompleteEvidence = false;
   reviewVerdict = '';
   reviewNotes = '';
   reviewError = '';
@@ -55,6 +56,9 @@ export class ReportsHubComponent implements OnInit {
     notes?: string;
     reviewerId?: string;
     approvedInterruption?: boolean;
+    acceptedWithGap?: boolean;
+    scopes?: string[];
+    priorStatus?: string;
     lastSeenAt?: string;
     lastCameraAt?: string;
     lastAudioAt?: string;
@@ -158,7 +162,7 @@ export class ReportsHubComponent implements OnInit {
     if (this.reviewSaving || this.reviewLoading) return;
     this.reviewSuccess = '';
     const sameAttempt = this.review?.id === Number(id);
-    this.needsRecordingCheck = this.recordingChecked = false;
+    this.needsRecordingCheck = this.recordingChecked = this.acceptIncompleteEvidence = false;
     if (!sameAttempt) {
       this.reviewNotes = '';
       this.reviewVerdict = '';
@@ -228,6 +232,25 @@ export class ReportsHubComponent implements OnInit {
   get hasResumed(): boolean {
     return this.reviewHistory.some((entry) => entry.verdict === 'Resumed');
   }
+  get hasUnresolvedInterruption(): boolean {
+    return this.reviewHistory.some((entry) => entry.verdict === 'InterruptionUnresolved');
+  }
+  get hasLateEvidenceAfterVerdict(): boolean {
+    const s = this.review;
+    if (!s || !['Accepted', 'Rejected', 'Retake'].includes(s.integrityVerdict)) return false;
+    const finalizedAt = this.reviewHistory.find((entry) =>
+      ['Accepted', 'Rejected', 'Retake'].includes(entry.verdict)
+    )?.at;
+    const baseline = finalizedAt ? Date.parse(finalizedAt) : Date.parse(s.integrityReviewedAt || '');
+    return this.reviewHistory.some((entry) => {
+      if (entry.verdict !== 'LateEvidenceReceived') return false;
+      const at = Date.parse(entry.at);
+      return Number.isFinite(baseline) && Number.isFinite(at) ? at >= baseline : true;
+    });
+  }
+  get hasIncompleteEvidence(): boolean {
+    return !!this.review && !['Delivered', 'Expired'].includes(this.review.evidenceStatus);
+  }
 
   reviewBlock(verdict: string): string {
     if (!['Accepted', 'Rejected', 'Inconclusive', 'Retake'].includes(verdict))
@@ -245,13 +268,16 @@ export class ReportsHubComponent implements OnInit {
       return 'Confirm the recording check.';
     if (s?.integrityVerdict === 'Retake') return 'Access to this exam is already closed.';
     if (!s?.isFinished) return 'Finish the attempt first.';
-    if (verdict === 'Accepted' && s.evidenceStatus !== 'Delivered')
-      return 'Wait for complete evidence delivery or select Insufficient evidence.';
+    if (verdict === 'Accepted' && s.evidenceStatus === 'Expired')
+      return 'Evidence expired before review and cannot be accepted.';
+    if (verdict === 'Accepted' && this.hasIncompleteEvidence && !this.acceptIncompleteEvidence)
+      return 'Evidence delivery is incomplete. Confirm accepting a documented recording gap or select Insufficient evidence.';
+    const blockingPending = s.blockingPendingObservationCount ?? s.pendingObservationCount ?? 0;
     if (
       verdict === 'Accepted' &&
-      (s.pendingObservationCount ?? 0) + (s.confirmedObservationCount ?? 0) > 0
+      blockingPending + (s.confirmedObservationCount ?? 0) > 0
     )
-      return 'Review all signals: acceptance requires Recognition error or Event occurred without a violation decisions.';
+      return 'Review all warning and intervention signals: acceptance requires Recognition error or Event occurred without a violation decisions.';
     if (verdict === 'Rejected' && !(s.confirmedObservationCount! > 0))
       return 'First confirm at least one signal in the session evidence.';
     return '';
@@ -273,6 +299,7 @@ export class ReportsHubComponent implements OnInit {
         this.reviewNotes.trim(),
         this.review.reviewVersion,
         this.recordingChecked,
+        this.acceptIncompleteEvidence,
       )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

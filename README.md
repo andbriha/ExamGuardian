@@ -2,7 +2,7 @@
 
 **ExamGuardian is an open-source platform for running and supervising online exams.** A teacher sets up an exam in a browser. Students take it in a desktop app. The school or university hosts the system and keeps the recordings on its own servers.
 
-[**Visit website**](https://andbriha.github.io/ExamGuardian/) · [Try a practice exam](web-site/src/pages/docs/first-run.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Install the system](web-site/src/pages/start/index.mdx)
+[**Visit website**](https://andbriha.github.io/ExamGuardian/) · [Why & limits](web-site/src/pages/why.mdx) · [Data & privacy](web-site/src/pages/docs/privacy.mdx) · [Teacher guide](web-site/src/pages/guide/index.mdx) · [Install the system](web-site/src/pages/start/index.mdx)
 
 ## What does an exam look like?
 
@@ -19,7 +19,7 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 
 ## How many students can take an exam together?
 
-In a short test, **15 simulated students** took the exam at the same time with full camera sampling. Six groups of 15 also ran one after another without a restart. Capacity depends on the equipment, recording settings and network. Run a practice exam with your class before using the system for grades.
+In a short synthetic CPU test, **15 simulated students** took the exam at the same time with full camera sampling, and six groups of 15 ran back to back without a restart. **Those synthetic frames contained no human faces**, so periodic identity matching and speech transcription did not load the CPU. Capacity with real participants depends on equipment, recording settings and network; adaptive sampling (`1–6 s`) and 960 px frame caps reduce load, but a real-camera rehearsal is still required before graded use.
 
 [See the test results](#classroom-test-results) · [See how interruptions are handled](#what-if-something-goes-wrong)
 
@@ -35,10 +35,10 @@ A phone can be missed, and an ordinary object can be flagged by mistake. [Camera
 
 | Situation | What happens |
 |---|---|
-| The internet drops but the app stays open | The app keeps a local answer draft and records clips while capture and disk space are available. It retries delivery after reconnection. Core grades the answers received by the deadline. |
-| The computer loses power or the app closes | The student can explain the interruption and attach a photo. The teacher can allow one continuation or close access to that exam. The original deadline still applies. |
-| A recording arrives late | The teacher can see incomplete delivery after submission. Late evidence can reopen the review. A delivered file still needs to be checked for a usable image. |
-| The camera shows no face or more than one | Background review can flag intervals in uploaded camera clips. The teacher checks the recording alongside the student’s explanation. |
+| The internet drops but the app stays open | The app keeps a local answer draft and queues clips locally with backoff and jitter. Near the deadline, the exam's frozen reconnection policy applies: **Strict** (server-saved answers only), **Balanced** (teacher reviews late edits with an unverified-time warning within 5 min), or **Lenient** (one 1–15 min teacher-approved extension). |
+| The computer loses power or the app closes | The student can explain the interruption and attach a photo. The teacher can approve continuation or close access to that exam. If the deadline passes before the teacher responds, Core preserves and scores server-saved answers into `UnderReview` instead of discarding them. |
+| A recording arrives late or has a technical gap | The teacher sees incomplete delivery after submission and can accept a documented technical gap (`AcceptedWithGap`) with a written reason. Once a final verdict (`Accepted`, `Rejected`, `Retake`) is recorded, late evidence is logged in history (`LateEvidenceReceived`) without silently reopening the grade. |
+| The camera shows no face or more than one | Sliding-window live checks and VFR-accurate background recording review flag intervals for human inspection. The teacher checks the recording alongside the student’s explanation. |
 
 [Read the recovery tests](web-site/reference/performance.md#back-to-back-exams-and-recovery) · [See what AI can detect](Inference/OBSERVATION_WORKFLOW.md)
 

@@ -1,4 +1,5 @@
 #include "media_validator.h"
+#include "camera_policy.h"
 #include <QTimer>
 #include <QVideoFrame>
 #include <QDebug>
@@ -13,11 +14,7 @@ MediaValidator::MediaValidator(QObject *parent) : QObject(parent) {
 }
 
 bool MediaValidator::isVirtualCamera(const QString &cameraName) {
-    QString name = cameraName.toLower();
-    QStringList blacklist = {"obs", "virtual", "manycam", "splitcam", "snap camera", "xsplit", "droidcam"};
-    for (const QString &bad : blacklist)
-        if (name.contains(bad)) return true;
-    return false;
+    return isRestrictedCamera(cameraName);
 }
 
 QString MediaValidator::translateTask(const QString &task) {

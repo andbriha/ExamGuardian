@@ -55,6 +55,10 @@ def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_sessio
         for (old_id,) in expired:
             (references / (old_id + ".jpg")).unlink(missing_ok=True)
         db.execute("DELETE FROM challenges WHERE expires < ?", (time.time() - 300,))
+        prior = db.execute("SELECT id FROM challenges WHERE student=? AND used=0", (student_id,)).fetchall()
+        for (old_id,) in prior:
+            (references / (old_id + ".jpg")).unlink(missing_ok=True)
+        db.execute("DELETE FROM challenges WHERE student=? AND used=0", (student_id,))
         db.execute("DELETE FROM challenge_frames WHERE challenge NOT IN (SELECT id FROM challenges)")
         db.execute(
             "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase,lobby_start,login_session) VALUES (?,?,?,?,?,?,?,?,?)",

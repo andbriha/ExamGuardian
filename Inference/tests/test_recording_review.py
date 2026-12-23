@@ -1,11 +1,14 @@
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from core.recording_review import inspect_clip, process_job
+import cv2
+
+from core.recording_review import _pending_jobs, inspect_clip, process_job
 
 
 class CameraReviewTests(unittest.TestCase):
@@ -89,3 +92,43 @@ class CameraReviewTests(unittest.TestCase):
                 process_job(job, Path(folder), Mock(), stopped)
             self.assertFalse(job.exists())
             self.assertEqual(json.loads(job.with_suffix(".json").read_text())["status"], "unavailable")
+
+    @patch("core.recording_review.cv2.VideoCapture")
+    def test_vfr_clip_uses_pos_msec_without_drifting_timestamps(self, capture):
+        video = capture.return_value
+        video.isOpened.return_value = True
+        # First 5s at 30 fps (150 frames), next 5s at 15 fps (75 frames).
+        timestamps = [i * (1000.0 / 30.0) for i in range(150)]
+        timestamps += [5000.0 + i * (1000.0 / 15.0) for i in range(75)]
+        state = {"idx": -1}
+
+        def grab():
+            state["idx"] += 1
+            return state["idx"] < len(timestamps)
+
+        def get(prop):
+            if prop == cv2.CAP_PROP_FPS:
+                return 30.0
+            if prop == cv2.CAP_PROP_POS_MSEC:
+                return timestamps[state["idx"]] if 0 <= state["idx"] < len(timestamps) else 0.0
+            return 0.0
+
+        video.grab.side_effect = grab
+        video.get.side_effect = get
+        video.retrieve.side_effect = lambda: (True, timestamps[state["idx"]] / 1000.0)
+        detector = Mock()
+        detector.detect.side_effect = lambda sec: {"violations": [{"type": "cell phone"}] if 7.5 <= sec < 9.5 else []}
+        report = inspect_clip("vfr.mp4", 10.0, None, threading.Event(), desk_detector=detector)
+        self.assertEqual(report["status"], "review")
+        self.assertEqual(report["intervals"], [{"start": 8, "end": 10, "reason": "cell_phone"}])
+
+    def test_pending_jobs_prioritize_desk_clips_before_face_clips(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            cam_old = root / "1-1.pending"
+            desk_new = root / "1-desk-1.pending"
+            cam_old.write_text("5")
+            desk_new.write_text("5")
+            os.utime(cam_old, (100, 100))
+            os.utime(desk_new, (200, 200))
+            self.assertEqual([p.name for p in _pending_jobs(root)], ["1-desk-1.pending", "1-1.pending"])

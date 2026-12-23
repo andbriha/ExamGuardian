@@ -57,4 +57,12 @@ describe('Alert queue', () => {
     queue.setRoster([]);
     expect(queue.alerts()).toEqual([]);
   });
+
+  it('passes examId to getUnreviewed when set', () => {
+    const {getUnreviewed, queue} = setup();
+    getUnreviewed.and.returnValue(of([observations[0]]));
+    queue.setExamId(42);
+    queue.refresh();
+    expect(getUnreviewed).toHaveBeenCalledWith(42);
+  });
 });

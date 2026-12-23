@@ -2,11 +2,12 @@ using System.Security.Claims;
 using System.Text.Json;
 using Core.Security;
 using DataAccessLayer.Data;
+using DataAccessLayer.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Core.Services.Recordings;
 
-public enum RecordingOutcome { Saved, Invalid, Forbidden, Conflict, InspectorUnavailable }
+public enum RecordingOutcome { Saved, Invalid, Forbidden, Conflict, InspectorUnavailable, StorageLow }
 
 public sealed record RecordingResult(RecordingOutcome Outcome, object? Body = null);
 
@@ -16,11 +17,22 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         ClaimsPrincipal user, string? token, int sessionId, int chunkIndex, IFormFile file,
         string stream, double? startOffsetSeconds, double? durationSeconds, CancellationToken ct)
     {
-        if (stream is "desk" or "screen")
-        {
-            var attempt = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
-            if (attempt == null || !(stream == "desk" ? attempt.RequiresDeskCamera() : attempt.RecordsScreen())) return new(RecordingOutcome.Forbidden);
-        }
+        if (!await access.CanCommandAsync(user, sessionId, token, evidence: true))
+            return new(RecordingOutcome.Forbidden);
+        var attempt = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId, ct);
+        if (attempt is null) return new(RecordingOutcome.Forbidden);
+        if (attempt.EvidenceStatus == "Expired")
+            return new(RecordingOutcome.Invalid, new { message = "Evidence retention period has expired." });
+        if ((stream == "desk" && !attempt.RequiresDeskCamera()) || (stream == "screen" && !attempt.RecordsScreen()))
+            return new(RecordingOutcome.Forbidden);
+        var elapsed = Math.Max(0, ((attempt.EndTime ?? DateTime.UtcNow) - attempt.StartTime).TotalSeconds);
+        var maxChunkIndex = Math.Min(2048, (int)Math.Ceiling(elapsed / 5.0) + 12);
+        if (chunkIndex > maxChunkIndex)
+            return new(RecordingOutcome.Invalid, new { message = "Chunk index exceeds elapsed attempt duration." });
+        if (startOffsetSeconds is double offset && offset > elapsed + 30)
+            return new(RecordingOutcome.Invalid, new { message = "Chunk offset exceeds elapsed attempt duration." });
+        if (!storage.HasSufficientDiskSpace(file.Length))
+            return new(RecordingOutcome.StorageLow, new { message = "Server storage is low. Recording upload paused." });
         var path = storage.ChunkPath(sessionId, chunkIndex, stream);
         if (stream == "camera") path = storage.LegacyCameraPath(sessionId, chunkIndex) ?? path;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -49,8 +61,18 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
             {
                 var session = await db.Sessions.FindAsync(sessionId);
                 session!.EvidenceRevision++;
-                session.EvidenceStatus = "Pending";
-                session.ReopenReview();
+                if (session.IsFinalizedVerdict)
+                {
+                    // Preserve EvidenceStatus and AcceptedWithGap so late uploads never silently remove
+                    // an already-accepted attempt from LMS grade export.
+                    AppendLateRecordingHistory(session, $"Late {stream} recording clip #{chunkIndex} uploaded after verdict {session.IntegrityVerdict}.");
+                }
+                else
+                {
+                    session.EvidenceStatus = "Pending";
+                    session.AcceptedWithGap = false;
+                    session.ReopenReview();
+                }
                 await db.SaveChangesAsync();
             }
             if (stream is "camera" or "desk") RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream);
@@ -95,11 +117,31 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (requiresDesk) counts["desk"] = manifest["desk"];
         var normalized = JsonSerializer.Serialize(counts);
         var status = complete ? "Delivered" : "Partial";
-        if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status) session.ReopenReview();
-        session.EvidenceManifestJson = normalized;
-        session.EvidenceStatus = status;
+        if (session.IsFinalizedVerdict)
+        {
+            if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status)
+            {
+                AppendLateRecordingHistory(session, $"Late recording manifest ({status}) received after verdict {session.IntegrityVerdict}.");
+                session.EvidenceRevision++;
+                session.EvidenceManifestJson = normalized;
+            }
+        }
+        else
+        {
+            if (session.EvidenceManifestJson != normalized || session.EvidenceStatus != status)
+                session.ReopenReview();
+            session.EvidenceManifestJson = normalized;
+            session.EvidenceStatus = status;
+        }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return new(RecordingOutcome.Saved, new { status = session.EvidenceStatus, sessionId });
+    }
+
+    private static void AppendLateRecordingHistory(ExamSession session, string detail)
+    {
+        var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? [];
+        history.Add(new { verdict = "LateEvidenceReceived", at = DateTime.UtcNow, source = "recording", notes = detail });
+        session.IntegrityHistoryJson = JsonSerializer.Serialize(history);
     }
 }

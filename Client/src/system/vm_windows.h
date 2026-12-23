@@ -6,8 +6,6 @@ struct WindowsVmEvidence {
     bool devices = false;
     bool drivers = false;
     bool services = false;
-    bool activeRuntime = false;
-    bool runtimeProbeFailed = false;
     QStringList details;
 };
 

@@ -1,10 +1,11 @@
 #include "vm_windows.h"
-#include "virtualization_runtime.h"
+#include "smbios_parser.h"
+
 #include <QByteArray>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <setupapi.h>
-#include <tlhelp32.h>
+
 #include <vector>
 
 namespace {
@@ -30,13 +31,10 @@ WindowsVmEvidence collectWindowsVmEvidence() {
     if (size > 8 && size <= 1024 * 1024) {
         QByteArray data(size, '\0');
         if (GetSystemFirmwareTable(rawSmbios, 0, data.data(), size) == size) {
-            data = data.toLower();
-            for (const auto *vendor : {"vmware", "virtualbox", "innotek", "qemu", "bochs", "parallels", "virtual machine", "xen"}) {
-                if (data.contains(vendor)) {
-                    result.firmware = true;
-                    result.details << QString("[SMBIOS guest marker: %1]").arg(vendor);
-                    break;
-                }
+            const QString vendor = detectSmbiosGuestVendor(data);
+            if (!vendor.isEmpty()) {
+                result.firmware = true;
+                result.details << QString("[SMBIOS guest marker: %1]").arg(vendor);
             }
         } else result.details << "[SMBIOS probe unavailable]";
     } else result.details << "[SMBIOS probe unavailable]";
@@ -64,27 +62,7 @@ WindowsVmEvidence collectWindowsVmEvidence() {
         SetupDiDestroyDeviceInfoList(devices);
     } else result.details << "[Hardware enumeration unavailable]";
 
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) {
-        result.runtimeProbeFailed = true;
-        result.details << "[Runtime process enumeration unavailable]";
-    } else {
-        PROCESSENTRY32W entry{}; entry.dwSize = sizeof(entry);
-        if (Process32FirstW(snapshot, &entry)) {
-            do {
-                const QString name = QString::fromWCharArray(entry.szExeFile);
-                if (isVirtualizationRuntimeProcess(name)) {
-                    result.activeRuntime = true;
-                    const auto detail = QString("[Active virtualization/container process: %1]").arg(name);
-                    if (!result.details.contains(detail)) result.details << detail;
-                }
-            } while (Process32NextW(snapshot, &entry));
-            if (GetLastError() != ERROR_NO_MORE_FILES) result.runtimeProbeFailed = true;
-        } else result.runtimeProbeFailed = true;
-        CloseHandle(snapshot);
-    }
-
-    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE);
+    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
     if (manager) {
         for (const auto *name : {L"VBoxGuest", L"VBoxSF", L"vmmouse", L"vmhgfs", L"xenevtchn", L"xenbus"}) {
             if (runningService(manager, name)) {
@@ -98,32 +76,8 @@ WindowsVmEvidence collectWindowsVmEvidence() {
                 result.details << QString("[Running guest service: %1]").arg(QString::fromWCharArray(name));
             }
         }
-        DWORD needed = 0, count = 0, resume = 0;
-        // Include per-user WSL services; their suffix changes between logons.
-        std::vector<BYTE> buffer(64 * 1024);
-        bool more = false;
-        do {
-            const BOOL ok = EnumServicesStatusExW(manager, SC_ENUM_PROCESS_INFO, SERVICE_WIN32,
-                SERVICE_ACTIVE, buffer.data(), DWORD(buffer.size()), &needed, &count, &resume, nullptr);
-            const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
-            if (!ok && error != ERROR_MORE_DATA) { result.runtimeProbeFailed = true; break; }
-            const auto *entries = reinterpret_cast<const ENUM_SERVICE_STATUS_PROCESSW *>(buffer.data());
-            for (DWORD i = 0; i < count; ++i) {
-                const auto name = QString::fromWCharArray(entries[i].lpServiceName);
-                if (isVirtualizationRuntimeService(name)) {
-                    result.activeRuntime = true;
-                    result.details << QString("[Active virtualization/container service: %1]").arg(name);
-                }
-            }
-            more = !ok;
-            if (more && count == 0) {
-                if (buffer.size() >= 256 * 1024) { result.runtimeProbeFailed = true; break; }
-                buffer.resize(256 * 1024);
-            }
-        } while (more);
         CloseServiceHandle(manager);
-    } else { result.runtimeProbeFailed = true; result.details << "[Service probe unavailable]"; }
-    if (result.runtimeProbeFailed) result.details << "[Cannot confirm absence of active virtualization; admission blocked]";
+    }
 #endif
     return result;
 }

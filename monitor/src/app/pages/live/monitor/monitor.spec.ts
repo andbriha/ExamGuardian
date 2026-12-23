@@ -1,4 +1,5 @@
 import { of, Subject, throwError } from 'rxjs';
+import { liveRoster } from './live-roster';
 import { MonitorComponent } from './monitor';
 
 describe('Monitor session integrity', () => {
@@ -77,5 +78,52 @@ describe('Live recording selection', () => {
     expect(observations.observed).toBeFalse();
     expect(component.player.url).toBe('second');
     component.ngOnDestroy();
+  });
+});
+
+describe('Environment overrides', () => {
+  it('loads, grants, and revokes per-student overrides', () => {
+    const getEnvironmentOverrides = jasmine.createSpy().and.returnValue(of({
+      overrides: [{id: 1, examId: 5, studentId: 's1', studentName: 'Alice', studentLogin: 'alice',
+                   grantedBy: 't1', grantedAt: '2026-12-24T10:00:00Z', reason: 'Host VBS', scopes: ['vm']}],
+      students: [{id: 's1', fullName: 'Alice', login: 'alice', group: 'A'}]
+    }));
+    const grantEnvironmentOverride = jasmine.createSpy().and.returnValue(of({id: 2}));
+    const revokeEnvironmentOverride = jasmine.createSpy().and.returnValue(of(undefined));
+    const examApi = { getById: () => of({id: 5}), getEnvironmentOverrides, grantEnvironmentOverride, revokeEnvironmentOverride };
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const component = new MonitorComponent({} as never, examApi as never, api as never,
+      {getLiveAttempts: () => of([])} as never, {detectChanges: () => {}} as never);
+    component.examId = '5';
+    component.loadData();
+    expect(getEnvironmentOverrides).toHaveBeenCalledWith(5);
+    expect(component.overrides.length).toBe(1);
+    component.overrideStudentId = 's1';
+    component.overrideScopes.displays = true;
+    component.overrideReason = 'Lab workstation';
+    component.grantOverride();
+    expect(grantEnvironmentOverride).toHaveBeenCalledWith(5, 's1', ['displays'], 'Lab workstation');
+    component.revokeOverride('s1');
+    expect(revokeEnvironmentOverride).toHaveBeenCalledWith(5, 's1');
+    component.ngOnDestroy();
+  });
+});
+
+describe('Identity verification coverage status', () => {
+  it('formats periodic frontal identity re-check telemetry for device status', () => {
+    const now = Date.parse('2026-12-24T12:05:00Z');
+    const base = {
+      examId: 5, studentName: 'Alice', isFinished: false, evidenceStatus: 'Pending',
+      violationCount: 0, lastSeenAt: '2026-12-24T12:04:55Z', lastAnalysisAt: '2026-12-24T12:04:55Z',
+      lastAudioAt: null, score: null, pendingObservationCount: 0, confirmedObservationCount: 0,
+    };
+    const views = liveRoster([
+      { ...base, id: 1, studentId: 's1', lastIdentityVerifiedAt: '2026-12-24T12:04:15Z', identityChecksCount: 2 },
+      { ...base, id: 2, studentId: 's2', lastIdentityVerifiedAt: null, identityChecksCount: 1 },
+      { ...base, id: 3, studentId: 's3', lastIdentityVerifiedAt: null, identityChecksCount: 0 },
+    ], 5, now);
+    expect(views[0].identityStatus).toBe('Identity verified 45s ago (2 checks)');
+    expect(views[1].identityStatus).toBe('Identity check ran (1 check), no frontal match confirmed yet');
+    expect(views[2].identityStatus).toBe('No periodic frontal identity re-check yet');
   });
 });

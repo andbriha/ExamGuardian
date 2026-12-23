@@ -18,6 +18,7 @@ public class VideoUploadController(SessionAccess access, MediaLinkSigner signer,
         RecordingOutcome.Forbidden => Forbid(),
         RecordingOutcome.Conflict => Conflict(result.Body),
         RecordingOutcome.InspectorUnavailable => StatusCode(StatusCodes.Status503ServiceUnavailable, result.Body),
+        RecordingOutcome.StorageLow => StatusCode(StatusCodes.Status507InsufficientStorage, result.Body),
         _ => throw new ArgumentOutOfRangeException(nameof(result))
     };
 

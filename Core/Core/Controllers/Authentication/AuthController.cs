@@ -25,7 +25,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginRequestDto dto)
     {
         if (!SameOriginRequest()) return StatusCode(403);
-        var result = await _authService.LoginAsync(dto);
+        var result = await _authService.LoginAsync(dto, HttpContext.Connection.RemoteIpAddress?.ToString());
 
         if (!result.Succeeded || result.Data is null)
             return Unauthorized(new { succeeded = false, errors = result.Errors });

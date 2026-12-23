@@ -9,6 +9,7 @@ const index = active?.items.findIndex(item => item.href === pathname) ?? -1
 const previous = active?.items[index - 1]
 const next = active?.items[index + 1]
 const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }) => heading.depth === 2)
+const hasToc = headings.length > 1
 ---
 <!doctype html>
 <html lang="en">
@@ -16,7 +17,7 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <Navigation />
-<div class="documentation-shell">
+<div class:list={['documentation-shell', { 'has-toc': hasToc }]}>
   <aside class="documentation-sidebar">
     <button type="button" class="chapter-toggle" aria-expanded="true" aria-controls="chapter-list" hidden>Browse chapters</button>
     <nav id="chapter-list" aria-label="Documentation">
@@ -30,18 +31,24 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
     {active && <nav class="chapter-path" aria-label="Breadcrumb">
       <a href="/docs">All guides</a> / {active.title} / {index + 1} of {active.items.length}
     </nav>}
-    {headings.length > 1 && <nav class="chapter-outline" aria-label="On this page">
-      <span>On this page</span>
-      <button type="button" aria-label="Scroll sections left" hidden>‹</button>
-      <ul>{headings.map((h: {slug: string, text: string}) => <li><a href={'#' + h.slug}>{h.text}</a></li>)}</ul>
-      <button type="button" aria-label="Scroll sections right" hidden>›</button>
-    </nav>}
+    {hasToc && <details class="chapter-outline-mobile">
+      <summary>On this page ({headings.length})</summary>
+      <nav aria-label="On this page (mobile)">
+        <ul>{headings.map((h: {slug: string, text: string}) => <li><a href={'#' + h.slug}>{h.text}</a></li>)}</ul>
+      </nav>
+    </details>}
     <slot />
     {active && <nav class="chapter-links" aria-label="Chapter navigation">
       {previous && <a href={previous.href}>← {previous.title}</a>}
       <a href={next?.href ?? '/docs'}>{next?.title ?? 'All guides'} →</a>
     </nav>}
   </main>
+  {hasToc && <aside class="chapter-toc">
+    <nav aria-label="On this page">
+      <p class="chapter-toc-title">On this page</p>
+      <ul>{headings.map((h: {slug: string, text: string}) => <li><a href={'#' + h.slug}>{h.text}</a></li>)}</ul>
+    </nav>
+  </aside>}
 </div>
 <script>
   const toggle = document.querySelector<HTMLButtonElement>('.chapter-toggle')!
@@ -59,24 +66,22 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
   narrow.addEventListener('change', adaptChapters)
   adaptChapters()
 
-  const bar = document.querySelector<HTMLElement>('.chapter-outline')
-  if (bar) {
-    const list = bar.querySelector('ul')!
-    const [left, right] = bar.querySelectorAll('button')
-    const links = Array.from(list.querySelectorAll('a'))
-    const headings = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1)))!)
+  const toc = document.querySelector<HTMLElement>('.chapter-toc')
+  if (toc) {
+    const links = Array.from(toc.querySelectorAll<HTMLAnchorElement>('a'))
+    const headings = links
+      .map(link => document.getElementById(decodeURIComponent(link.hash.slice(1))))
+      .filter((el): el is HTMLElement => el !== null)
+    const mobileToc = document.querySelector<HTMLDetailsElement>('.chapter-outline-mobile')
+    mobileToc?.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { mobileToc.open = false }))
 
-    function updateButtons() {
-      left.disabled = list.scrollLeft <= 1
-      right.disabled = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1
-    }
-    let threshold = 0
     let current = -1
     function showCurrentSection() {
-      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
-      let next = -1
+      if (!headings.length) return
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2
+      let next = 0
       headings.forEach((heading, i) => {
-        if (atEnd || heading.getBoundingClientRect().top <= threshold) next = i
+        if (atEnd || heading.getBoundingClientRect().top <= 110) next = i
       })
       if (next === current) return
       links[current]?.removeAttribute('aria-current')
@@ -84,27 +89,10 @@ const headings = (Astro.props.headings ?? []).filter((heading: { depth: number }
       const link = links[current]
       if (!link) return
       link.setAttribute('aria-current', 'location')
-      const item = link.getBoundingClientRect()
-      const bounds = list.getBoundingClientRect()
-      if (item.left < bounds.left || item.right > bounds.right)
-        list.scrollLeft += item.left - bounds.left - 4
     }
-    function resize() {
-      threshold = parseFloat(getComputedStyle(headings[0]).scrollMarginTop) + 1
-      links[current]?.removeAttribute('aria-current')
-      current = -1
-      left.hidden = right.hidden = true
-      const overflow = list.scrollWidth > list.clientWidth + 1
-      left.hidden = right.hidden = !overflow
-      updateButtons()
-      showCurrentSection()
-    }
-    left.onclick = () => list.scrollBy({ left: -list.clientWidth * 0.8 })
-    right.onclick = () => list.scrollBy({ left: list.clientWidth * 0.8 })
-    list.addEventListener('scroll', updateButtons)
     window.addEventListener('scroll', showCurrentSection, { passive: true })
-    new ResizeObserver(resize).observe(bar)
-    resize()
+    window.addEventListener('resize', showCurrentSection, { passive: true })
+    showCurrentSection()
   }
 </script>
 </body></html>

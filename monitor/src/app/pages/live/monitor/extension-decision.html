@@ -2,6 +2,14 @@
   <strong>Extra time requested by {{ student.name }}</strong>
   <small>Decide by {{ student.extensionUntil | date:'mediumTime' }}. A connection gap cannot prove why contact stopped.
     Without approval only previously saved answers count.</small>
+  @if (student.measuredOutageSeconds) {
+    <small>Server-observed contact gap: {{ student.measuredOutageSeconds }} s total@if (student.lastOutageSeconds && student.lastOutageSeconds !== student.measuredOutageSeconds) { (last gap {{ student.lastOutageSeconds }} s)}.</small>
+  }
+  @if ((student.concurrentOutageCount ?? 0) > 0) {
+    <small>{{ student.concurrentOutageCount }} other student(s) in this exam had a contact gap around the same time (possible shared network outage).</small>
+  } @else {
+    <small>No other students in this exam had a contact gap at the same time.</small>
+  }
   <label>Reason for your decision
     <textarea maxlength="1000" [(ngModel)]="reason"></textarea>
   </label>

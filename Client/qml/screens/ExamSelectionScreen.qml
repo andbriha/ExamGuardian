@@ -45,7 +45,7 @@ Page {
     }
     CameraCheckDialog {
         id: cameraCheck
-        isBlocked: name => MediaVM.isVirtualCamera(name)
+        isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
     }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {

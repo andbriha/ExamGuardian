@@ -1,6 +1,5 @@
 #pragma once
 
-// Strict exam policy: active hypervisors and runtimes block independently.
 struct VmEvidence {
     bool hypervisor = false;
     bool microsoftHypervisor = false;
@@ -9,24 +8,47 @@ struct VmEvidence {
     bool devices = false;
     bool runningGuestDrivers = false;
     bool runningGuestService = false;
-    bool driverFiles = false;
-    bool network = false;
-    bool disk = false;
-    bool activeRuntime = false;
-    bool runtimeProbeFailed = false;
 };
 
-inline int vmEvidenceScore(const VmEvidence &e) {
-    if (e.hypervisor || e.activeRuntime || e.runtimeProbeFailed || e.devices ||
-        e.runningGuestDrivers || e.runningGuestService) return 100;
-    int score = 0;
-    score += e.firmware ? 55 : 0;
-    score += e.devices ? 45 : 0;
-    score += e.runningGuestDrivers ? 35 : 0;
-    score += e.runningGuestService ? 30 : 0;
-    score += e.driverFiles ? 5 : 0;
-    score += e.network ? 5 : 0;
-    score += e.disk ? 15 : 0;
-    // Old files and network/disk markers alone do not prove active virtualization.
-    return e.firmware ? score : (score > 20 ? 20 : score);
+// VBS uses the Microsoft hypervisor on physical Windows PCs. Guest-specific
+// evidence still applies there. An unknown vendor needs independent support.
+inline bool guestDetected(const VmEvidence &e) {
+    const bool guestTools = e.runningGuestDrivers || e.runningGuestService;
+    return e.knownGuestHypervisor ||
+           (e.hypervisor && (e.firmware || e.devices || guestTools)) ||
+           (e.firmware && (e.devices || guestTools)) ||
+           (e.devices && guestTools) ||
+           (e.runningGuestDrivers && e.runningGuestService);
+}
+
+struct EnvironmentAdmissionInput {
+    bool checkPrograms = true;
+    bool checkVm = true;
+    bool checkCamera = true;
+    bool checkDisplays = true;
+    bool remoteSession = false;
+    bool multipleDisplays = false;
+    bool vmDetected = false;
+    bool activeRuntime = false;
+    bool restrictedCamera = false;
+    bool incomplete = false;
+    bool hasRestrictedApps = false;
+    bool hasSpoofedProcesses = false;
+};
+
+struct EnvironmentAdmissionDecision {
+    bool blocked = false;
+    bool paused = false;
+    bool advisoryOnly = false;
+};
+
+inline EnvironmentAdmissionDecision evaluateEnvironmentAdmission(const EnvironmentAdmissionInput &in) {
+    const bool paused = (in.checkPrograms && in.remoteSession) ||
+                        (in.checkDisplays && in.multipleDisplays) ||
+                        (in.checkVm && (in.vmDetected || in.activeRuntime)) ||
+                        (in.checkCamera && in.restrictedCamera);
+    const bool blockedByPrograms = in.checkPrograms && (in.incomplete || in.hasRestrictedApps);
+    const bool blocked = paused || blockedByPrograms;
+    const bool advisoryOnly = !blocked && in.checkPrograms && in.hasSpoofedProcesses;
+    return {blocked, paused, advisoryOnly};
 }

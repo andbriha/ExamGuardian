@@ -8,7 +8,7 @@ namespace BusinessLogicLayer.Interfaces
         Task<IEnumerable<ViolationAlertDto>> GetBySessionAsync(int sessionId);
         Task<IEnumerable<ViolationAlertDto>> GetUnreviewedAsync();
         Task<IEnumerable<ViolationAlertDto>> GetUnreviewedForSessionsAsync(List<int> ids);
-        Task<ViolationAlertDto> CreateAsync(CreateViolationDto dto);
+        Task<ViolationAlertDto> CreateAsync(CreateViolationDto dto, bool fromClient = false);
         Task ReviewAsync(int violationId, Guid reviewerId, string decision, string? notes, string expectedVersion);
     }
 }

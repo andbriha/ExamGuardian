@@ -1,9 +1,10 @@
 ---
 const paths = [
-  {title: 'I teach', text: 'Set the rules, follow a class and review answers.', href: '/guide', action: 'Teacher guide', icon: 'M3 4h18v13H3zM7 21l5-4 5 4M7 12l4-4 3 3 3-3'},
-  {title: 'I’m taking an exam', text: 'Find the school’s app and test the camera setup.', href: '/docs/07-student-portal', action: 'Student checklist', icon: 'M4 4h16v12H4zM2 19h20M12 7v6m-3-3 3 3 3-3'},
-  {title: 'I run the server', text: 'Install the services and rehearse on your hardware.', href: '/start', action: 'Installation guide', icon: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1'},
-  {title: 'I write code', text: 'Follow an answer from the student app to the grade.', href: '/docs/code', action: 'Developer guide', icon: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16'},
+  {title: 'I’m evaluating the project', text: 'See the design principle, what AI can’t prove and how data is handled.', href: '/why', action: 'Why & limits', icon: 'M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4zM9 12l2 2 4-4'},
+  {title: 'I teach', text: 'Set exam rules once, skip live webcam watching, review only flagged attempts and export grades.', href: '/guide', action: 'Teacher guide', icon: 'M3 4h18v13H3zM7 21l5-4 5 4M7 12l4-4 3 3 3-3'},
+  {title: 'I’m taking an exam', text: 'Find your school’s app, test two cameras and resolve check warnings.', href: '/docs/07-student-portal', action: 'Student checklist', icon: 'M4 4h16v12H4zM2 19h20M12 7v6m-3-3 3 3 3-3'},
+  {title: 'I run the server', text: 'Check hardware sizing, install services, back up and rehearse.', href: '/start', action: 'Installation guide', icon: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1'},
+  {title: 'I write code', text: 'Follow an answer across services and see what we refuse to build.', href: '/docs/code', action: 'Developer guide', icon: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16'},
 ]
 ---
 <nav class="paths" aria-label="Guides by role">
@@ -13,14 +14,15 @@ const paths = [
   </a>)}
 </nav>
 <style>
-  .paths { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .85rem; margin-top: 1.5rem; container-type: inline-size; }
-  .paths a { display: flex; align-items: flex-start; flex-direction: column; font-weight: 400; padding: clamp(1rem,2cqi,1.5rem); border: 1px solid #d3e2e2; border-radius: 14px; line-height: 1.5; text-decoration: none; color: #122e43; background: white; }
+  .paths { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: .8rem; margin-top: 1.5rem; container-type: inline-size; }
+  .paths a { display: flex; align-items: flex-start; flex-direction: column; font-weight: 400; padding: clamp(.95rem,1.8cqi,1.35rem); border: 1px solid #d3e2e2; border-radius: 14px; line-height: 1.5; text-decoration: none; color: #122e43; background: white; }
   .paths a:hover { background: #f1faf6; border-color: #6abaae; text-decoration: none; }
   svg, b { color: #076c62; }
-  .paths strong { margin: .8rem 0 .45rem; font-size: clamp(1.04rem,2cqi,1.25rem); letter-spacing: -.025em; }
-  .paths span { font-size: .94rem; color: #485e71; margin-bottom: 1.25rem; }
-  .paths b { font-size: .9rem; margin-top: auto; }
-  @media (max-width: 1040px) { .paths { grid-template-columns: 1fr 1fr; } }
+  .paths strong { margin: .75rem 0 .4rem; font-size: clamp(1rem,1.6cqi,1.16rem); letter-spacing: -.025em; }
+  .paths span { font-size: .9rem; color: #485e71; margin-bottom: 1.15rem; }
+  .paths b { font-size: .88rem; margin-top: auto; }
+  @media (max-width: 1120px) { .paths { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+  @media (max-width: 760px) { .paths { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 570px) {
     .paths { grid-template-columns: 1fr; gap: .55rem; }
     .paths a { display: grid; grid-template-columns: 24px 1fr; column-gap: .8rem; }

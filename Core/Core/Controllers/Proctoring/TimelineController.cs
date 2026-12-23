@@ -25,7 +25,7 @@ public sealed class TimelineController(AppDbContext db, SessionAccess access, Re
 
     private static bool Valid(Sample? row) => row is {
         Time: >= 0 and <= 86400, Question: >= 1 and <= 10000,
-        Activity: "context" or "question" or "answer" or "audio" or "notes" or "notesClosed" or "scroll",
+        Activity: "context" or "question" or "answer" or "audio" or "notes" or "notesClosed" or "inputPaused" or "inputResumed" or "scroll",
         Aspect: >= .2 and <= 8, PromptTop: >= 0 and <= 1, PromptBottom: >= 0 and <= 1,
         Scroll: >= 0 and <= 1, Calibration: >= 0 and <= 100,
         State: "tracked" or "unavailable" or "drift" or "activity"
@@ -49,7 +49,7 @@ public sealed class TimelineController(AppDbContext db, SessionAccess access, Re
             ((!session.RequiresDeskCamera() && !session.RecordsQuestionActivity()) ||
              batch.Rows.Any(r => r is not { State: "activity", Aspect: 1, PromptTop: 0,
                  PromptBottom: 0, Scroll: 0, Calibration: 0 }))) return Forbid();
-        if (!session.RecordsQuestionActivity() && batch.Rows.Any(r => r.Activity == "notesClosed")) return Forbid();
+        if (!session.RecordsQuestionActivity() && batch.Rows.Any(r => r.Activity is "notesClosed" or "inputPaused" or "inputResumed")) return Forbid();
 
         var count = QuestionJournal.QuestionCount(session);
         if (batch.Rows.Any(r => r.Question > count)) return BadRequest();

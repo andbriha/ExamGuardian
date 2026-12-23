@@ -27,8 +27,19 @@ Both environments use the same examination logic. Neither seeds demo exams by de
 - Docker Engine / Docker Desktop running Linux containers, with Docker Compose supporting the `!reset` and `!override` YAML tags used by the overlays.
 - PowerShell and a complete checkout of this repository.
 - Internet access for the first image build, dependencies, and model downloads. Initial model loading can take time.
-- Available application ports; production also needs a hostname and certificate. Choose storage capacity according to recording duration and participant count; classroom capacity has not yet been established.
+- Available application ports; production also needs a hostname and certificate.
 - To build the native Windows client: Qt **6.10.1 MinGW**, matching MinGW compiler, CMake, and Ninja. Server containers do not require a host Qt installation.
+
+### Hardware and sizing reference
+
+The numbers below reflect the current capture targets (face video 720p / 15 fps / 800 kbps, optional screen 720p / 5 fps / 500 kbps, optional desk 720p / 10 fps) and measured single-host CPU memory (~1.4 GiB for Inference). **Classroom concurrency with real faces and live identity matching still requires a local rehearsal on your hardware** — see [Capacity and test results](/docs/performance).
+
+| Resource | Recommended starting point (15–30 students) | Sizing notes |
+| --- | --- | --- |
+| **CPU** | 4–8 physical cores (x86_64) | Set `INFERENCE_CPU_THREADS=4` as a baseline; adaptive sampling (`1–6 s`) sheds live frame load under bursts. |
+| **RAM** | 8–16 GiB | Inference holds MediaPipe, DeepFace, YOLO and optional wav2vec2 (~1.4–2.5 GiB RSS), plus PostgreSQL and Core API. |
+| **Disk (per student, per hour)** | ~360 MB (face only) · ~585 MB (+ screen) · ~900 MB (+ screen &amp; desk) | Reserve headroom for bursts and backups; Core returns HTTP `507` if free disk falls below its guard threshold. |
+| **Network** | ~1.0–2.5 Mbps upstream per student | Live frames are capped at 960 px (JPEG q=85); clips upload in ~30 s chunks with exponential backoff + jitter. |
 
 ```powershell
 docker version
@@ -60,7 +71,7 @@ Development starts the database and documentation first, then builds and starts 
 
 The first build downloads speech and phoneme models into the Inference image. Leave the build running while it downloads the large model files. You do not need to populate the local `Inference/models` folder with downloaded weights. In development, Compose mounts individual analyzer files for live edits. If you add a new analyzer, add its mount in `compose.dev.yml` or rebuild the image.
 
-Six services stay running in DEV. Look for `db`, `api`, `ai_service`, `monitor`, `nginx` and `docs`. The one-time `prepare_images` container exits with code 0 after preparing shared directories. See [startup diagnostics](/docs/diagnostics) if a service is missing. Inspect service health with `--status`. The launcher prints the application and documentation URLs.
+Six services stay running in DEV. Look for `db`, `api`, `ai_service`, `monitor`, `nginx` and `docs`. The one-time `prepare_images` container exits with code 0 after preparing shared directories. See [startup diagnostics](/docs/diagnostics) if a service is missing. Inspect service health with `--status`. The launcher prints the application and documentation URLs. Nginx serves the Core API and teacher monitor even if `ai_service` is still loading models, so exam delivery and grading remain decoupled from AI startup.
 
 | Destination | Default location |
 |---|---|
@@ -172,11 +183,40 @@ docker compose --project-name examguardian-production --env-file .env.production
 
 Run these commands from the repository root. For dev frontend or documentation problems, use the same dev prefix with `logs --tail 100 monitor docs`. Review logs for secrets or participant data before sharing them.
 
-### Existing data and backups
+### Existing data, backups and rollback
 
-Restarting preserves data; deleting volumes does not. Before an upgrade, preserve a checkpoint of PostgreSQL, media, images, and AI SQLite state. See [deployment and persistence](/docs/09-deployment-view).
+Restarting preserves data; deleting volumes does not. Before an upgrade, take a verified checkpoint of PostgreSQL, video storage, shared images, AI SQLite state and the ASP.NET `credential_keys` volume. See [Deployment and storage](/docs/09-deployment-view).
 
-The current `scripts/Backup.ps1` invokes bare `docker compose` and defaults to the legacy database identifiers. It is **not a profile-aware backup command** for the new dev/production projects. Do not assume running it unchanged protects these environments. Backup and restore procedures must explicitly target the selected project and verify the restored data before switching deployments.
+<figure class="guide-example">
+  <a href="/diagrams/deployment-backup.svg" target="_blank" rel="noopener" aria-label="Open full-size self-hosted deployment, backup and isolated restore diagram in a new tab">
+    <img src="/diagrams/deployment-backup.svg" width="1140" height="760" loading="lazy" alt="Self-hosted Docker stack diagram showing Nginx TLS, Core API, FastAPI Inference, persistent volumes, backup checkpoint and isolated restore drill" />
+  </a>
+  <figcaption>Rehearse with real devices, create a verified checkpoint covering PostgreSQL, credential_keys, media and SQLite, and test isolated recovery before graded exams. <a href="/diagrams/deployment-backup.svg">View full size</a></figcaption>
+</figure>
+
+**Windows (PowerShell):**
+
+```powershell
+# Production checkpoint
+./scripts/Backup.ps1 -Destination .\backups\prod-2026-12-22 -ProjectName examguardian-production -EnvFile .env.production -ComposeFile compose.base.yml,compose.production.yml -Database <DB_NAME> -DatabaseUser <DB_USER>
+```
+
+**Linux (Bash):**
+
+```bash
+# Production checkpoint (reads DB_NAME/DB_USER from .env.production; includes PostgreSQL, volumes, credential_keys, SQLite online snapshot and SHA-256 checksums)
+bash scripts/backup.sh --production ./backups/prod-2026-12-22
+
+# Verify and restore into an isolated container and directory before switching
+bash scripts/restore-checkpoint.sh ./backups/prod-2026-12-22 ./restore-check 55433
+```
+
+**Version rollback:**
+
+1. Take a fresh checkpoint before pulling a new revision.
+2. Stop the stack without deleting volumes (`./run.ps1 --production --stop` or `bash run.sh --production --stop`).
+3. If the new release applied database migrations that are incompatible with the previous version, restore the pre-upgrade checkpoint using `restore-checkpoint.sh` (or your verified Windows dump) instead of pointing old code at a migrated schema.
+4. Check out the previous git tag/commit, rebuild the containers with `--production`, and republish the matching client release to `Landing/` if client contracts changed.
 
 ## Troubleshooting
 

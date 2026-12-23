@@ -77,3 +77,15 @@ class OutboxDelivery(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(event_loop_thread, threads)
         self.client.post.assert_awaited_once()
         self.assertEqual(outbox.status(), {"pending": 0, "failed": 0})
+
+    def test_connect_sets_busy_timeout_and_gates_wal_on_sqlite_version(self):
+        with outbox.connect() as db:
+            timeout_ms = db.execute("PRAGMA busy_timeout").fetchone()[0]
+            mode = db.execute("PRAGMA journal_mode").fetchone()[0].lower()
+        self.assertEqual(timeout_ms, 10000)
+        if outbox._wal_supported():
+            self.assertEqual(mode, "wal")
+        else:
+            self.assertNotEqual(mode, "wal")
+        self.assertFalse(outbox._wal_supported((3, 51, 0)))
+        self.assertTrue(outbox._wal_supported((3, 51, 3)))

@@ -28,8 +28,13 @@ public static class ServiceExtensions
         this IServiceCollection services,
         string connectionString)
     {
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(csb.Options))
+            csb.Options = "-c lock_timeout=5000";
+        else if (!csb.Options.Contains("lock_timeout", StringComparison.OrdinalIgnoreCase))
+            csb.Options = csb.Options.TrimEnd() + " -c lock_timeout=5000";
         return services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(connectionString)
+            options.UseNpgsql(csb.ConnectionString)
                    .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
     }
 

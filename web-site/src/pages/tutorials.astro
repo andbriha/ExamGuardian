@@ -1,27 +1,66 @@
 ---
 import Layout from '../layouts/Layout.astro'
 import { tutorials } from '../data/tutorials'
+import ReconnectPolicyDemo from '../components/ReconnectPolicyDemo.astro'
+const roleLabels = {
+  teacher: 'Teacher',
+  student: 'Student',
+  admin: 'Administrator',
+} as const
+const groups = [
+  { id: 'teachers', heading: 'For teachers', role: 'teacher' as const },
+  { id: 'students', heading: 'For students', role: 'student' as const },
+  { id: 'admins', heading: 'For administrators', role: 'admin' as const },
+]
 ---
-<Layout title="ExamGuardian tutorials" description="Follow the teacher panel step by step from scheduling an exam to grading written responses.">
+<Layout title="ExamGuardian tutorials" description="Step-by-step walkthroughs for teachers, students and server administrators — from scheduling an exam to handling Wi-Fi drops and backups.">
   <main id="main" class="product wrap lessons">
-    <p class="kicker">Teacher workspace</p>
+    <p class="kicker">Guided walkthroughs</p>
     <h1>Learn by doing.</h1>
-    <p class="lede">Choose a task or follow the <a href="/docs/first-run">first practice exam</a> from start to finish. The examples use fictional students.</p>
-    {tutorials.map((lesson, i) =>
-      <article class="lesson">
-        <div>
-          <p class="kicker">Step {i+1}</p>
-          <h2>{lesson.title}</h2>
-          <p>{lesson.description}</p>
-          <div class="links">
-            <a href={lesson.guide}>Read the guide →</a>
-            {lesson.youtubeId && <a href={'https://www.youtube.com/watch?v=' + lesson.youtubeId} target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>}
-          </div>
-        </div>
-        <a href={lesson.image} aria-label={'Enlarge screenshot · ' + lesson.title}>
-          <img src={lesson.image} alt={lesson.alt} loading={i === 0 ? 'eager' : 'lazy'} />
-        </a>
-      </article>
-    )}
+    <p class="lede">Pick your role below or follow the <a href="/docs/first-run">first practice exam</a> from start to finish. Examples use fictional students.</p>
+    <div class="links">
+      <a href="#teachers">For teachers</a>
+      <a href="#students">For students</a>
+      <a href="#admins">For administrators</a>
+      <a href="#interactive-review">Reconnection policy simulator</a>
+    </div>
+
+    {groups.map(group => {
+      const items = tutorials.filter(t => t.role === group.role)
+      return <>
+        <h2 id={group.id} class="lesson-group-title">{group.heading}</h2>
+        {items.map((lesson, i) =>
+          <article class="lesson">
+            <div>
+              <div class="lesson-meta">
+                <span class={'lesson-badge role-' + lesson.role}>{roleLabels[lesson.role]}</span>
+                <span class="lesson-badge">{lesson.duration}</span>
+              </div>
+              <h2>{lesson.title}</h2>
+              <p>{lesson.description}</p>
+              <ol class="lesson-steps">
+                {lesson.steps.map(step => <li>{step}</li>)}
+              </ol>
+              <div class="links">
+                <a href={lesson.guide}>Read the detailed guide →</a>
+                {lesson.youtubeId && <a href={'https://www.youtube.com/watch?v=' + lesson.youtubeId} target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>}
+              </div>
+            </div>
+            <a href={lesson.image} aria-label={'Enlarge screenshot · ' + lesson.title}>
+              <img src={lesson.image} alt={lesson.alt} loading={group.role === 'teacher' && i === 0 ? 'eager' : 'lazy'} />
+            </a>
+          </article>
+        )}
+      </>
+    })}
+
+    <section id="interactive-review" class="lesson-group-title">
+      <p class="kicker">Interactive simulator</p>
+      <h2>See how Strict, Balanced and Lenient handle a Wi-Fi drop</h2>
+      <p>Before choosing a reconnection policy in the exam builder, switch between the three server rules below to see what happens when a student loses connection four minutes before the deadline.</p>
+      <div style="margin-top: 1.25rem;">
+        <ReconnectPolicyDemo />
+      </div>
+    </section>
   </main>
 </Layout>

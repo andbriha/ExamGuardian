@@ -30,4 +30,17 @@ public static class ApprovedInterruptions
         }
         return windows;
     }
+
+    public static bool HasUnresolvedInterruption(ExamSession attempt)
+    {
+        if (string.IsNullOrWhiteSpace(attempt.IntegrityHistoryJson)) return false;
+        using var history = JsonDocument.Parse(attempt.IntegrityHistoryJson);
+        foreach (var entry in history.RootElement.EnumerateArray())
+        {
+            if (entry.TryGetProperty("verdict", out var verdict) && verdict.ValueKind == JsonValueKind.String
+                && verdict.GetString() == "InterruptionUnresolved")
+                return true;
+        }
+        return false;
+    }
 }

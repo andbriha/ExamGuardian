@@ -38,7 +38,7 @@ class EdgeSecurity(unittest.TestCase):
         self.assertEqual(response.status,308);self.assertTrue(response.getheader('Location').startswith('https://'));connection.close()
     def test_tls_certificate_and_headers_on_page_and_download(self):
         ctx=ssl.create_default_context(cafile=str(self.root/'fullchain.pem'))
-        for path in ['/monitor/1','/landing/Online_Proctoring_System_Client.zip','/landing/ExamGuardian_Setup_Prod.exe']:
+        for path in ['/monitor/1','/landing/ExamGuardian_Setup.exe','/landing/ExamGuardian_Client.zip','/landing/release-manifest.json','/landing/Online_Proctoring_System_Client.zip','/landing/ExamGuardian_Setup_Prod.exe']:
             with self.subTest(path=path):
                 connection=http.client.HTTPSConnection('localhost',55443,context=ctx);connection.request('GET',path);response=connection.getresponse()
                 self.assertEqual(response.getheader('Strict-Transport-Security'),'max-age=31536000')

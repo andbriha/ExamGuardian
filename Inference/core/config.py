@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     inference_queue_limit: int = Field(default=16, ge=1, le=256)
     inference_wait_seconds: float = Field(default=5, gt=0, le=30)
+    login_session_cache_seconds: float = Field(default=10.0, ge=0, le=60)
+    analysis_receipt_interval_seconds: float = Field(default=10.0, ge=0, le=30)
+    identity_check_interval_seconds: int = Field(default=60, ge=15, le=300)
+    identity_check_warmup_seconds: int = Field(default=120, ge=0, le=600)
+    identity_check_warmup_interval_seconds: int = Field(default=30, ge=15, le=120)
+    live_audio_transcription: bool = False
 
     class Config:
         env_file = ".env"

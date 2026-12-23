@@ -25,6 +25,18 @@ function source(): Journal {
 }
 
 describe('Question review', () => {
+  it('excludes even a short device pause from question coverage', () => {
+    const [first] = questionHistory({...source(), events: [
+      {time: 1, question: 1, activity: 'question'},
+      {time: 3, question: 1, activity: 'inputPaused'},
+      {time: 6, question: 1, activity: 'inputResumed'},
+      {time: 8, question: 1, activity: 'answer'}
+    ]});
+    expect(first.coveredSeconds).toBe(4);
+    expect(first.returns).toBe(0);
+    expect(first.intervals.length).toBe(2);
+  });
+
   it('keeps evidence gaps separate from returns and never equates edits with saves', () => {
     const [first, second, third] = questionHistory(source());
     expect(first.returns).toBe(1);

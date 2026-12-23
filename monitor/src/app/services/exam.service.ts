@@ -37,6 +37,8 @@ export interface ExamDto {
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   durationMinutes: number;
   scheduledStartTime?: string;
   scheduledStartLocal?: string;
@@ -83,6 +85,8 @@ export interface CreateExamDto {
   allowDigitalScratchpad?: boolean;
   allowSpeech?: boolean;
   flagHeadMovement?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   durationMinutes: number;
   creatorId?: string;
   questions: {
@@ -96,6 +100,30 @@ export interface CreateExamDto {
     orderIndex: number;
     options: string[];
   }[];
+}
+
+export interface EnvironmentOverrideDto {
+  id: number;
+  examId: number;
+  studentId: string;
+  studentName: string;
+  studentLogin: string;
+  grantedBy: string;
+  grantedAt: string;
+  reason: string;
+  scopes: ('vm' | 'displays' | 'camera' | 'programs')[];
+}
+
+export interface OverrideStudentDto {
+  id: string;
+  fullName: string;
+  login: string;
+  group?: string;
+}
+
+export interface EnvironmentOverridesResponse {
+  overrides: EnvironmentOverrideDto[];
+  students: OverrideStudentDto[];
 }
 
 export interface QtiPreview {
@@ -136,5 +164,17 @@ export class ExamService {
 
   delete(id: number): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/${id}`);
+  }
+
+  getEnvironmentOverrides(examId: number): Observable<EnvironmentOverridesResponse> {
+    return this.http.get<EnvironmentOverridesResponse>(`${this.apiUrl}/${examId}/environment-overrides`);
+  }
+
+  grantEnvironmentOverride(examId: number, studentId: string, scopes: string[], reason: string): Observable<EnvironmentOverrideDto> {
+    return this.http.post<EnvironmentOverrideDto>(`${this.apiUrl}/${examId}/environment-overrides`, { studentId, scopes, reason });
+  }
+
+  revokeEnvironmentOverride(examId: number, studentId: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/${examId}/environment-overrides/${studentId}`);
   }
 }

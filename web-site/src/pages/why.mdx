@@ -1,0 +1,99 @@
+---
+layout: ../layouts/DocsLayout.astro
+title: "Why ExamGuardian works this way"
+---
+
+import ThreeOutcomesDiagram from '../components/ThreeOutcomesDiagram.astro'
+import CameraCoverageDiagram from '../components/CameraCoverageDiagram.astro'
+import ReconnectPolicyDemo from '../components/ReconnectPolicyDemo.astro'
+
+# Why ExamGuardian works this way
+
+**The system points to a moment. The teacher decides.**
+
+ExamGuardian is an open-source, self-hosted exam platform built around two rules: **automated checks point to moments worth inspecting, never automatic guilt**, and **teachers do not have to sit watching live webcams during the exam**.
+
+## Asynchronous review by default
+
+Traditional proctoring treats the teacher like a security guard staring at 30 camera feeds. ExamGuardian is designed so you can start the schedule and return **after the deadline**:
+
+- **During the exam:** Core enforces start times and deadlines, saves answers and grades objective questions; the desktop app records required views; Inference flags only sustained episodes (`Warning` / `Intervention`).
+- **After the exam:** Open **Reports**. Clean attempts — including those with low-specificity contextual `Observation` signals like brief downward glances — do not force manual dismissal of every card. Grade written responses (if any), approve clean attempts and export grades to your LMS.
+- **When to open Live monitoring (optional):** Only when you want to handle mid-exam restart requests, issue a pre-exam device override, or run a **Lenient** exam where students can request extra time within five minutes of the deadline.
+
+## Three questions kept separate
+
+Many proctoring tools collapse an exam into a single risk score. ExamGuardian stores three separate facts and requires the teacher to review them independently:
+
+<ThreeOutcomesDiagram />
+
+| Question | Where to look | Who decides |
+| --- | --- | --- |
+| **1. How well did the student answer?** | Saved responses, question weights and awarded marks | Core grades objective formats automatically. The teacher grades written responses. |
+| **2. Did the recordings arrive?** | File delivery status, measured durations and visible gaps per required stream | Core checks file continuity. The teacher checks whether the camera view was actually usable. |
+| **3. Should the result be accepted?** | Flagged observations, interruption history and surrounding video | The teacher records a verdict (`Accepted`, `Rejected`, `Inconclusive`, or `Retake`) with a written reason. |
+
+A student can earn 100% on the questions while the attempt is still under review. A recording marked `Delivered` can still show a dark room or an obstructed lens. Keeping these questions apart prevents technical failures from masquerading as academic misconduct.
+
+## What each signal can and cannot prove
+
+Every automated signal in ExamGuardian is a review prompt, not a conclusion.
+
+| Signal | What it can show | What it cannot prove |
+| --- | --- | --- |
+| **Face missing or multiple faces** | The face detector saw zero or multiple faces across a sliding time window. | Why the student leaned out of frame, or whether another person assisted them. |
+| **Head turned or lowered** | Head pose deviated from the student's own calibrated baseline over several seconds. | What the student was looking at. Looking down to write on permitted paper or rest is normal. |
+| **Camera off-center** | The student's resting baseline yaw is far from center (`camera_off_center`). | Misconduct. It usually means a side-mounted webcam and prevents false looking-away alerts. |
+| **Possible phone** | An object detector localized a phone-like rectangle in a sampled frame or desk clip. | That a phone was absent when no alert fired, or that a flagged rectangle was actually a phone. |
+| **Voice activity** | The microphone crossed the voice-activity threshold across consecutive windows. | Who spoke, what was said, or whether sound came from a listening exercise or another room. |
+| **Identity uncertain** | A periodic frontal face check did not match the enrolled reference photo within threshold. | Impersonation. Lighting changes, glare, distance or an outdated reference photo cause mismatches. |
+| **Device or app check** | The student client reported a restricted program, extra display or virtualization indicator (`source="client"`, `confidence=0`). | Which application was used to answer a question, or that a native Windows security feature (such as VBS/HVCI) was a virtual machine. |
+
+## What the system cannot see
+
+Honesty about blind spots is part of the design. Before choosing an online exam format, schools and teachers should plan around what no webcam-based tool can observe:
+
+<CameraCoverageDiagram />
+
+- **Devices outside the frame.** A phone, notes or a second laptop placed outside the face and desk camera views will never appear in any recording.
+- **Hidden audio assistance.** A concealed earpiece or an off-camera speaker in another room cannot be reliably detected.
+- **Small or briefly shown phones.** On 214 labeled COCO validation photographs, the deployed default detector (`YOLOv8n` at 640 px) localized **59 of 214 phones** overall and **18 of 130 small phones** covering under 1% of the image. See [Phone detection measurements](/docs/performance#phone-detection).
+- **What happens while a client is closed or offline.** Local recording stops when the computer powers off, and no server can prove what occurred during an unrecorded gap.
+- **Handwriting meaning.** Desk paper analysis locates visual stroke changes to help teachers jump to writing moments; it does not read equations or verify authorship.
+
+If an assessment requires a fully controlled room, use supervised in-person premises or combine online delivery with an oral follow-up or randomized questions.
+
+## Why the student's computer cannot be trusted
+
+A student controls the operating system, clock, network and hardware on their own computer. ExamGuardian does not pretend otherwise:
+
+- **The server owns the clock and exam state.** Core enforces scheduled start times, deadlines, attempt limits, frozen question snapshots and single-active-client tokens.
+- **Client-reported events are untrusted context.** Environment and question-activity reports are tagged with `source="client"` and `confidence=0`, rate-limited per student, and cannot impersonate AI observations or block other students from saving answers.
+- **No live detection oracle for the student.** Student endpoints do not return raw AI observations, evidence snapshots, pose angles or identity-check status, and low-specificity contextual signals (`looking_away_*`, `app_switched`, `camera_off_center`) stay in the timeline without forcing teachers to dismiss every glance before accepting an attempt.
+- **Offline timestamps are never auto-trusted.** In `Balanced` mode, if a student edits an answer offline and reconnects after the deadline, the server keeps the original graded answer, marks the proposed change with an unverified edit time, and requires an explicit teacher exception with a written reason within the 5-minute window.
+- **Optional per-attempt shuffling.** Teachers can enable question and option shuffling per exam so students sitting nearby receive distinct orders without needing extra CPU or surveillance.
+
+## Protecting honest students from deadlocks
+
+A proctoring platform fails its own mission if an ordinary hardware glitch or Wi-Fi drop silently destroys an honest student's work. ExamGuardian explicitly handles these failure modes:
+
+- **Unresolved interruptions preserve saved work.** If a student requests to continue after a crash and the deadline passes before the teacher responds, Core scores the answers already saved on the server and moves the attempt to `UnderReview` instead of discarding it.
+- **Documented recording gaps can be accepted.** When a camera fails or a clip is genuinely lost after a technical interruption, the teacher can inspect the remaining evidence and record **Accepted** with the documented-gap flag (`acceptedWithGap: true`) and a written justification rather than being forced to reject the student.
+- **Recording streams fail independently.** A desk or screen recorder error logs a `recording_gap` and retries automatically without terminating the exam or stopping the student from answering.
+- **Per-student environment overrides.** When a legitimate device setup triggers a pre-exam check (`vm`, `displays`, `camera` or `programs`), the teacher can issue a scoped, audited override for that student and exam instead of locking them out.
+- **Finalized verdicts stay protected.** Once a teacher records a final verdict (`Accepted`, `Rejected`, `Retake`), late recordings or delayed AI observations are logged as `LateEvidenceReceived` in the review history instead of silently reopening the grade.
+- **Three explicit reconnection policies.** Teachers choose [`Strict`, `Balanced` or `Lenient`](/docs/review-evidence#choose-what-happens-at-the-deadline) before the exam starts so both sides know what happens if Wi-Fi drops near the deadline.
+
+<ReconnectPolicyDemo />
+
+## Self-hosted vs. hosted cloud proctoring
+
+| Aspect | ExamGuardian (self-hosted) | Typical cloud proctoring model |
+| --- | --- | --- |
+| **Where biometric and video data live** | Exclusively on the school's or university's own server and storage volumes | Uploaded to a third-party vendor's cloud |
+| **Integrity decision** | Always made by the teacher with a mandatory written reason | Often automated or condensed into a proprietary suspicion score |
+| **Client permissions** | Standard user-space desktop app; does not disable Windows VBS/HVCI or install kernel drivers | Often requires kernel-level drivers or invasive browser lockdown |
+| **Transparency and auditability** | Open-source MIT code, documented detection limits and reproducible evaluation scripts | Closed models and unverified accuracy claims |
+| **Operational responsibility** | Your institution maintains the server, TLS certificates, backups and retention schedule | Managed by the vendor under their contract |
+
+For what we deliberately refuse to build, read [What we do not build](/docs/non-goals). For student data handling and retention, read [Data and privacy](/docs/privacy).

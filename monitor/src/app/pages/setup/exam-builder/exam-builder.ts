@@ -85,7 +85,7 @@ export class ExamBuilderComponent implements OnInit {
     durationMinutes: 60,
     lobbyMinutes: 15,
     disconnectPolicy: 'Strict' as 'Strict' | 'Balanced' | 'Lenient',
-    allowedGroup: '', maxAttempts: 1, passingScore: 60, recordScreen: true, estimateGaze: false, recordQuestionActivity: false, requireDeskCamera: false, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, allowBook: false, allowLaptop: false,
+    allowedGroup: '', maxAttempts: 1, passingScore: 60, recordScreen: true, estimateGaze: false, recordQuestionActivity: false, requireDeskCamera: false, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, shuffleQuestions: false, shuffleOptions: false, allowBook: false, allowLaptop: false,
   };
 
   questions: Question[] = [];
@@ -215,7 +215,7 @@ export class ExamBuilderComponent implements OnInit {
       recordQuestionActivity: this.exam.recordQuestionActivity,
       requireDeskCamera: this.exam.requireDeskCamera,
       allowDigitalScratchpad: this.exam.allowDigitalScratchpad,
-      allowSpeech: this.exam.allowSpeech, flagHeadMovement: this.exam.flagHeadMovement, allowedObjects: [...(this.exam.allowBook ? ["book"] : []), ...(this.exam.allowLaptop ? ["laptop"] : [])],
+      allowSpeech: this.exam.allowSpeech, flagHeadMovement: this.exam.flagHeadMovement, shuffleQuestions: this.exam.shuffleQuestions, shuffleOptions: this.exam.shuffleOptions, allowedObjects: [...(this.exam.allowBook ? ["book"] : []), ...(this.exam.allowLaptop ? ["laptop"] : [])],
       questions:       this.questions.map((q, i) => ({
         text:         q.text,
         points:       q.points,

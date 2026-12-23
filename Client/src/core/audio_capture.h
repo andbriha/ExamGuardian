@@ -6,6 +6,7 @@
 #include <QtEndian>
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 #include "pcm_resampler.h"
 
 // PCM for VAD is separate from the microphone track in the evidence recording.
@@ -14,6 +15,22 @@ class AudioCapture : public QObject {
 public:
     explicit AudioCapture(QObject *parent = nullptr) : QObject(parent) {}
     bool isActive() const { return m_source != nullptr; }
+    static qint64 resolveBatchSamples(qint64 samplesProcessed, int sampleRate, int batchSeconds,
+                                      qint64 elapsedMs, double queuedAfterBatchSeconds, bool *jumped = nullptr) {
+        if (jumped) *jumped = false;
+        if (sampleRate <= 0 || batchSeconds <= 0 || elapsedMs < 0) return samplesProcessed;
+        const double sampleEndSec = double(samplesProcessed + qint64(sampleRate) * batchSeconds) / double(sampleRate);
+        const double actualEndSec = (double(elapsedMs) / 1000.0) - std::max(0.0, queuedAfterBatchSeconds);
+        if (actualEndSec - sampleEndSec > 0.5) {
+            const qint64 currentSec = samplesProcessed / sampleRate;
+            const qint64 jumpedSec = std::llround(actualEndSec - double(batchSeconds));
+            if (jumpedSec > currentSec) {
+                if (jumped) *jumped = true;
+                return jumpedSec * qint64(sampleRate);
+            }
+        }
+        return samplesProcessed;
+    }
     void start(int sessionOffset, int batchSeconds = 5) {
         stop(); m_batchSeconds = std::clamp(batchSeconds, 1, 5); m_samplesProcessed = 0; m_offset = sessionOffset; m_clock.start();
         const auto device = QMediaDevices::defaultAudioInput();
@@ -49,6 +66,16 @@ public:
                         }
                     }
                     mono[sourceFrame] = std::isfinite(sample) ? sample/m_format.channelCount() : 0.0f;
+                }
+                bool jumped = false;
+                const double remainingSec = double(m_buffer.size() - bytesPerBatch)
+                    / double(m_format.sampleRate() * m_format.bytesPerFrame());
+                const qint64 resolved = resolveBatchSamples(
+                    m_samplesProcessed, m_format.sampleRate(), m_batchSeconds,
+                    m_clock.elapsed(), remainingSec, &jumped);
+                if (jumped) {
+                    m_resampler.reset(m_format.sampleRate());
+                    m_samplesProcessed = resolved;
                 }
                 const auto resampled=m_resampler.process(mono);
                 QByteArray pcm; pcm.resize(resampled.size()*2);

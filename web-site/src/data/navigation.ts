@@ -1,10 +1,12 @@
 export const sections = [
   {
     title: 'How it works',
-    description: 'See a student and teacher work through one exam, then learn how to interpret the recordings.',
+    description: 'Understand the design principle, what recordings can and cannot prove, and how student data is handled.',
     items: [
+      { title: 'Why & limits', href: '/why' },
       { title: 'One exam, two perspectives', href: '/docs/one-exam' },
       { title: 'Review an answer', href: '/docs/review-evidence' },
+      { title: 'Data and privacy', href: '/docs/privacy' },
     ]
   },
   {
@@ -21,13 +23,14 @@ export const sections = [
   },
   {
     title: 'Architecture',
-    description: 'Follow an attempt across services. See where data lives and which component makes each decision.',
+    description: 'Follow an attempt across services. See where data lives, what we deliberately omit, and which component makes each decision.',
     items: [
       { title: 'System overview', href: '/dev' },
       { title: 'People and trust boundaries', href: '/docs/01-system-context' },
       { title: 'Services and connections', href: '/docs/02-container-view' },
       { title: 'Attempt and recovery', href: '/docs/08-runtime-view' },
       { title: 'Deployment and storage', href: '/docs/09-deployment-view' },
+      { title: 'What we do not build', href: '/docs/non-goals' },
     ]
   },
   {

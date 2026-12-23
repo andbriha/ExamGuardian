@@ -28,7 +28,7 @@ A laptop can expose two inputs that point in the same direction. The check canno
 | Screen | Screen containing the exam window | No separate audio input | When screen recording is enabled (default) |
 | Desk | Confirmed second camera | No separate audio input | Paper mode only |
 
-The screen recorder requests 5 frames per second. The desk recorder requests 1280 × 720 at 10 frames per second. Drivers and encoders determine what they can deliver. The desk source monitors frame freshness and reports a failure if frames stop for three seconds. A failed recording interrupts the session. Tell the examiner what happened and keep any pending files.
+The screen recorder requests 5 frames per second. The desk recorder requests 1280 × 720 at 10 frames per second. Drivers and encoders determine what they can deliver. The desk source monitors frame freshness and reports a failure if frames stop for five seconds. If a recording stream fails during an exam, the client logs a `recording_gap` and retries that stream automatically without ending the exam; tell your teacher if the warning persists and keep any pending files.
 
 ## Answers, scratchpad and listening
 

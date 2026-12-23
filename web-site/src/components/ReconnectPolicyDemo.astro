@@ -1,0 +1,269 @@
+---
+const policies = [
+  {
+    id: 'strict',
+    label: 'Strict',
+    badge: 'Server-saved only',
+    title: 'Only answers saved on the server before 60:00 are graded.',
+    summary:
+      'At 54:00 Core saved Option A. The offline edit to Option B at 58:00 arrived after the 60:00 deadline, so Core ignores it automatically and scores Option A. Queued recordings still upload through the 7-day evidence token for audit.',
+    useCase: 'High-stakes or standardized exams where no post-deadline exceptions are permitted.',
+    outcomeLabel: 'Graded: Option A (54:00)',
+    outcomeTone: 'navy',
+    postDeadlineNote: 'Late edit rejected · clips still upload',
+    extendedEnd: false,
+    lateReview: false,
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    badge: 'Manual late-answer review',
+    title: 'Option A is graded first; Option B waits for an explicit teacher exception.',
+    summary:
+      'Because the laptop clock cannot be trusted offline, Core never auto-accepts the late change. Within the 5-minute reconnect window, the teacher sees both answers, an "Unverified edit time" warning, the video clip and the activity journal — then accepts or rejects with a written reason.',
+    useCase: 'Everyday university courses where a brief Wi-Fi drop should not silently cost an honest student a question.',
+    outcomeLabel: 'Pending teacher review (≤ 5 min)',
+    outcomeTone: 'amber',
+    postDeadlineNote: 'Teacher compares Option A vs B + video',
+    extendedEnd: false,
+    lateReview: true,
+  },
+  {
+    id: 'lenient',
+    label: 'Lenient',
+    badge: 'One-time 1–15 min extension',
+    title: 'The teacher verifies the measured outage and grants one bounded extension.',
+    summary:
+      'Core confirms a server-measured contact gap of at least 10 seconds and shows how many classmates dropped at the same time. While waiting, answers stay locked and recording continues. Within 5 minutes of the deadline, the teacher can grant a single 1–15 minute extension with a written reason.',
+    useCase: 'Unreliable home or campus Wi-Fi where students may need a few minutes to finish after a verified outage.',
+    outcomeLabel: 'Extended deadline: 65:00 (+5 min)',
+    outcomeTone: 'teal',
+    postDeadlineNote: 'One-time teacher extension (+5 min)',
+    extendedEnd: true,
+    lateReview: false,
+  },
+]
+---
+<fieldset class="policy-demo">
+  <legend>Reconnection policy · Same Wi-Fi drop at 56:00, three server rules</legend>
+  <div class="policy-tabs">
+    {policies.map((p, i) => (
+      <>
+        <input type="radio" id={'policy-' + p.id} name="reconnect-policy" value={p.id} checked={i === 1} />
+        <label for={'policy-' + p.id}>
+          <span>{p.label}</span>
+          <small>{p.badge}</small>
+        </label>
+      </>
+    ))}
+  </div>
+
+  {policies.map((p) => (
+    <div class={'policy-panel ' + p.id}>
+      <div class="timeline-frame">
+        <svg viewBox="0 0 860 206" role="img" aria-label={`Timeline for ${p.label} reconnection policy: answer saved at 54:00, Wi-Fi drops at 56:00, offline edit at 58:00, server deadline at 60:00, Wi-Fi returns at 62:30. ${p.outcomeLabel}`}>
+          <defs>
+            <pattern id={'hatch-' + p.id} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="8" stroke="#d97706" stroke-width="2" stroke-opacity="0.28" />
+            </pattern>
+          </defs>
+
+          {/* Base track */}
+          <rect x="28" y="84" width="804" height="16" rx="8" fill="#e6eff2" />
+
+          {/* Online before drop: 00:00 (28) -> 56:00 (285) */}
+          <rect x="28" y="84" width="257" height="16" rx="8" fill="#148174" />
+
+          {/* Offline gap: 56:00 (285) -> 62:30 (665) */}
+          <rect x="285" y="84" width="380" height="16" fill="#fef3c7" />
+          <rect x="285" y="84" width="380" height="16" fill={'url(#hatch-' + p.id + ')'} />
+          <rect x="285" y="84" width="380" height="16" fill="none" stroke="#d97706" stroke-width="1.2" />
+
+          {/* Post-reconnect region: 62:30 (665) -> 65:00 (796) */}
+          {p.extendedEnd ? (
+            <rect x="665" y="84" width="131" height="16" rx="4" fill="#0f766e" />
+          ) : (
+            <rect x="665" y="84" width="131" height="16" rx="4" fill={p.lateReview ? '#fde68a' : '#cbd5e1'} />
+          )}
+
+          {/* Server deadline vertical line at 60:00 (x = 550) */}
+          <line x1="550" y1="28" x2="550" y2="152" stroke="#12334a" stroke-width="2" stroke-dasharray="5 4" />
+          <rect x="480" y="10" width="140" height="22" rx="11" fill="#12334a" />
+          <text x="550" y="25" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">60:00 · Server deadline</text>
+
+          {/* Extended deadline marker for Lenient */}
+          {p.extendedEnd && (
+            <g>
+              <line x1="796" y1="42" x2="796" y2="152" stroke="#0f766e" stroke-width="2" stroke-dasharray="4 3" />
+              <rect x="730" y="26" width="124" height="22" rx="11" fill="#0f766e" />
+              <text x="792" y="41" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">65:00 · Extended</text>
+            </g>
+          )}
+
+          {/* Event markers spaced >= 160 px apart so labels never overlap */}
+          {/* 54:00 Saved Option A */}
+          <circle cx="120" cy="92" r="7" fill="#ffffff" stroke="#148174" stroke-width="3" />
+          <text x="120" y="66" text-anchor="middle" fill="#12334a" font-size="12" font-weight="700">54:00</text>
+          <text x="120" y="124" text-anchor="middle" fill="#12334a" font-size="11.5" font-weight="600">Option A saved</text>
+          <text x="120" y="140" text-anchor="middle" fill="#475569" font-size="10.5">Confirmed by Core</text>
+
+          {/* 56:00 Wi-Fi drops */}
+          <circle cx="285" cy="92" r="6.5" fill="#d97706" />
+          <text x="285" y="66" text-anchor="middle" fill="#92400e" font-size="12" font-weight="700">56:00</text>
+          <text x="285" y="124" text-anchor="middle" fill="#92400e" font-size="11.5" font-weight="600">Wi-Fi drops</text>
+          <text x="285" y="140" text-anchor="middle" fill="#64748b" font-size="10.5">Clips queue on disk</text>
+
+          {/* 58:00 Local edit Option B */}
+          <circle cx="445" cy="92" r="6.5" fill="#ffffff" stroke="#d97706" stroke-width="3" />
+          <text x="445" y="66" text-anchor="middle" fill="#92400e" font-size="12" font-weight="700">58:00</text>
+          <text x="445" y="124" text-anchor="middle" fill="#12334a" font-size="11.5" font-weight="600">Offline edit → B</text>
+          <text x="445" y="140" text-anchor="middle" fill="#64748b" font-size="10.5">Local time unverified</text>
+
+          {/* 62:30 Reconnect */}
+          <circle cx="665" cy="92" r="7" fill="#ffffff" stroke="#12334a" stroke-width="3" />
+          <text x="665" y="66" text-anchor="middle" fill="#12334a" font-size="12" font-weight="700">62:30</text>
+          <text x="665" y="124" text-anchor="middle" fill="#12334a" font-size="11.5" font-weight="600">Wi-Fi returns</text>
+          <text x="665" y="140" text-anchor="middle" fill="#475569" font-size="10.5">{p.postDeadlineNote}</text>
+
+          {/* Bottom outcome bar */}
+          <rect
+            x="28"
+            y="166"
+            width="804"
+            height="28"
+            rx="6"
+            fill={p.outcomeTone === 'teal' ? '#e6f6f2' : p.outcomeTone === 'amber' ? '#fef3c7' : '#edf2f7'}
+          />
+          <text
+            x="430"
+            y="184"
+            text-anchor="middle"
+            fill={p.outcomeTone === 'teal' ? '#0f5c52' : p.outcomeTone === 'amber' ? '#92400e' : '#12334a'}
+            font-size="12.5"
+            font-weight="700"
+          >
+            {p.outcomeLabel}
+          </text>
+        </svg>
+      </div>
+      <div class="policy-reading">
+        <strong>{p.title}</strong>
+        <p>{p.summary}</p>
+        <p class="policy-fit"><b>Best for:</b> {p.useCase}</p>
+      </div>
+    </div>
+  ))}
+</fieldset>
+
+<style>
+  .policy-demo {
+    margin: 1.75rem 0;
+    padding: 1.35rem 1.45rem;
+    border: 1px solid #cfe0e2;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #163448;
+    min-width: 0;
+  }
+  .policy-demo legend {
+    font-weight: 700;
+    font-size: .92rem;
+    padding: 0 .45rem;
+    color: #12334a;
+  }
+  .policy-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+    margin: .35rem 0 1rem;
+  }
+  .policy-tabs input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .policy-tabs label {
+    display: inline-flex;
+    flex-direction: column;
+    gap: .1rem;
+    padding: .55rem .95rem;
+    border: 1px solid #b5cdd0;
+    border-radius: 12px;
+    background: #f7fbfa;
+    cursor: pointer;
+    transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+  }
+  .policy-tabs label span {
+    font-weight: 700;
+    font-size: .92rem;
+    color: #12334a;
+  }
+  .policy-tabs label small {
+    font-size: .76rem;
+    color: #4f6a77;
+  }
+  .policy-tabs label:hover {
+    background: #e7f4f1;
+    border-color: #148174;
+  }
+  .policy-tabs input:checked + label {
+    background: #12334a;
+    border-color: #12334a;
+  }
+  .policy-tabs input:checked + label span {
+    color: #ffffff;
+  }
+  .policy-tabs input:checked + label small {
+    color: #b7ded7;
+  }
+  .policy-tabs input:focus-visible + label {
+    outline: 3px solid #078a7e;
+    outline-offset: 2px;
+  }
+  .timeline-frame {
+    overflow-x: auto;
+    border: 1px solid #e2ecee;
+    border-radius: 12px;
+    background: #fbfdfd;
+    padding: .6rem .5rem;
+    margin-bottom: 1rem;
+  }
+  .timeline-frame svg {
+    display: block;
+    width: 100%;
+    min-width: 600px;
+    height: auto;
+  }
+  .policy-reading {
+    border-left: 3px solid #148174;
+    padding-left: 1rem;
+    line-height: 1.6;
+  }
+  .policy-reading strong {
+    display: block;
+    font-size: 1.04rem;
+    color: #12334a;
+    margin-bottom: .35rem;
+  }
+  .policy-reading p {
+    margin: .35rem 0 0;
+    font-size: .94rem;
+    color: #334e5e;
+  }
+  .policy-reading .policy-fit {
+    margin-top: .55rem;
+    font-size: .88rem;
+    color: #164e48;
+  }
+  .policy-panel { display: none; }
+  .policy-demo:has(#policy-strict:checked) .policy-panel.strict,
+  .policy-demo:has(#policy-balanced:checked) .policy-panel.balanced,
+  .policy-demo:has(#policy-lenient:checked) .policy-panel.lenient {
+    display: block;
+  }
+  @media (max-width: 600px) {
+    .policy-demo { padding: 1rem; }
+    .policy-tabs label { flex: 1 1 130px; }
+  }
+</style>

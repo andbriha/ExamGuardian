@@ -77,6 +77,18 @@ describe('Teacher review workflow', () => {
     expect(component.reviewBlock('Rejected')).toContain('confirm');
     expect(component.reviewBlock('Inconclusive')).toBe('');
   });
+  it('allows acceptance when only contextual observations remain pending unless confirmed', () => {
+    const {component} = setup();
+    component.review!.pendingObservationCount = 3;
+    component.review!.blockingPendingObservationCount = 0;
+    component.review!.confirmedObservationCount = 0;
+    expect(component.reviewBlock('Accepted')).toBe('');
+    component.review!.confirmedObservationCount = 1;
+    expect(component.reviewBlock('Accepted')).toContain('signals');
+    component.review!.confirmedObservationCount = 0;
+    component.review!.blockingPendingObservationCount = 1;
+    expect(component.reviewBlock('Accepted')).toContain('signals');
+  });
   it('preserves the reason when the server rejects a stale decision', () => {
     const {component} = setup(); component.review!.pendingObservationCount = 0; component.reviewNotes = 'Recordings checked'; component.reviewVerdict = 'Accepted';
     component.saveReview(); component.saveReview();
@@ -184,5 +196,32 @@ describe('Teacher review workflow', () => {
     expect(html).toContain('#OPS-19');
     expect(html).toContain('A &amp; B');
     expect(html).toContain('&lt;Anna&gt;');
+  });
+
+  it('allows accepting partial evidence only after confirming documented recording gap', () => {
+    const {fixture, component} = setup();
+    component.review!.pendingObservationCount = 0;
+    component.review!.evidenceStatus = 'Partial';
+    component.review!.reviewVersion = 'v1';
+    component.reviewVerdict = 'Accepted';
+    component.reviewNotes = 'Power outage interrupted last clip';
+    component.reviewHistory = [{verdict: 'InterruptionUnresolved', at: '2026-01-01T10:00:00Z', notes: 'Reached deadline'}];
+    fixture.detectChanges();
+    expect(component.hasUnresolvedInterruption).toBeTrue();
+    expect(component.reviewBlock('Accepted')).toContain('incomplete');
+    component.acceptIncompleteEvidence = true;
+    expect(component.reviewBlock('Accepted')).toBe('');
+    component.saveReview();
+    const req = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/ExamSessions/1/review'));
+    expect(req.request.body).toEqual({
+      verdict: 'Accepted',
+      notes: 'Power outage interrupted last clip',
+      acceptIncompleteEvidence: true,
+      expectedVersion: 'v1'
+    });
+    req.flush({id: 1, integrityVerdict: 'Accepted', acceptedWithGap: true});
+    http.expectOne(r => r.url.endsWith('/report-archive/catalog')).flush(catalog);
+    http.expectOne(r => r.url.endsWith('/grade-exports')).flush([]);
+    expect(component.reviewSuccess).toBe('Decision saved.');
   });
 });

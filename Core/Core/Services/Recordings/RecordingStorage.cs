@@ -5,10 +5,27 @@ namespace Core.Services.Recordings;
 
 public sealed record ChunkMetadata(double? StartOffsetSeconds, double? DurationSeconds, string Stream, string Sha256);
 
-public sealed class RecordingStorage(IWebHostEnvironment env)
+public sealed class RecordingStorage(IWebHostEnvironment env, IConfiguration config)
 {
     private readonly string root = Environment.GetEnvironmentVariable("EXAM_VIDEO_PATH")
         ?? Path.Combine(env.ContentRootPath, "ExamVideos");
+
+    public bool HasSufficientDiskSpace(long incomingBytes)
+    {
+        var minFreeBytes = config.GetValue<long?>("Recording:MinFreeBytes") ?? 512L * 1024 * 1024;
+        try
+        {
+            Directory.CreateDirectory(root);
+            var rootPath = Path.GetPathRoot(Path.GetFullPath(root));
+            if (string.IsNullOrEmpty(rootPath)) return true;
+            var drive = new DriveInfo(rootPath);
+            return drive.AvailableFreeSpace - incomingBytes >= minFreeBytes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return true;
+        }
+    }
 
     public string SessionDirectory(int id, string stream = "camera") =>
         Path.Combine(root, id.ToString(), stream switch

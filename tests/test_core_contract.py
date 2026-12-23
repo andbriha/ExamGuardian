@@ -105,6 +105,9 @@ class CoreContracts(ExamFixture):
         self.assertEqual([e["question"] for e in data["events"]], [1, 2, 2, 1])
         self.assertEqual(set(data["events"][0]), {"question", "time", "activity"})
         self.assertFalse(data["questions"][1]["saved"])
+        pause = batch(row(.4, 1, "inputPaused"), row(.5, 1, "inputResumed"))
+        self.assertEqual(request(path, "POST", pause, tokens[0])[0], 200)
+        self.assertEqual([e["activity"] for e in review()["events"][-2:]], ["inputPaused", "inputResumed"])
         self.assertNotIn("correctIndex", str(data))
         a, b = [str(q["id"]) for q in self.exam["questions"]]
         for sid, token, answers in zip(sessions, tokens, [{b: "private draft"}, {a: 0}]):
@@ -134,7 +137,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual(final["questions"][0]["options"], ["A", "B"])
         late = batch(row(.15, 2, "context"))
         self.assertEqual(request(path, "POST", late, tokens[0])[0], 200)
-        self.assertEqual([e["time"] for e in review()["events"]], [0, .1, .15, .2, .3])
+        self.assertEqual([e["time"] for e in review()["events"]], [0, .1, .15, .2, .3, .4, .5])
         self.assertEqual(review(1)["events"], [])
         self.assertIsNotNone(final["questions"][0]["savedAt"])
 
@@ -683,9 +686,12 @@ class CoreContracts(ExamFixture):
         _, final = request(f"/api/ExamSessions/{sid}",token=self.teacher)
         self.assertEqual(final["integrityVerdict"], "Accepted")
 
-    def test_interruption_deadline_closes_unused_attempts(self):
+    def test_interruption_deadline_grades_saved_answers_for_review(self):
         _, session = self.start()
         sid, token = session["id"], self.students[0][1]
+        question = str(self.exam["questions"][0]["id"])
+        correct = self.exam["questions"][0].get("correctIndex", 0)
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {question: correct}, token)[0], 200)
         path = f"/api/ExamSessions/{sid}"
         self.assertEqual(request(path+"/interruption", "POST", {"reason":"Power lost"}, token)[0], 200)
         self.execute_fixture_sql(f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid)}''')
@@ -694,10 +700,144 @@ class CoreContracts(ExamFixture):
             if state["isFinished"]:
                 break
             time.sleep(.1)
-        self.assertEqual(state["status"], "AccessClosed")
-        self.assertEqual(state["integrityVerdict"], "Retake")
-        self.assertFalse(state["scoreCalculated"])
+        self.assertEqual(state["status"], "TimedOut")
+        self.assertEqual(state["integrityVerdict"], "UnderReview")
+        self.assertTrue(state["scoreCalculated"])
+        self.assertEqual(state["score"], 100)
+        history = json.loads(state["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(entry.get("verdict") == "InterruptionUnresolved" for entry in history))
         self.assertEqual(self.start()[0], 409)
+        for stream in ("camera", "screen"):
+            self.assertEqual(upload_video(sid, 1, token, stream)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid}/finalize", "POST", {"camera": 1, "screen": 1}, token)[1]["status"], "Delivered")
+        review = f"/api/ExamSessions/{sid}/review"
+        payload = {"verdict": "Accepted", "notes": "Checked interruption recordings", "expectedVersion": state["reviewVersion"]}
+        _, latest = request(path, token=self.teacher)
+        payload["expectedVersion"] = latest["reviewVersion"]
+        self.assertEqual(request(review, "POST", payload, self.teacher)[0], 409)
+        self.assertEqual(request(review, "POST", {**payload, "recordingChecked": True}, self.teacher)[0], 200)
+
+        # Also verify ResumeApproved reaching deadline is graded for review instead of AccessClosed.
+        _, s2 = self.start(student=1)
+        sid2, tok2 = s2["id"], self.students[1][1]
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/answers", "PUT", {question: correct}, tok2)[0], 200)
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/interruption", "POST", {"reason": "Router reboot"}, tok2)[0], 200)
+        _, appeal = request(f"/api/ExamSessions/{sid2}/interruption", token=self.teacher)
+        self.assertEqual(request(f"/api/ExamSessions/{sid2}/interruption/decision", "POST",
+                                 {"allow": True, "notes": "Approved", "at": appeal["at"]}, self.teacher)[0], 200)
+        self.execute_fixture_sql(f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '5 seconds' WHERE "Id"={int(sid2)}''')
+        for _ in range(50):
+            _, state2 = request(f"/api/ExamSessions/{sid2}", token=self.teacher)
+            if state2["isFinished"]:
+                break
+            time.sleep(.1)
+        self.assertEqual(state2["status"], "TimedOut")
+        self.assertEqual(state2["integrityVerdict"], "UnderReview")
+        self.assertTrue(state2["scoreCalculated"])
+        self.assertEqual(state2["score"], 100)
+
+    def test_accept_with_documented_recording_gap_and_export(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        question = str(self.exam["questions"][0]["id"])
+        correct = self.exam["questions"][0].get("correctIndex", 0)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId": sid, "answers": {question: correct}}, token)[0], 200)
+        self.assertEqual(upload_video(sid, 1, token, "camera")[0], 200)
+        status, partial = request(f"/api/video/{sid}/finalize", "POST", {"camera": 1, "screen": 1}, token)
+        self.assertEqual(status, 200, partial)
+        self.assertEqual(partial["status"], "Partial")
+
+        _, current = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        review = f"/api/ExamSessions/{sid}/review"
+        blocked = request(review, "POST", {
+            "verdict": "Accepted", "notes": "Power outage lost screen clip",
+            "expectedVersion": current["reviewVersion"]
+        }, self.teacher)
+        self.assertEqual(blocked[0], 409)
+        self.assertEqual(blocked[1].get("code"), "incomplete_evidence")
+
+        status, accepted = request(review, "POST", {
+            "verdict": "Accepted", "notes": "Power outage lost screen clip",
+            "expectedVersion": current["reviewVersion"], "acceptIncompleteEvidence": True
+        }, self.teacher)
+        self.assertEqual(status, 200, accepted)
+        self.assertEqual(accepted["integrityVerdict"], "Accepted")
+        self.assertTrue(accepted["acceptedWithGap"])
+
+        status, data = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(list(csv.DictReader(io.StringIO(data.decode("utf-8")))),
+                         [{"username": self.students[0][2], "grade": "100"}])
+
+        status, group_report = request(f"/api/group-results?examId={self.exam['id']}&group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, group_report)
+        row = next(r for r in group_report["students"] if r["sessionId"] == sid)
+        self.assertIn("recording gap", row["status"])
+
+        # Late clip arrival preserves Accepted verdict, acceptedWithGap, evidenceStatus and export, while logging LateEvidenceReceived.
+        self.assertEqual(upload_video(sid, 1, token, "screen")[0], 200)
+        _, reopened = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(reopened["integrityVerdict"], "Accepted")
+        self.assertEqual(reopened["evidenceStatus"], "Partial")
+        self.assertTrue(reopened["acceptedWithGap"])
+        self.assertTrue(any(h.get("verdict") == "LateEvidenceReceived" for h in json.loads(reopened["integrityHistoryJson"] or "[]")))
+        status, data_after = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, data_after)
+        self.assertEqual(list(csv.DictReader(io.StringIO(data_after.decode("utf-8")))),
+                         [{"username": self.students[0][2], "grade": "100"}])
+
+    def test_environment_override_lifecycle_and_audit(self):
+        exam_id = self.exam["id"]
+        student_id, student_token = self.students[0][0], self.students[0][1]
+        other_token = self.students[1][1]
+        base = f"/api/Exams/{exam_id}/environment-overrides"
+
+        self.assertEqual(request(base, token=student_token)[0], 403)
+        self.assertEqual(request(base, "POST", {"studentId": student_id, "scopes": ["vm"], "reason": "x"}, student_token)[0], 403)
+        self.assertEqual(request(f"{base}/{student_id}", "DELETE", token=student_token)[0], 403)
+
+        status, granted = request(base, "POST", {
+            "studentId": student_id, "scopes": ["vm", "displays"], "reason": "Verified laptop"
+        }, self.teacher)
+        self.assertEqual(status, 200, granted)
+        self.assertEqual(granted["scopes"], ["displays", "vm"])
+
+        _, catalog_s1 = request("/api/Exams", token=student_token)
+        mine = next(e for e in catalog_s1 if e["id"] == exam_id)
+        self.assertEqual(mine["environmentOverrides"], ["displays", "vm"])
+        _, catalog_s2 = request("/api/Exams", token=other_token)
+        other = next(e for e in catalog_s2 if e["id"] == exam_id)
+        self.assertEqual(other["environmentOverrides"], [])
+
+        status, session = self.start()
+        self.assertEqual(status, 200, session)
+        sid = session["id"]
+        self.assertEqual(session["environmentOverrides"], ["displays", "vm"])
+        history = json.loads(session["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(e.get("verdict") == "EnvironmentOverrideActive" for e in history))
+
+        self.assertEqual(request(f"{base}/{student_id}", "DELETE", token=self.teacher)[0], 204)
+        status, hb = request(f"/api/ExamSessions/{sid}/heartbeat", "POST", {}, student_token)
+        self.assertEqual(status, 200, hb)
+        self.assertEqual(hb["environmentOverrides"], [])
+        _, after_revoke = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        history2 = json.loads(after_revoke["integrityHistoryJson"] or "[]")
+        self.assertTrue(any(e.get("verdict") == "EnvironmentOverrideRevoked" for e in history2))
+
+        gap_ev = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "recording_gap",
+                  "confidence": 1, "relativeTimestampSeconds": 0, "metadata": json.dumps({"details": "desk: stopped"})}
+        status, gap = request("/api/Violations/report", "POST", gap_ev, student_token)
+        self.assertEqual(status, 200, gap)
+        self.assertEqual(gap["priority"], "Warning")
+        self.assertEqual(json.loads(gap["metadata"])["details"], "desk: stopped")
+
+        resumed_ev = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "recording_resumed",
+                      "confidence": 1, "relativeTimestampSeconds": 0, "metadata": json.dumps({"details": "desk"})}
+        status, res = request("/api/Violations/report", "POST", resumed_ev, student_token)
+        self.assertEqual(status, 200, res)
+        self.assertEqual(res["priority"], "Observation")
+        self.assertEqual(json.loads(res["metadata"])["details"], "desk")
 
     def test_approved_power_loss_requires_manual_recording_check(self):
         _, initial = self.start()
@@ -786,10 +926,12 @@ class CoreContracts(ExamFixture):
         def submit(choice): return request(f"/api/Exams/{self.exam['id']}/submit","POST",{"sessionId":sid,"answers":{question:choice}},self.students[0][1])
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             results=list(pool.map(submit,[0,1,0,1,0,1,0,1]))
-        self.assertTrue(all(status==200 for status,_ in results),results)
-        self.assertEqual(len({result["score"] for _,result in results}),1,results)
+        succeeded=[result for status,result in results if status==200]
+        self.assertGreaterEqual(len(succeeded),1,results)
+        self.assertTrue(all(status in (200,429) for status,_ in results),results)
+        self.assertEqual(len({result["score"] for result in succeeded}),1,results)
         _,stored=request(f"/api/ExamSessions/{sid}",token=self.teacher)
-        self.assertEqual(stored["score"],results[0][1]["score"])
+        self.assertEqual(stored["score"],succeeded[0]["score"])
 
     def test_proctor_termination_does_not_claim_a_calculated_score(self):
         _,session=self.start(); sid=session["id"]
@@ -802,6 +944,59 @@ class CoreContracts(ExamFixture):
     def test_invalid_answer_is_not_accepted(self):
         _, session = self.start()
         self.assertEqual(request(f"/api/ExamSessions/{session['id']}/answers", "PUT", {"999999": 0}, self.students[0][1])[0], 400)
+
+    def test_device_reports_have_one_overflow_notice_per_attempt(self):
+        _, session = self.start()
+        sid = int(session["id"])
+        token = self.students[0][1]
+        self.execute_fixture_sql(f"""
+            INSERT INTO "Violations" ("ExamSessionId", "EventId", "ViolationType", "Confidence",
+                                      "Timestamp", "IsReviewed", "ReviewDecision", "RelativeTimestampSeconds")
+            SELECT {sid}, gen_random_uuid(), 'app_switched', 1, NOW(), false, 'Pending', 0
+            FROM generate_series(1, 120)
+        """)
+        for kind in ["multiple_monitors", "remote_session"]:
+            body = dict(eventId=str(uuid4()), examSessionId=sid, violationType=kind)
+            code, receipt = request("/api/Violations/report", "POST", body, token)
+            self.assertEqual((code, receipt["eventId"]), (200, body["eventId"]))
+        code, rows = request(f"/api/Violations/by-session/{sid}", token=self.teacher)
+        self.assertEqual((code, len(rows)), (200, 121))
+        self.assertEqual(sum(r["violationType"] == "device_report_limit" for r in rows), 1)
+        answers = {str(self.exam["questions"][0]["id"]): 0}
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", answers, token)[0], 200)
+
+    def test_device_reports_are_bounded_and_separate_from_grading(self):
+        _, first = self.start(0)
+        _, second = self.start(1)
+        token, other = self.students[0][1], self.students[1][1]
+        path = "/api/Violations/report"
+        def report(session, student, **fields):
+            body = dict(eventId=str(uuid4()), examSessionId=session["id"], violationType="app_switched")
+            body.update(fields)
+            return request(path, "POST", body, student)
+
+        self.assertEqual(report(first, token, violationType="cell_phone")[0], 400)
+        self.assertEqual(report(first, token, metadata='{"episode":{"revision":3}}')[0], 400)
+        self.assertEqual(report(first, token, relativeTimestampSeconds=600)[0], 400)
+        self.assertEqual(report(first, token, metadata='x'*9000)[0], 413)
+        status, original = report(first, token)
+        self.assertEqual(status, 200)
+        event = str(uuid4())
+        status, receipt = report(first, token, eventId=event)
+        self.assertEqual((status, receipt["eventId"], receipt["id"]), (200, event, original["id"]))
+        for _ in range(32):
+            code, _ = report(first, token)
+            if code == 429:
+                break
+            self.assertEqual(code, 200)
+        self.assertEqual(code, 429)
+        self.assertEqual(report(second, other)[0], 200)
+        for session, student in [(first, token), (second, other)]:
+            sid = session["id"]
+            self.assertEqual(len(request(f"/api/Violations/by-session/{sid}", token=self.teacher)[1]), 1)
+            answers = {str(self.exam["questions"][0]["id"]): 0}
+            code, saved = request(f"/api/ExamSessions/{sid}/answers", "PUT", answers, student)
+            self.assertEqual((code, saved["savedAnswers"]), (200, answers))
 
     def test_review_verdicts_and_ownership(self):
         _, session = self.start()
@@ -1113,7 +1308,7 @@ class CoreContracts(ExamFixture):
 
     def test_evidence_manifest_does_not_hide_missing_screen(self):
         _, session=self.start(); sid=session["id"]; token=self.students[0][1]
-        event={"examSessionId":sid,"eventId":str(uuid4()),"violationType":"cell_phone","confidence":.9,"relativeTimestampSeconds":0}
+        event={"examSessionId":sid,"eventId":str(uuid4()),"violationType":"prohibited_app","confidence":1,"relativeTimestampSeconds":0}
         _,observation=request('/api/Violations/report','POST',event,token)
         self.assertEqual(observation['priority'],'Warning')
         self.assertEqual(request(f"/api/Violations/{observation['id']}/review",'PATCH',{'decision':'NoViolation','notes':'Permitted context checked'},self.teacher)[0],204)
@@ -1138,13 +1333,18 @@ class CoreContracts(ExamFixture):
         self.assertEqual(upload_video(sid,1,token)[0],200)
         _,unchanged=request(f"/api/ExamSessions/{sid}",token=self.teacher)
         self.assertEqual(unchanged["integrityVerdict"],"Accepted")
+        # Late clip/manifest after a finalized Accepted verdict logs LateEvidenceReceived without clearing
+        # evidenceStatus or blocking LMS export via the 7-day student evidence token.
         self.assertEqual(upload_video(sid,2,token)[0],200)
         _,changed=request(f"/api/ExamSessions/{sid}",token=self.teacher)
-        self.assertEqual(changed["integrityVerdict"],"UnderReview")
-        self.assertEqual(changed["evidenceStatus"],"Pending")
-        self.assertEqual(request(export, token=self.teacher)[0], 409)
-        _,partial=request(path,"POST",{"camera":1,"screen":1},token)
-        self.assertEqual(partial["status"],"Partial")
+        self.assertEqual(changed["integrityVerdict"],"Accepted")
+        self.assertEqual(changed["evidenceStatus"],"Delivered")
+        self.assertTrue(any(h.get("verdict") == "LateEvidenceReceived" for h in json.loads(changed["integrityHistoryJson"] or "[]")))
+        self.assertEqual(request(export, token=self.teacher)[0], 200)
+        _,late_manifest=request(path,"POST",{"camera":1,"screen":1},token)
+        self.assertEqual(late_manifest["status"],"Delivered")
+        _,after_manifest=request(f"/api/ExamSessions/{sid}",token=self.teacher)
+        self.assertTrue(any("Partial" in (h.get("notes") or "") for h in json.loads(after_manifest["integrityHistoryJson"] or "[]")))
 
     def test_video_indices_retries_and_access(self):
         _, session = self.start()
@@ -1168,6 +1368,251 @@ class CoreContracts(ExamFixture):
         self.assertEqual(request(f"/api/video/{sid}/1")[0], 401)
         self.assertEqual(request(chunks[0]["url"])[0], 200)
         self.assertEqual(request(chunks[0]["url"].replace(f"/{sid}/1?", f"/{sid}/3?"))[0], 401)
+
+    def test_question_and_option_shuffling_preserves_grading_and_journal(self):
+        questions = [
+            {"text": f"Q{i}", "points": 1, "options": [f"A{i}", f"B{i}", f"C{i}", f"D{i}"], "correctIndex": 0}
+            for i in range(5)
+        ]
+        questions.append({
+            "text": "Multi", "points": 2,
+            "options": ["M0", "M1", "M2", "M3"], "correctIndices": [0, 2]
+        })
+        body = {
+            "title": "Shuffled", "durationMinutes": 60,
+            "recordQuestionActivity": True, "shuffleQuestions": True, "shuffleOptions": True,
+            "questions": questions
+        }
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201, self.exam)
+        self.assertTrue(self.exam["shuffleQuestions"] and self.exam["shuffleOptions"])
+        exam_id = self.exam["id"]
+        token = self.students[0][1]
+        status, session = self.start(0, supportsRecordingOptions=True)
+        self.assertEqual(status, 200, session)
+        sid = session["id"]
+        delivered = request(f"/api/Exams/{exam_id}", token=token)[1]
+        self.assertTrue(delivered["shuffleQuestions"] and delivered["shuffleOptions"])
+        self.assertEqual(delivered["questions"], request(f"/api/Exams/{exam_id}", token=token)[1]["questions"])
+        answers = {}
+        expected_multi_texts = {"M0", "M2"}
+        for q in delivered["questions"]:
+            if q["multipleAnswers"]:
+                mask = 0
+                for opt in q["options"]:
+                    if opt["text"] in expected_multi_texts:
+                        mask |= (1 << opt["orderIndex"])
+                answers[str(q["id"])] = mask
+            else:
+                idx = int(q["text"][1:])
+                target = f"A{idx}"
+                chosen = next(opt["orderIndex"] for opt in q["options"] if opt["text"] == target)
+                answers[str(q["id"])] = chosen
+        status, result = request(f"/api/Exams/{exam_id}/submit", "POST", {"sessionId": sid, "answers": answers}, token)
+        self.assertEqual((status, result["score"]), (200, 100))
+        journal = request(f"/api/video/{sid}/timeline/questions", token=self.teacher)[1]
+        for jq in journal["questions"]:
+            if jq["prompt"] == "Multi":
+                self.assertCountEqual(jq["finalAnswer"], ["M0", "M2"])
+            else:
+                idx = int(jq["prompt"][1:])
+                self.assertEqual(jq["finalAnswer"], [f"A{idx}"])
+
+    def test_finalized_verdicts_and_reviewed_episodes_are_protected(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        # Client observation must be untrusted (confidence 0, source client).
+        client_evt = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "app_switched", "confidence": 1, "relativeTimestampSeconds": 0}
+        status, client_obs = request("/api/Violations/report", "POST", client_evt, token)
+        self.assertEqual(status, 200, client_obs)
+        self.assertEqual(client_obs["confidence"], 0)
+        self.assertEqual(client_obs["source"], "client")
+        # AI Dismissed episode stays Dismissed on further revisions.
+        dismissed_evt = {
+            "examSessionId": sid, "eventId": str(uuid4()), "violationType": "multiple_faces",
+            "confidence": 0.9, "relativeTimestampSeconds": 1,
+            "metadata": json.dumps({"episode": {"revision": 1, "start": 1, "last_observed": 3, "samples": 3, "status": "observed"}})
+        }
+        status, ai_obs = request("/api/Violations", "POST", dismissed_evt, extra_headers=headers)
+        self.assertEqual(status, 201, ai_obs)
+        self.assertEqual(ai_obs["source"], "ai")
+        self.assertEqual(request(f"/api/Violations/{ai_obs['id']}/review", "PATCH", {"decision": "Dismissed", "notes": "Poster on wall"}, self.teacher)[0], 204)
+        more_dismissed = dict(dismissed_evt, metadata=json.dumps({"episode": {"revision": 2, "start": 1, "last_observed": 18, "samples": 10, "status": "observed"}}))
+        _, after = request("/api/Violations", "POST", more_dismissed, extra_headers=headers)
+        self.assertEqual(after["reviewDecision"], "Dismissed")
+        # Closing update without new evidence must not reopen NoViolation.
+        no_vio_evt = {
+            "examSessionId": sid, "eventId": str(uuid4()), "violationType": "looking_down",
+            "confidence": 0.8, "relativeTimestampSeconds": 1,
+            "metadata": json.dumps({"episode": {"revision": 1, "start": 1, "last_observed": 3, "samples": 3, "status": "observed"}})
+        }
+        _, nv_obs = request("/api/Violations", "POST", no_vio_evt, extra_headers=headers)
+        self.assertEqual(request(f"/api/Violations/{nv_obs['id']}/review", "PATCH", {"decision": "NoViolation", "notes": "Scratchpad"}, self.teacher)[0], 204)
+        closing_nv = dict(no_vio_evt, metadata=json.dumps({"episode": {"revision": 2, "start": 1, "last_observed": 3, "samples": 3, "status": "ended"}}))
+        _, after_close = request("/api/Violations", "POST", closing_nv, extra_headers=headers)
+        self.assertEqual(after_close["reviewDecision"], "NoViolation")
+        # Confirm client_obs and reject attempt; late report & upload must NOT overwrite Rejected.
+        self.assertEqual(request(f"/api/Violations/{client_obs['id']}/review", "PATCH", {"decision": "Confirmed", "notes": "Verified"}, self.teacher)[0], 204)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid, "answers": {}}, token)[0], 200)
+        status, rej = request(f"/api/ExamSessions/{sid}/review", "POST", {"verdict": "Rejected", "notes": "Confirmed violation"}, self.teacher)
+        self.assertEqual((status, rej["integrityVerdict"]), (200, "Rejected"))
+        late_client = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "multiple_monitors", "confidence": 1, "relativeTimestampSeconds": 0}
+        self.assertEqual(request("/api/Violations/report", "POST", late_client, token, capabilities=False, extra_headers={"X-Evidence-Token": session["evidenceToken"]})[0], 200)
+        self.assertEqual(upload_video(sid, 1, token)[0], 200)
+        _, still_rejected = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(still_rejected["integrityVerdict"], "Rejected")
+        late_entries = [h for h in json.loads(still_rejected["integrityHistoryJson"] or "[]") if h.get("verdict") == "LateEvidenceReceived"]
+        self.assertGreaterEqual(len(late_entries), 2)
+
+    def test_extended_attempt_survives_restart_and_tracks_outage_context(self):
+        body = dict(title="Lenient outage", durationMinutes=1, disconnectPolicy="Lenient",
+                    questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])
+        status, self.exam = request("/api/Exams", "POST", body, self.teacher)
+        self.assertEqual(status, 201)
+        exam_id = self.exam["id"]
+        sessions = []
+        for i in range(2):
+            status, s = self.start(i, supportsRecordingOptions=True)
+            self.assertEqual(status, 200, s)
+            sessions.append(s)
+        # Simulate simultaneous mid-exam gap for both students.
+        for s in sessions:
+            self.execute_fixture_sql(f"""
+                UPDATE "Sessions" SET "StartTime"=NOW()-INTERVAL '2 minutes',
+                    "DeadlineUtc"=NOW()+INTERVAL '5 seconds',
+                    "LastSeenAt"=NOW()-INTERVAL '30 seconds' WHERE "Id"={int(s['id'])}
+            """)
+        self.assertEqual(request(f"/api/ExamSessions/{sessions[0]['id']}/heartbeat", "POST", {}, self.students[0][1])[0], 200)
+        self.assertEqual(request(f"/api/ExamSessions/{sessions[1]['id']}/heartbeat", "POST", {}, self.students[1][1])[0], 200)
+        # Both students now have MeasuredOutageSeconds >= 25 and concurrentOutageCount >= 1.
+        status, live = request(f"/api/Exams/{exam_id}/live-attempts", token=self.teacher)
+        self.assertEqual(status, 200, live)
+        for item in live:
+            self.assertGreaterEqual(item["measuredOutageSeconds"], 25)
+            self.assertGreaterEqual(item["concurrentOutageCount"], 1)
+        # Now let student 0's deadline elapse with a recent contact (gap < 10s); prior outage still qualifies.
+        s0 = sessions[0]
+        self.execute_fixture_sql(f"""
+            UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '1 second', "LastSeenAt"=NOW()-INTERVAL '2 seconds' WHERE "Id"={int(s0['id'])}
+        """)
+        post = f"/api/Exams/{exam_id}/submit"
+        res = request(post, "POST", dict(sessionId=s0["id"], answers={}, requestExtraTime=True), self.students[0][1])[1]
+        self.assertEqual(res["session"]["status"], "ExtraTimeRequested")
+        self.assertEqual(request(f"/api/ExamSessions/{s0['id']}/interruption/extra-time", "POST", dict(minutes=5, reason="Class outage"), self.teacher)[0], 204)
+        # Resume after restart (same scheduled window ended, extended deadline still active).
+        self.execute_fixture_sql(f"""
+            UPDATE "Exams" SET "ScheduledStartTime"=NOW()-INTERVAL '10 minutes' WHERE "Id"={int(exam_id)}
+        """)
+        resumed_status, resumed = self.start(0, supportsRecordingOptions=True, extra_headers={"X-Session-Token": s0["attemptToken"]})
+        self.assertEqual(resumed_status, 200, resumed)
+        self.assertEqual(resumed["status"], "Extended")
+        deadline = datetime.datetime.fromisoformat(resumed["deadlineUtc"].replace("Z", "+00:00"))
+        self.assertGreater(deadline, datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=3))
+
+    def test_upload_bounds_reject_future_chunk_index_and_offset(self):
+        _, session = self.start()
+        sid, token = session["id"], self.students[0][1]
+        self.assertEqual(upload_video(sid, 500, token)[0], 400)
+        self.assertEqual(upload_video(sid, 1, token, offset=600)[0], 400)
+
+    def test_contextual_observations_do_not_block_acceptance_or_export(self):
+        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        _, s0 = self.start(0)
+        sid0, tok0 = s0["id"], self.students[0][1]
+        st, ai_ctx = request("/api/Violations", "POST", {
+            "examSessionId": sid0, "eventId": str(uuid4()),
+            "violationType": "looking_away_left", "confidence": 0.7, "relativeTimestampSeconds": 1
+        }, extra_headers=headers)
+        self.assertEqual(st, 201, ai_ctx)
+        st, cli_ctx = request("/api/Violations/report", "POST", {
+            "examSessionId": sid0, "eventId": str(uuid4()),
+            "violationType": "app_switched", "confidence": 0, "relativeTimestampSeconds": 0
+        }, tok0)
+        self.assertEqual(st, 200, cli_ctx)
+        self.assertEqual(upload_video(sid0, 1, tok0, "camera")[0], 200)
+        self.assertEqual(upload_video(sid0, 1, tok0, "screen")[0], 200)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid0, "answers": {}}, tok0)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid0}/finalize", "POST", {"camera": 1, "screen": 1}, tok0)[1]["status"], "Delivered")
+        _, dto0 = request(f"/api/ExamSessions/{sid0}", token=self.teacher)
+        self.assertEqual(dto0["pendingObservationCount"], 2)
+        self.assertEqual(dto0["blockingPendingObservationCount"], 0)
+        status, accepted = request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Accepted", "notes": "Contextual glances reviewed in clip"
+        }, self.teacher)
+        self.assertEqual((status, accepted["integrityVerdict"]), (200, "Accepted"))
+        status, csv_bytes = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, csv_bytes)
+        self.assertIn(self.students[0][2], csv_bytes.decode("utf-8"))
+        # Explicitly confirming a contextual observation reopens review and blocks Accepted.
+        self.assertEqual(request(f"/api/Violations/{ai_ctx['id']}/review", "PATCH", {
+            "decision": "Confirmed", "notes": "Confirmed off-camera assistance"
+        }, self.teacher)[0], 204)
+        self.assertEqual(request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Accepted", "notes": "Should fail while confirmed"
+        }, self.teacher)[0], 409)
+        status, rejected = request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Rejected", "notes": "Confirmed violation"
+        }, self.teacher)
+        self.assertEqual((status, rejected["integrityVerdict"]), (200, "Rejected"))
+
+        # Warning-priority device checks (virtual_machine) still require an explicit decision before Accepted.
+        _, s1 = self.start(1)
+        sid1, tok1 = s1["id"], self.students[1][1]
+        st, vm_obs = request("/api/Violations/report", "POST", {
+            "examSessionId": sid1, "eventId": str(uuid4()),
+            "violationType": "virtual_machine", "confidence": 0, "relativeTimestampSeconds": 0
+        }, tok1)
+        self.assertEqual(st, 200, vm_obs)
+        self.assertEqual(vm_obs["priority"], "Warning")
+        self.assertEqual(upload_video(sid1, 1, tok1, "camera")[0], 200)
+        self.assertEqual(upload_video(sid1, 1, tok1, "screen")[0], 200)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid1, "answers": {}}, tok1)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid1}/finalize", "POST", {"camera": 1, "screen": 1}, tok1)[1]["status"], "Delivered")
+        _, dto1 = request(f"/api/ExamSessions/{sid1}", token=self.teacher)
+        self.assertEqual(dto1["blockingPendingObservationCount"], 1)
+        self.assertEqual(request(f"/api/ExamSessions/{sid1}/review", "POST", {
+            "verdict": "Accepted", "notes": "Must clear warning first"
+        }, self.teacher)[0], 409)
+        self.assertEqual(request(f"/api/Violations/{vm_obs['id']}/review", "PATCH", {
+            "decision": "NoViolation", "notes": "Host VBS confirmed"
+        }, self.teacher)[0], 204)
+        status, accepted1 = request(f"/api/ExamSessions/{sid1}/review", "POST", {
+            "verdict": "Accepted", "notes": "Cleared warning"
+        }, self.teacher)
+        self.assertEqual((status, accepted1["integrityVerdict"]), (200, "Accepted"))
+
+    def test_students_cannot_read_raw_observations_and_identity_coverage_updates(self):
+        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        _, session = self.start(0)
+        sid, student_id, tok = session["id"], self.students[0][0], self.students[0][1]
+        evt_id = str(uuid4())
+        st, obs = request("/api/Violations", "POST", {
+            "examSessionId": sid, "eventId": evt_id,
+            "violationType": "cell_phone", "confidence": 0.9, "relativeTimestampSeconds": 1
+        }, extra_headers=headers)
+        self.assertEqual(st, 201, obs)
+        for path in [
+            f"/api/Violations/by-session/{sid}",
+            f"/api/Violations/{obs['id']}",
+            "/api/Violations/unreviewed",
+            f"/api/Violations/evidence/{evt_id}",
+        ]:
+            self.assertEqual(request(path, token=tok)[0], 403, path)
+        self.assertEqual(request(f"/api/Violations/by-session/{sid}", token=self.teacher)[0], 200)
+        self.assertEqual(request(f"/api/Violations/{obs['id']}", token=self.teacher)[0], 200)
+        self.assertEqual(request(f"/api/Violations/unreviewed?examId={self.exam['id']}", token=self.teacher)[0], 200)
+        st, _ = request(f"/api/internal/sessions/{sid}/observed", "POST", {
+            "studentId": student_id, "channel": "camera", "identityVerified": True, "identityChecks": 2
+        }, extra_headers=headers)
+        self.assertEqual(st, 204)
+        _, dto = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertIsNotNone(dto["lastIdentityVerifiedAt"])
+        self.assertEqual(dto["identityChecksCount"], 2)
+        _, live = request(f"/api/Exams/{self.exam['id']}/live-attempts", token=self.teacher)
+        row = next(r for r in live if r["id"] == sid)
+        self.assertIsNotNone(row["lastIdentityVerifiedAt"])
+        self.assertEqual(row["identityChecksCount"], 2)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

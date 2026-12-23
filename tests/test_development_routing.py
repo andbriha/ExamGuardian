@@ -19,6 +19,8 @@ class DevelopmentRouting(unittest.TestCase):
     def test_downloads_serve_published_dev_artifacts(self):
         landing = Path(__file__).resolve().parents[1] / 'Landing'
         for url_name, filename in (
+            ('ExamGuardian_Setup.exe', 'ExamGuardian_Setup_Dev.exe'),
+            ('ExamGuardian_Client.zip', 'ExamGuardian_Client_Dev.zip'),
             ('Online_Proctoring_System_Setup.exe', 'ExamGuardian_Setup_Dev.exe'),
             ('Online_Proctoring_System_Client.zip', 'ExamGuardian_Client_Dev.zip'),
         ):
@@ -28,6 +30,10 @@ class DevelopmentRouting(unittest.TestCase):
                     self.assertEqual(int(response.headers['Content-Length']), (landing / filename).stat().st_size)
                     self.assertEqual(response.headers['Content-Disposition'], f'attachment; filename="{filename}"')
                     self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        manifest_req = urllib.request.Request(ORIGIN + '/landing/release-manifest.json', method='HEAD')
+        with urllib.request.urlopen(manifest_req, timeout=15) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
 
     def test_legacy_client_exe_urls_redirect_to_complete_portable_zip(self):
         opener = urllib.request.build_opener(NoRedirect)
@@ -55,7 +61,9 @@ class DevelopmentRouting(unittest.TestCase):
         self.assertEqual(urlsplit(destination).path, '/landing/')
         with urllib.request.urlopen(destination, timeout=15) as response:
             self.assertEqual(response.status, 200)
-            self.assertIn(b'Online_Proctoring_System_Setup.exe', response.read())
+            body = response.read()
+            self.assertIn(b'ExamGuardian_Setup.exe', body)
+            self.assertIn(b'release-manifest.json', body)
 
     def test_panel_and_landing_directory_keep_same_origin(self):
         for path in ('/login', '/landing'):

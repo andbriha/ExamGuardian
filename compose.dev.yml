@@ -89,8 +89,6 @@ services:
       - ./Landing:/usr/share/nginx/html/landing:ro
 
     depends_on:
-      ai_service:
-        condition: service_healthy
       monitor:
         condition: service_healthy
   docs:

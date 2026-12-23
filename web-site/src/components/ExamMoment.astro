@@ -1,79 +1,355 @@
 ---
-const views = [
+const scenarios = [
   {
-    id: 'paper', label: 'Pencil and paper', src: 'paper',
-    alt: 'Beside a sketch of ABC, Maya calculates AC² and BC² as 25 and underlines AC = BC = 5.',
-    title: 'Maya is working out the two lengths.',
-    text: 'She has calculated AC and BC on her permitted sheet. Both lengths are 5. She still needs to type her reasoning into Question 4.',
+    id: 'paper',
+    label: 'Permitted paper',
+    tag: 'Clean attempt',
+    faceBadge: 'Contextual · non-blocking',
+    faceTone: 'neutral',
+    faceText: 'Head tilted down (looking_down). Recorded for context, does not block Accepted unless a teacher confirms it.',
+    deskBadge: 'No prohibited object',
+    deskTone: 'ok',
+    deskText: 'Desk view shows the four corners of the blank sheet and normal stroke progression (paper_change).',
+    serverBadge: 'Quick post-exam approval',
+    serverTone: 'ok',
+    serverText: 'No live watching needed. After submission, Reports shows 0 blocking observations — ready to grade and approve.',
+    verdictTitle: 'Result: clean attempt — no alert fatigue.',
+    verdictBody: 'Downward glances alone never flag misconduct and never force teachers to dismiss dozens of benign head movements.',
   },
   {
-    id: 'phone', label: 'Phone in hand', src: 'phone',
-    alt: 'In this alternative scene, a phone above the same calculations shows a message reading AC = BC = 5.',
-    title: 'A phone is visible beside the proof.',
-    text: 'The message shows the same result as the notes. Daniel checks the surrounding footage against the no-phone rule. This frame alone cannot tell him who sent the message or when Maya worked out the answer.',
+    id: 'phone',
+    label: 'Phone in desk view',
+    tag: 'Detected violation',
+    faceBadge: 'Ambiguous alone',
+    faceTone: 'neutral',
+    faceText: 'Front camera shows the exact same downward head pose as clean paper work — the face stream cannot tell what is on the desk.',
+    deskBadge: 'Warning · blocks Accepted',
+    deskTone: 'alert',
+    deskText: 'YOLOv8n localizes a phone-like object across 3 of 6 samples (cell_phone) and saves a full-resolution evidence frame.',
+    serverBadge: 'Targeted clip inspection',
+    serverTone: 'warn',
+    serverText: 'After the exam, the teacher jumps directly to this interval in Reports (Play from 3s earlier), verifies the phone and saves Rejected with a reason.',
+    verdictTitle: 'Result: multi-stream context turns an ambiguous glance into verifiable evidence.',
+    verdictBody: 'The teacher reviews only the flagged seconds — never watching an hour of normal footage — and the academic score stays separate from the integrity verdict.',
   },
   {
-    id: 'gap', label: 'Missing footage',
-    title: 'There is a question the video cannot answer.',
-    text: 'The desk clip has yet to arrive. Check for a delayed upload and return to this moment later. If the gap remains, say what is missing. Neither a glance nor a screen recording can tell us what was in Maya’s hand.',
+    id: 'offline',
+    label: 'Offline clock edit',
+    tag: 'Server-enforced',
+    faceBadge: 'Local queue active',
+    faceTone: 'warn',
+    faceText: 'Connection drops at 56:00. Client saves the draft locally and queues encrypted MP4 chunks on disk until Wi-Fi returns.',
+    deskBadge: 'Unverified device clock',
+    deskTone: 'warn',
+    deskText: 'Student edits an answer offline and reconnects at 62:30 claiming a 58:00 edit time. Core never auto-trusts client timestamps.',
+    serverBadge: 'Policy enforced by Core',
+    serverTone: 'ok',
+    serverText: 'Core grades only pre-deadline server answers automatically. Strict discards late edits; Balanced isolates them for manual review with video & journal within 5 min.',
+    verdictTitle: 'Result: tampering with the laptop clock or cutting Wi-Fi cannot bypass the server deadline.',
+    verdictBody: 'Honest students keep server-saved work and a fair review path; modified clients cannot inject backdated answers into the gradebook.',
+  },
+  {
+    id: 'blindspot',
+    label: 'Off-frame device',
+    tag: 'Honest blind spot',
+    faceBadge: '0 visual detections',
+    faceTone: 'neutral',
+    faceText: 'A phone behind the laptop lid or a second display beside the desk stays completely outside both camera fields of view.',
+    deskBadge: '0 audio proof',
+    deskTone: 'neutral',
+    deskText: 'WebRTC VAD detects microphone speech energy only — it cannot detect a silent concealed earpiece or identify who spoke.',
+    serverBadge: 'Architectural boundary',
+    serverTone: 'warn',
+    serverText: 'No webcam proctor can observe outside its optics. Zero alerts never guarantees zero cheating.',
+    verdictTitle: 'Result: honest boundary — combine software checks with assessment design.',
+    verdictBody: 'For high-stakes exams, pair ExamGuardian with per-attempt question/option shuffling, written derivations, oral follow-ups or supervised rooms.',
   },
 ]
 ---
-<fieldset class="moment">
-  <legend>Teacher’s browser · Same glance, three possible desk views</legend>
-  {views.map(({id, label}, i) => <>
-    <input type="radio" id={'moment-' + id} name="scene" value={id} checked={i === 0} />
-    <label for={'moment-' + id}>{label}</label>
-  </>)}
-  <div class="shots">
-    <figure>
-      <img src="/story/face.webp" width="900" height="600" loading="lazy" alt="Maya looks down. Her hands and the desk are out of view." />
-      <figcaption>Face camera</figcaption>
-    </figure>
-    {views.map(view => <figure class={view.id}>
-      {view.src
-        ? <img src={'/story/' + view.src + '.webp'} width="900" height="600" loading="lazy" alt={view.alt} />
-        : <div class="absent">
-            <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 3l18 18M9 5h5q2 0 2 2v5l6-4v9l-2-1M3 7v10q0 2 2 2h10" />
+<fieldset class="scenario-lab">
+  <legend>Multi-channel proctoring · Four real scenarios across optics, client and server</legend>
+  <div class="scenario-tabs">
+    {scenarios.map((s, i) => (
+      <>
+        <input type="radio" id={'scene-' + s.id} name="exam-scenario" value={s.id} checked={i === 0} />
+        <label for={'scene-' + s.id}>
+          <span>{s.label}</span>
+          <small>{s.tag}</small>
+        </label>
+      </>
+    ))}
+  </div>
+
+  {scenarios.map((s) => (
+    <div class={'scenario-panel ' + s.id}>
+      <div class="scenario-layout">
+        {/* Left: Technical schematic (top-down optics or network timeline — zero characters) */}
+        <div class="schematic-box">
+          {s.id !== 'offline' ? (
+            <svg viewBox="0 0 460 270" role="img" aria-label={`Top-down camera geometry schematic for scenario: ${s.label}`}>
+              <defs>
+                <pattern id={'bs-' + s.id} width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                  <line x1="0" y1="0" x2="0" y2="9" stroke="#94a3b8" stroke-width="1.4" stroke-opacity="0.28" />
+                </pattern>
+              </defs>
+              {/* Room / blind spot background */}
+              <rect x="6" y="6" width="448" height="258" rx="12" fill="#f1f5f9" stroke="#cbd5e1" />
+              <rect x="6" y="6" width="448" height="258" rx="12" fill={'url(#bs-' + s.id + ')'} />
+              <text x="230" y="25" text-anchor="middle" fill="#64748b" font-size="10.5" font-weight="700">TOP-DOWN OPTICS GEOMETRY · OUTSIDE CONES = BLIND SPOT</text>
+
+              {/* Desk */}
+              <rect x="46" y="42" width="368" height="178" rx="10" fill="#f8efe3" stroke="#caa06b" stroke-width="1.4" />
+
+              {/* Face camera cone */}
+              <polygon points="230,68 152,248 308,248" fill="#12334a" fill-opacity="0.11" stroke="#12334a" stroke-width="1.2" stroke-dasharray="4 3" />
+
+              {/* Desk camera cone from left tripod */}
+              <polygon points="84,124 318,98 326,208 122,208" fill="#148174" fill-opacity="0.16" stroke="#148174" stroke-width="1.4" />
+
+              {/* Laptop */}
+              <rect x="166" y="54" width="128" height="44" rx="6" fill="#12334a" />
+              <rect x="176" y="62" width="108" height="26" rx="3" fill="#234d68" />
+              <text x="230" y="79" text-anchor="middle" fill="#e2f1f5" font-size="10.5" font-weight="700">Laptop · Face Cam</text>
+              <circle cx="230" cy="60" r="3.5" fill="#38bdf8" stroke="#ffffff" stroke-width="1.2" />
+
+              {/* Paper sheet */}
+              <rect x="160" y="118" width="124" height="76" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="1.2" />
+              <line x1="174" y1="136" x2="256" y2="136" stroke="#94a3b8" stroke-width="1.5" />
+              <line x1="174" y1="152" x2="246" y2="152" stroke="#94a3b8" stroke-width="1.5" />
+              <line x1="174" y1="168" x2="232" y2="168" stroke="#148174" stroke-width="2" />
+              <text x="222" y="186" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="600">Permitted sheet</text>
+
+              {/* Left desk camera */}
+              <text x="84" y="96" text-anchor="middle" fill="#0f5c52" font-size="10" font-weight="700">Desk cam</text>
+              <text x="84" y="108" text-anchor="middle" fill="#475569" font-size="8.8">(left mount)</text>
+              <circle cx="84" cy="124" r="8.5" fill="#148174" stroke="#ffffff" stroke-width="2" />
+
+              {/* Head-pose vector indicator (abstract geometric icon, no person drawing) */}
+              <rect x="184" y="226" width="92" height="26" rx="13" fill="#12334a" />
+              <text x="230" y="243" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700">
+                {s.id === 'blindspot' ? 'Face: frontal' : 'Pitch ↓ (down)'}
+              </text>
+
+              {/* Scenario-specific overlay */}
+              {s.id === 'paper' && (
+                <g>
+                  <rect x="294" y="128" width="106" height="44" rx="7" fill="#dff5ef" stroke="#148174" stroke-width="1.3" />
+                  <text x="347" y="147" text-anchor="middle" fill="#0f5c52" font-size="10" font-weight="750">Desk: CLEAR</text>
+                  <text x="347" y="162" text-anchor="middle" fill="#0f5c52" font-size="9">paper_change only</text>
+                </g>
+              )}
+
+              {s.id === 'phone' && (
+                <g>
+                  {/* Phone inside desk cone + YOLO bounding box */}
+                  <rect x="292" y="132" width="32" height="54" rx="5" fill="#1e293b" stroke="#0f172a" stroke-width="1.5" />
+                  <rect x="296" y="138" width="24" height="40" rx="2" fill="#38bdf8" fill-opacity="0.35" />
+                  {/* Detection bbox */}
+                  <rect x="286" y="126" width="44" height="66" rx="4" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 2" />
+                  <rect x="276" y="106" width="124" height="19" rx="4" fill="#dc2626" />
+                  <text x="338" y="119" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="750">cell_phone · Warning</text>
+                </g>
+              )}
+
+              {s.id === 'blindspot' && (
+                <g>
+                  {/* Off-frame phone outside both camera cones */}
+                  <rect x="344" y="64" width="56" height="42" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="4 2" />
+                  <text x="372" y="82" text-anchor="middle" fill="#9f1239" font-size="9.5" font-weight="750">Hidden</text>
+                  <text x="372" y="96" text-anchor="middle" fill="#9f1239" font-size="9">phone</text>
+                  {/* Behind laptop lid */}
+                  <rect x="332" y="148" width="74" height="38" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="4 2" />
+                  <text x="369" y="165" text-anchor="middle" fill="#9f1239" font-size="9" font-weight="750">Outside view</text>
+                  <text x="369" y="178" text-anchor="middle" fill="#9f1239" font-size="8.5">0 alerts fired</text>
+                </g>
+              )}
             </svg>
-            Desk clip missing
-          </div>}
-      <figcaption>Desk camera</figcaption>
-    </figure>)}
-  </div>
-  <div aria-live="polite" aria-atomic="true">
-    {views.map(view => <div class={'reading ' + view.id}>
-      <strong>{view.title}</strong>
-      {view.text}
-    </div>)}
-  </div>
+          ) : (
+            <svg viewBox="0 0 460 270" role="img" aria-label="Network and clock authority schematic when connection drops before deadline">
+              <rect x="6" y="6" width="448" height="258" rx="12" fill="#f8fbfb" stroke="#cbd5e1" />
+              <text x="230" y="28" text-anchor="middle" fill="#64748b" font-size="10.5" font-weight="700">CLOCK AUTHORITY · STUDENT DEVICE VS. CORE SERVER</text>
+
+              {/* Left box: Student device (Untrusted clock) */}
+              <rect x="24" y="50" width="166" height="148" rx="10" fill="#fffdf5" stroke="#d97706" stroke-width="1.5" />
+              <text x="107" y="72" text-anchor="middle" fill="#92400e" font-size="10.5" font-weight="750">STUDENT PC (UNTRUSTED)</text>
+              <text x="107" y="96" text-anchor="middle" fill="#12334a" font-size="11.5" font-weight="700">56:00 · Wi-Fi cut</text>
+              <text x="107" y="118" text-anchor="middle" fill="#475569" font-size="10.5">58:00 · Local edit → B</text>
+              <text x="107" y="136" text-anchor="middle" fill="#92400e" font-size="9.5">(device clock can be spoofed)</text>
+              <rect x="40" y="152" width="134" height="28" rx="6" fill="#fef3c7" />
+              <text x="107" y="170" text-anchor="middle" fill="#92400e" font-size="10" font-weight="700">Queued on local disk</text>
+
+              {/* Broken link / Reconnect arrow */}
+              <line x1="190" y1="104" x2="262" y2="104" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3" />
+              <rect x="200" y="88" width="54" height="20" rx="10" fill="#ffe4e6" />
+              <text x="227" y="102" text-anchor="middle" fill="#9f1239" font-size="9.5" font-weight="750">Offline</text>
+
+              <line x1="190" y1="154" x2="262" y2="154" stroke="#148174" stroke-width="2.2" />
+              <polygon points="256,148 268,154 256,160" fill="#148174" />
+              <text x="227" y="146" text-anchor="middle" fill="#0f5c52" font-size="9.5" font-weight="700">62:30 sync</text>
+
+              {/* Right box: Core server (Authoritative) */}
+              <rect x="270" y="50" width="166" height="148" rx="10" fill="#f2faf8" stroke="#148174" stroke-width="1.6" />
+              <text x="353" y="72" text-anchor="middle" fill="#0f5c52" font-size="10.5" font-weight="750">CORE SERVER (AUTHORITY)</text>
+              <text x="353" y="96" text-anchor="middle" fill="#12334a" font-size="11.5" font-weight="700">60:00 · Deadline closed</text>
+              <text x="353" y="118" text-anchor="middle" fill="#475569" font-size="10.5">Grades 54:00 Answer A</text>
+              <text x="353" y="136" text-anchor="middle" fill="#0f5c52" font-size="9.5">Strict: ignores B</text>
+              <rect x="284" y="152" width="138" height="28" rx="6" fill="#dff5ef" />
+              <text x="353" y="170" text-anchor="middle" fill="#0f5c52" font-size="10" font-weight="700">Balanced: manual review</text>
+
+              {/* Bottom bar */}
+              <rect x="24" y="214" width="412" height="34" rx="8" fill="#12334a" />
+              <text x="230" y="235" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="650">Late edits never auto-change a grade · Video &amp; journal remain attached</text>
+            </svg>
+          )}
+        </div>
+
+        {/* Right: 3 telemetry channels */}
+        <div class="channels-col">
+          <div class="channel-card">
+            <div class="channel-head">
+              <strong>Face &amp; client channel</strong>
+              <span class={'ch-badge ' + s.faceTone}>{s.faceBadge}</span>
+            </div>
+            <p>{s.faceText}</p>
+          </div>
+          <div class="channel-card">
+            <div class="channel-head">
+              <strong>Desk / timing channel</strong>
+              <span class={'ch-badge ' + s.deskTone}>{s.deskBadge}</span>
+            </div>
+            <p>{s.deskText}</p>
+          </div>
+          <div class="channel-card">
+            <div class="channel-head">
+              <strong>Core server &amp; teacher action</strong>
+              <span class={'ch-badge ' + s.serverTone}>{s.serverBadge}</span>
+            </div>
+            <p>{s.serverText}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="scenario-reading" aria-live="polite">
+        <strong>{s.verdictTitle}</strong>
+        <p>{s.verdictBody}</p>
+      </div>
+    </div>
+  ))}
 </fieldset>
+
 <style>
-  .moment { margin: 1.5rem 0; min-width: 0; color: #163448; }
-  legend { font-weight: 650; font-size: .9rem; margin-bottom: .55rem; }
-  input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-  label { display: inline-block; font-weight: 600; padding: .62rem .95rem; margin: 0 .45rem .6rem 0; font-size: .9rem; border: 1px solid #afc8ca; border-radius: 2rem; cursor: pointer; }
-  label:hover { background: #e3f1ed; }
-  input:checked + label { background: #12334a; color: white; border-color: #12334a; }
-  input:focus-visible + label { outline: 3px solid #078a7e; outline-offset: 3px; }
-  .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; margin: .45rem 0 1.1rem; }
-  figure { position: relative; margin: 0; border-radius: 12px; overflow: hidden; }
-  .shots img { display: block; width: 100%; height: auto; }
-  figcaption { position: absolute; top: .72rem; left: .72rem; color: white; font-size: .78rem; font-weight: 600; line-height: 1.45; background: #0b233be6; padding: .28rem .6rem; border-radius: 5px; }
-  .absent { height: 100%; background: #e8eef0; display: grid; place-content: center; justify-items: center; font-weight: 600; gap: .6rem; }
-  .reading { border-left: 3px solid #148174; padding-left: 1rem; line-height: 1.6; }
-  .reading strong { display: block; margin-bottom: .3rem; font-size: 1.12rem; }
-  #moment-paper:not(:checked) ~ * .paper,
-  #moment-phone:not(:checked) ~ * .phone,
-  #moment-gap:not(:checked) ~ * .gap { display: none; }
-  @media (max-width: 560px) {
-    label { font-size: .81rem; padding: .62rem .72rem; }
-    .shots { grid-template-columns: 1fr; gap: .6rem; }
-    .shots figure:first-child { display: grid; grid-template-columns: 32% 1fr; background: #12334a; align-items: center; }
-    .shots figure:first-child figcaption { font-size: .87rem; }
-    .shots figure:first-child figcaption::after { content: " · Looking down"; font-weight: 400; }
-    figcaption { position: static; background: #12334a; border-radius: 0; text-align: center; font-size: .73rem; }
-    .absent { font-size: .78rem; height: auto; aspect-ratio: 3/2; gap: .25rem; }
+  .scenario-lab {
+    margin: 1.5rem 0;
+    padding: 1.35rem 1.45rem;
+    border: 1px solid #cfe0e2;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #163448;
+    min-width: 0;
+  }
+  .scenario-lab legend {
+    font-weight: 700;
+    font-size: .92rem;
+    padding: 0 .45rem;
+    color: #12334a;
+  }
+  .scenario-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: .35rem 0 1.1rem;
+  }
+  .scenario-tabs input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .scenario-tabs label {
+    display: inline-flex;
+    flex-direction: column;
+    gap: .08rem;
+    padding: .52rem .9rem;
+    border: 1px solid #b5cdd0;
+    border-radius: 12px;
+    background: #f7fbfa;
+    cursor: pointer;
+    transition: background-color .14s ease, border-color .14s ease;
+  }
+  .scenario-tabs label span { font-weight: 700; font-size: .88rem; color: #12334a; }
+  .scenario-tabs label small { font-size: .74rem; color: #4f6a77; }
+  .scenario-tabs label:hover { background: #e7f4f1; border-color: #148174; }
+  .scenario-tabs input:checked + label { background: #12334a; border-color: #12334a; }
+  .scenario-tabs input:checked + label span { color: #ffffff; }
+  .scenario-tabs input:checked + label small { color: #b7ded7; }
+  .scenario-tabs input:focus-visible + label { outline: 3px solid #078a7e; outline-offset: 2px; }
+
+  .scenario-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: stretch;
+    margin-bottom: 1rem;
+  }
+  .schematic-box {
+    border: 1px solid #dce7ea;
+    border-radius: 12px;
+    background: #fbfdfd;
+    padding: .55rem;
+    display: flex;
+    align-items: center;
+  }
+  .schematic-box svg { display: block; width: 100%; height: auto; }
+
+  .channels-col {
+    display: grid;
+    gap: .6rem;
+  }
+  .channel-card {
+    background: #f8fbfb;
+    border: 1px solid #dce7ea;
+    border-radius: 10px;
+    padding: .72rem .88rem;
+  }
+  .channel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: .35rem;
+    margin-bottom: .32rem;
+  }
+  .channel-head strong { font-size: .84rem; color: #12334a; }
+  .ch-badge {
+    font-size: .72rem;
+    font-weight: 700;
+    padding: .16rem .5rem;
+    border-radius: 999px;
+  }
+  .ch-badge.ok { background: #dff5ef; color: #0f5c52; }
+  .ch-badge.warn { background: #fef3c7; color: #92400e; }
+  .ch-badge.alert { background: #ffe4e6; color: #9f1239; }
+  .ch-badge.neutral { background: #e8f0f4; color: #334e5e; }
+  .channel-card p { margin: 0; font-size: .84rem; line-height: 1.48; color: #334e5e; }
+
+  .scenario-reading {
+    border-left: 3px solid #148174;
+    padding-left: 1rem;
+    line-height: 1.58;
+  }
+  .scenario-reading strong { display: block; font-size: 1.02rem; color: #12334a; margin-bottom: .25rem; }
+  .scenario-reading p { margin: 0; font-size: .92rem; color: #334e5e; }
+
+  .scenario-panel { display: none; }
+  .scenario-lab:has(#scene-paper:checked) .scenario-panel.paper,
+  .scenario-lab:has(#scene-phone:checked) .scenario-panel.phone,
+  .scenario-lab:has(#scene-offline:checked) .scenario-panel.offline,
+  .scenario-lab:has(#scene-blindspot:checked) .scenario-panel.blindspot {
+    display: block;
+  }
+
+  @media (max-width: 820px) {
+    .scenario-layout { grid-template-columns: 1fr; }
+    .scenario-lab { padding: 1rem; }
   }
 </style>

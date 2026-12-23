@@ -34,7 +34,7 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
         if (session.DeadlineUtc <= DateTime.UtcNow) return NotFound();
         var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId, HttpContext.RequestAborted);
         if (policy is null) return NotFound();
-        return Ok(new { session.Id, session.StudentId, session.StartTime, session.ExamId,
+        return Ok(new { session.Id, session.StudentId, session.StartTime, serverTimeUtc = DateTime.UtcNow, session.ExamId,
             referenceId = session.AdmissionId, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 
@@ -47,7 +47,26 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
         switch (receipt.Channel)
         {
             case "camera":
-                updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAnalysisAt, now), HttpContext.RequestAborted);
+                var checks = Math.Max(0, receipt.IdentityChecks ?? 0);
+                if (receipt.IdentityVerified == true)
+                {
+                    updated = await active.ExecuteUpdateAsync(set => set
+                        .SetProperty(s => s.LastAnalysisAt, now)
+                        .SetProperty(s => s.LastIdentityVerifiedAt, now)
+                        .SetProperty(s => s.IdentityChecksCount, s => checks > s.IdentityChecksCount ? checks : s.IdentityChecksCount + 1),
+                        HttpContext.RequestAborted);
+                }
+                else if (checks > 0)
+                {
+                    updated = await active.ExecuteUpdateAsync(set => set
+                        .SetProperty(s => s.LastAnalysisAt, now)
+                        .SetProperty(s => s.IdentityChecksCount, s => checks > s.IdentityChecksCount ? checks : s.IdentityChecksCount),
+                        HttpContext.RequestAborted);
+                }
+                else
+                {
+                    updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAnalysisAt, now), HttpContext.RequestAborted);
+                }
                 break;
             case "audio":
                 updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAudioAt, now), HttpContext.RequestAborted);
@@ -59,4 +78,4 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
     }
 }
 
-public record ObservationReceipt(Guid StudentId, string Channel);
+public record ObservationReceipt(Guid StudentId, string Channel, bool? IdentityVerified = null, int? IdentityChecks = null);
