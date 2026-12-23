@@ -188,10 +188,10 @@ Run these commands from the repository root. For dev frontend or documentation p
 Restarting preserves data; deleting volumes does not. Before an upgrade, take a verified checkpoint of PostgreSQL, video storage, shared images, AI SQLite state and the ASP.NET `credential_keys` volume. See [Deployment and storage](/docs/09-deployment-view).
 
 <figure class="guide-example">
-  <a href="/story/server-backup.webp" target="_blank" rel="noopener" aria-label="Open full-size illustration of self-hosted rehearsal, backup checkpoint and restore verification in a new tab">
-    <img src="/story/server-backup.webp" width="1140" height="760" loading="lazy" alt="Administrator beside a self-hosted server verifying a 15-student rehearsal, backup checkpoint and isolated restore test" />
+  <a href="/diagrams/deployment-backup.svg" target="_blank" rel="noopener" aria-label="Open full-size self-hosted deployment, backup and isolated restore diagram in a new tab">
+    <img src="/diagrams/deployment-backup.svg" width="1140" height="760" loading="lazy" alt="Self-hosted Docker stack diagram showing Nginx TLS, Core API, FastAPI Inference, persistent volumes, backup checkpoint and isolated restore drill" />
   </a>
-  <figcaption>Rehearse with real devices, create a verified checkpoint and test recovery into an isolated target before graded exams. <a href="/story/server-backup.webp">View full size</a></figcaption>
+  <figcaption>Rehearse with real devices, create a verified checkpoint covering PostgreSQL, credential_keys, media and SQLite, and test isolated recovery before graded exams. <a href="/diagrams/deployment-backup.svg">View full size</a></figcaption>
 </figure>
 
 **Windows (PowerShell):**

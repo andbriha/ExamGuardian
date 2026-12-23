@@ -8,14 +8,14 @@ import ExamMoment from '../../components/ExamMoment.astro'
 # One exam, two perspectives
 
 <div class="story-lead">
-  <img src="/story/geometry.webp" alt="Over Maya’s shoulder, the laptop shows a timed geometry question. She calculates two side lengths on paper." width="1320" height="880" />
+  <img src="/guides/attempt-timeline.png" alt="ExamGuardian attempt timeline showing synchronized Face, Desk, Screen, Questions, Actions and AI review tracks alongside saved written responses" width="806" height="904" />
   <div>
-    <p>Maya has 52 minutes left in her geometry exam. Question 4 is open in the desktop app. Her answer box is still empty, but she’s already working.</p>
-    <p>Her teacher, Daniel, sees her look down. <a href="#the-glance">See what he can check</a> or start with the rules he set a week earlier.</p>
+    <p>One exam attempt spans two sides: a student answering timed questions on a desktop app, and a teacher returning <strong>after the deadline</strong> to verify only what matters and export approved grades.</p>
+    <p>You do not have to watch webcams live. <a href="#the-glance">Inspect four real scenarios across Face, Desk and Server</a> or follow how one attempt moves from setup to final decision.</p>
   </div>
 </div>
 
-<small>An illustrated example. The view over Maya’s shoulder shows her perspective. The exam uses two cameras, one for her face and one for her desk. For actual screenshots, see the <a href="/tutorials">teacher panel tutorials</a>.</small>
+<small>Actual teacher panel views and technical schematics. For step-by-step setup, see the <a href="/tutorials">role-based tutorials</a>.</small>
 
 ## The rules
 
@@ -51,9 +51,9 @@ That small movement is the point of the rehearsal. The app can check light level
 
 **09:00 · The exam begins.** After a fresh face check and admission, Maya sees the questions. The school server keeps the deadline. Joining this one-hour exam at 09:10 would leave 50 minutes.
 
-Daniel opens [Live monitoring](/guide#4-monitor-the-attempt). He can see who has started, check connection status and open recordings as clips arrive. If a student asks to continue after a shutdown, he can review the request there.
+**No live webcam duty required.** Daniel does not need to sit watching 25 students in real time. Core saves answers and enforces the clock while the client records required streams and Inference flags only sustained episodes. Daniel only opens [Live monitoring](/guide#4-monitor-the-attempt) if he wants to check room entry or respond immediately to a restart request — otherwise he simply returns to **Reports** after the deadline.
 
-**Where does AI help?** Daniel cannot watch every desk for an hour. A check can point him to a few seconds of video where a phone may be visible. He can replay those seconds and check the object himself. The checks use samples. A slow connection can delay what he sees, and a short event can happen between samples.
+**Where does AI help?** Nobody should scrub through an hour of normal video per student. Automated checks point Daniel straight to a few seconds where a phone, missing face or voice spike occurred, while contextual downward glances stay non-blocking. The checks use samples; a slow connection can delay delivery, and a short event can happen between samples.
 
 ## The glance
 
@@ -69,14 +69,11 @@ The question number tells him what was open. Maya could still have been finishin
 
 **09:09:24 · Maya returns to the keyboard.** From either A or B, the horizontal distance to C is 3 units and the vertical distance is 4. Maya uses the Pythagorean theorem twice and types her proof into the answer box.
 
-<figure class="story-answer">
-  <img src="/story/answer.webp" width="1140" height="760" loading="lazy" alt="Maya types her proof in the desktop app. The timer reads 50:36 and the pencil rests on her notes." />
-  <figcaption>
-    <strong>Maya’s written response</strong>
-    <span>AC² = 3² + 4² = 25</span>
-    <span>BC² = 3² + 4² = 25</span>
-    <span>AC = BC = 5, so ABC is isosceles.</span>
-  </figcaption>
+<figure class="guide-example">
+  <a href="/guides/attempt-timeline.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the attempt timeline and server-saved written answer">
+    <img src="/guides/attempt-timeline.png" width="806" height="904" loading="lazy" alt="Attempt timeline showing question visits, local answer edits, server save timestamp and final written response" />
+  </a>
+  <figcaption>The teacher panel links question visits and local edit markers with the authoritative server save time and the finalized response text. <a href="/guides/attempt-timeline.png">View full size</a></figcaption>
 </figure>
 
 She checks that the app confirms the save before moving on. The answer reaches the school server as text. Daniel can grade it even if the screen recording is off. When enabled, that recording also lets him replay what appeared on the display.
@@ -85,13 +82,11 @@ She checks that the app confirms the save before moving on. The answer reaches t
 
 **09:23 · The connection drops.** Maya is working on a later question. Her proof for Question 4 is safe, but the school server has yet to receive the last sentence of her new answer. What she does next matters.
 
-<figure class="story-answer">
-  <img src="/story/offline-recovery.webp" width="1140" height="760" loading="lazy" alt="Maya stays seated at her open laptop while ExamGuardian displays Connection lost — saved locally, Draft saved and Clips queued." />
-  <figcaption>
-    <strong>09:23 · Connection lost</strong>
-    <span>Maya keeps the app open and stays in view</span>
-    <span>Draft saved on disk; clips queue automatically</span>
-  </figcaption>
+<figure class="guide-example">
+  <a href="/diagrams/client-recovery.svg" target="_blank" rel="noopener" aria-label="Open full-size client environment and offline recovery architecture diagram">
+    <img src="/diagrams/client-recovery.svg" width="1140" height="760" loading="lazy" alt="Technical diagram showing local answer draft preservation, MP4 clip queue with backoff and jitter, and crash recovery without deadlocks" />
+  </a>
+  <figcaption>If Wi-Fi drops, drafts and MP4 clips queue locally on disk; on reconnect, answer saves take priority over video uploads. <a href="/diagrams/client-recovery.svg">View full size</a></figcaption>
 </figure>
 
 <div class="story-choices">
@@ -118,9 +113,11 @@ Maya keeps the app open. At 09:25 she gets a save confirmation. Daniel sees the 
 
 **09:52 · Maya submits.** The last video is still uploading. Daniel opens **Reports → Grade responses** in the Angular teacher panel. He can already read the proof Maya entered in the desktop app.
 
-<figure class="story-ending">
-  <img src="/story/teacher.webp" width="1140" height="760" loading="lazy" alt="Daniel reviews Maya’s typed proof in Written responses and enters 3 points out of 3." />
-  <figcaption>Daniel gives Maya 3 out of 3 for the proof. See the <a href="/guide#written-responses-and-instructor-grading">grading steps and a real screenshot</a>.</figcaption>
+<figure class="guide-example">
+  <a href="/guides/written-marks.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of written response grading in Reports">
+    <img src="/guides/written-marks.png" width="1366" height="900" loading="lazy" alt="Written responses grading view in Reports showing separate academic score, evidence delivery and pending review counts" />
+  </a>
+  <figcaption>In Reports, the teacher grades written work, inspects only blocking flags (if any) and records the integrity verdict separately. See the <a href="/guide#written-responses-and-instructor-grading">grading walkthrough</a>. <a href="/guides/written-marks.png">View full size</a></figcaption>
 </figure>
 
 He keeps three questions separate.

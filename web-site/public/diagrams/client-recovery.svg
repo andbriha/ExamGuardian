@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 760" width="1140" height="760" role="img" aria-label="ExamGuardian client pre-exam environment check and offline resilience architecture">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f4f9f8" />
+      <stop offset="100%" stop-color="#e8f1f4" />
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#12334a" stroke-opacity="0.045" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect width="1140" height="760" fill="url(#bg)" />
+  <rect width="1140" height="760" fill="url(#grid)" />
+
+  <!-- Top header bar -->
+  <rect x="44" y="38" width="1052" height="68" rx="14" fill="#12334a" />
+  <circle cx="80" cy="72" r="10" fill="#148174" />
+  <path d="M 75 72 L 79 76 L 86 68" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="106" y="69" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="700">Student Client · Environment Checks &amp; Offline Resilience</text>
+  <text x="106" y="90" fill="#a8d5cf" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">User-space desktop checks (no kernel drivers, Windows VBS/HVCI preserved) + disk-backed recovery queue</text>
+
+  <!-- LEFT PANEL: Pre-exam Environment Check -->
+  <rect x="44" y="130" width="510" height="590" rx="16" fill="#ffffff" stroke="#c8dce0" stroke-width="1.5" />
+  <rect x="44" y="130" width="510" height="52" rx="16" fill="#edf6f5" />
+  <rect x="44" y="166" width="510" height="16" fill="#edf6f5" />
+  <text x="70" y="162" fill="#12334a" font-family="system-ui, sans-serif" font-size="17" font-weight="750">1. Pre-Exam Environment Gate</text>
+  <rect x="414" y="144" width="120" height="24" rx="12" fill="#12334a" />
+  <text x="474" y="160" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">Non-destructive</text>
+
+  <!-- Row 1: Physical PC / VBS -->
+  <rect x="68" y="204" width="462" height="82" rx="10" fill="#f7fbfa" stroke="#cbe3de" stroke-width="1.2" />
+  <rect x="84" y="220" width="66" height="24" rx="12" fill="#dff5ef" />
+  <text x="117" y="236" text-anchor="middle" fill="#0f5c52" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">ALLOW</text>
+  <text x="164" y="237" fill="#12334a" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Physical PC with Windows 11 VBS / HVCI</text>
+  <text x="84" y="263" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">SMBIOS Types 0–3 + CPUID distinguish host security hypervisor</text>
+  <text x="84" y="279" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">from guest VMs. Never asks students to disable OS protection.</text>
+
+  <!-- Row 2: Blocked VM / RDP -->
+  <rect x="68" y="302" width="462" height="86" rx="10" fill="#fff8f6" stroke="#f3c6be" stroke-width="1.2" />
+  <rect x="84" y="318" width="66" height="24" rx="12" fill="#ffe4e6" />
+  <text x="117" y="334" text-anchor="middle" fill="#9f1239" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">BLOCK</text>
+  <text x="164" y="335" fill="#12334a" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Confirmed VM or Active Remote Desktop</text>
+  <text x="84" y="361" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">Guest VMware / VirtualBox / QEMU / WSL or active RDP session</text>
+  <text x="84" y="377" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">(WTSQuerySessionInformationW). Switch to a physical desktop.</text>
+
+  <!-- Row 3: Actionable warning -->
+  <rect x="68" y="404" width="462" height="86" rx="10" fill="#fffdf5" stroke="#f2d99b" stroke-width="1.2" />
+  <rect x="84" y="420" width="66" height="24" rx="12" fill="#fef3c7" />
+  <text x="117" y="436" text-anchor="middle" fill="#92400e" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">FIX</text>
+  <text x="164" y="437" fill="#12334a" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Extra Display, Screen Recorder or Chat App</text>
+  <text x="84" y="463" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">Unplug extra monitor or close Telegram / Discord / OBS / AnyDesk</text>
+  <text x="84" y="479" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">and click Check again. Client never force-kills user processes.</text>
+
+  <!-- Row 4: Audited override escape hatch -->
+  <rect x="68" y="506" width="462" height="92" rx="10" fill="#f3f7fa" stroke="#c3d5e2" stroke-width="1.2" />
+  <rect x="84" y="522" width="90" height="24" rx="12" fill="#dbeafe" />
+  <text x="129" y="538" text-anchor="middle" fill="#1e40af" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">OVERRIDE</text>
+  <text x="188" y="539" fill="#12334a" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Scoped Teacher Exception</text>
+  <text x="84" y="565" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">Hardware quirk? Teacher grants an audited per-student override</text>
+  <text x="84" y="581" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">(vm, displays, camera or programs) with a mandatory reason.</text>
+
+  <!-- Footer trust note -->
+  <rect x="68" y="618" width="462" height="80" rx="10" fill="#12334a" />
+  <text x="88" y="644" fill="#a8d5cf" font-family="system-ui, sans-serif" font-size="12" font-weight="700">UNTRUSTED CLIENT MODEL</text>
+  <text x="88" y="665" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12.5">Every client report carries source="client", confidence=0, and strict</text>
+  <text x="88" y="683" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12.5">per-student rate limits. Full process lists are never written to disk.</text>
+
+  <!-- RIGHT PANEL: Mid-exam Wi-Fi Drop & Power Loss -->
+  <rect x="586" y="130" width="510" height="590" rx="16" fill="#ffffff" stroke="#c8dce0" stroke-width="1.5" />
+  <rect x="586" y="130" width="510" height="52" rx="16" fill="#edf6f5" />
+  <rect x="586" y="166" width="510" height="16" fill="#edf6f5" />
+  <text x="612" y="162" fill="#12334a" font-family="system-ui, sans-serif" font-size="17" font-weight="750">2. Mid-Exam Wi-Fi Drop &amp; Crash Recovery</text>
+  <rect x="962" y="144" width="114" height="24" rx="12" fill="#148174" />
+  <text x="1019" y="160" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700">Zero data loss</text>
+
+  <!-- Flow Step A: Local disk queue -->
+  <rect x="610" y="204" width="462" height="124" rx="12" fill="#f7fbfa" stroke="#148174" stroke-width="1.5" />
+  <text x="630" y="230" fill="#0f5c52" font-family="system-ui, sans-serif" font-size="13" font-weight="750">IF WI-FI DROPS (APP STAYS OPEN)</text>
+  <text x="630" y="254" fill="#12334a" font-family="system-ui, sans-serif" font-size="14.5" font-weight="700">Keep the app open and stay in camera view</text>
+  <!-- 3 chips -->
+  <rect x="630" y="272" width="134" height="38" rx="8" fill="#ffffff" stroke="#b9d8d3" />
+  <text x="697" y="295" text-anchor="middle" fill="#12334a" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Answer draft</text>
+  <rect x="774" y="272" width="134" height="38" rx="8" fill="#ffffff" stroke="#b9d8d3" />
+  <text x="841" y="295" text-anchor="middle" fill="#12334a" font-family="system-ui, sans-serif" font-size="12" font-weight="700">MP4 clip queue</text>
+  <rect x="918" y="272" width="134" height="38" rx="8" fill="#ffffff" stroke="#b9d8d3" />
+  <text x="985" y="295" text-anchor="middle" fill="#12334a" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Backoff + jitter</text>
+
+  <!-- Arrow down -->
+  <line x1="841" y1="328" x2="841" y2="362" stroke="#148174" stroke-width="2.5" />
+  <polygon points="833,356 849,356 841,368" fill="#148174" />
+
+  <!-- Flow Step B: Reconnect priority -->
+  <rect x="610" y="370" width="462" height="124" rx="12" fill="#fffdf5" stroke="#e5b85b" stroke-width="1.5" />
+  <text x="630" y="396" fill="#92400e" font-family="system-ui, sans-serif" font-size="13" font-weight="750">WHEN CONNECTION RETURNS</text>
+  <text x="630" y="420" fill="#12334a" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Priority 1: Save answers  →  Priority 2: Upload clips</text>
+  <text x="630" y="446" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">• SHA-256 checksums verify every retried chunk without duplicates.</text>
+  <text x="630" y="466" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">• Separate 7-day evidence token delivers remaining video after submit.</text>
+  <text x="630" y="484" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">• Near deadline: frozen Strict / Balanced / Lenient server policy applies.</text>
+
+  <!-- Arrow down -->
+  <line x1="841" y1="494" x2="841" y2="528" stroke="#12334a" stroke-width="2.5" />
+  <polygon points="833,522 849,522 841,534" fill="#12334a" />
+
+  <!-- Flow Step C: Power loss / crash -->
+  <rect x="610" y="536" width="462" height="162" rx="12" fill="#f3f7fa" stroke="#b9ccd8" stroke-width="1.5" />
+  <text x="630" y="562" fill="#12334a" font-family="system-ui, sans-serif" font-size="13" font-weight="750">IF LAPTOP CRASHES OR LOSES POWER</text>
+  <text x="630" y="588" fill="#12334a" font-family="system-ui, sans-serif" font-size="14" font-weight="700">No deadlock — server-saved work is always preserved</text>
+  <text x="630" y="614" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">1. Sign back in and submit a short explanation (optional photo).</text>
+  <text x="630" y="636" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">2. Teacher can approve continuation within the original deadline.</text>
+  <text x="630" y="658" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">3. If the deadline expires before a teacher replies, Core still grades</text>
+  <text x="630" y="676" fill="#475569" font-family="system-ui, sans-serif" font-size="12.5">   server-saved answers and places the attempt into UnderReview.</text>
+</svg>

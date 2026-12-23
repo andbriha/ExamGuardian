@@ -157,6 +157,8 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 
 ## 4. Monitor the attempt
 
+> **Optional step — you do not have to watch live webcams.** In **Strict** and **Balanced** modes, Core enforces the deadline, scores objective questions and collects clips automatically. You can skip this step during the exam and go straight to [5. Review and record the outcome](#5-review-and-record-the-outcome) afterwards. Open **Live monitoring** only if you want to check waiting-room entry, approve a mid-exam restart or device override, or run a **Lenient** exam where students may request extra time.
+
 For paper exams, open **Desk** to see the face and desk at the same time. The main camera checks for faces and objects including phones during the exam. When `RECORDING_REVIEW=1`, desk analysis samples uploaded clips for possible phones about once per second of video. It can lag behind the attempt. Select a **Possible phone** time range to compare both recordings. Missing timing or unavailable analysis leaves gaps. No marker does not rule out a phone.
 
 Under **Desk → Paper changes**, select **Before** and **After** to pause both recordings at the two comparison points. Check whether the student was writing, turning a page or moving a hand. The server looks for new dark strokes on a light sheet. It does not transcribe answers or assign points. A marker has no effect on the attempt verdict.
@@ -206,6 +208,13 @@ After submission or expiry, inspect the evidence manifest and available camera/s
 ## 5. Review and record the outcome
 
 Open **Reports**, choose the group and exam, then search by name or login. Each page shows up to 50 students. A student who never started still has a row. If a student has several attempts, the latest one determines the displayed result, even when an older attempt earned a higher score.
+
+<figure class="guide-example">
+  <a href="/guides/reports-review.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Reports page with group summary, verdicts and CSV/PDF export in a new tab">
+    <img src="/guides/reports-review.png" width="1366" height="1240" loading="lazy" alt="Reports page showing Mathematics group scores, Accepted and Awaiting decision verdicts, Only pending decisions filter and PDF/CSV downloads" />
+  </a>
+  <figcaption>Post-exam Reports archive: clean attempts with no blocking observations can be reviewed and approved without watching live footage. <a href="/guides/reports-review.png">View full size</a></figcaption>
+</figure>
 
 Use **Only pending decisions** to find finished attempts awaiting review. The summary counts always refer to the full group. For example, a group of 80 may show 12 pending rows while the summary still shows 80 students.
 

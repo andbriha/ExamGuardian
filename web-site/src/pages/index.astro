@@ -11,13 +11,13 @@ const preview = tutorials.filter(lesson => lesson.tab)
       <div class="wrap hero-grid">
         <div>
           <p class="kicker">Open-source · Self-hosted</p>
-          <h1>See the work<br/> behind <em>an answer.</em></h1>
-          <p class="lede">ExamGuardian runs online exams and proctoring on your school’s servers. Students use a desktop app. Teachers follow the class in a browser, inspect flagged moments in context and make the final decision.</p>
+          <h1>Review what matters.<br/><em>Skip live webcam duty.</em></h1>
+          <p class="lede">ExamGuardian runs online exams and proctoring on your school’s servers. You do not need to watch students on live video during the exam: the server enforces the deadline, scores objective answers and records required views. Come back afterwards to inspect flagged moments, approve clean attempts and export grades.</p>
           <div class="links"><a class="cta" href="/docs/one-exam">Follow one exam →</a><a href="/docs/first-run">Run a practice exam</a></div>
         </div>
         <figure class="cover">
-          <img src="/story/geometry.webp" width="1320" height="880" alt="A timed geometry exam on Maya’s laptop asks her to prove that ABC is isosceles. She calculates AC and BC on paper." fetchpriority="high" />
-          <figcaption><span>Student app</span><a href="/docs/one-exam#the-glance">See Question 4 from the teacher’s side →</a></figcaption>
+          <img src="/guides/reports-review.png" width="1366" height="1240" alt="ExamGuardian Reports view showing group scores, integrity verdicts, pending decisions filter and LMS CSV export" fetchpriority="high" />
+          <figcaption><span>Post-exam Reports</span><a href="/docs/one-exam#the-glance">See how four scenarios look across channels →</a></figcaption>
         </figure>
       </div>
     </section>
@@ -32,9 +32,9 @@ const preview = tutorials.filter(lesson => lesson.tab)
           <a href="/why">Why it works this way →</a>
         </div>
         <ul class="pillars">
-          <li><strong>Grades come only from answers</strong>Academic scores, recording delivery and integrity decisions are stored separately. AI never deducts marks.</li>
-          <li><strong>An AI signal is a prompt to look</strong>A downward glance or voice spike has innocent explanations. The teacher replays surrounding footage before judging.</li>
-          <li><strong>Every decision records a reason</strong>Accepting, rejecting, granting extra time or approving a recording gap requires a written teacher explanation.</li>
+          <li><strong>No live webcam watching required</strong>In Strict and Balanced modes, come back after the deadline. Clean attempts with no blocking warnings are ready to approve and export; Live monitoring stays optional for real-time help.</li>
+          <li><strong>Grades come only from answers</strong>Academic scores, recording delivery and integrity decisions are stored separately. AI never deducts marks and contextual glances never block acceptance.</li>
+          <li><strong>Every decision records a reason</strong>Accepting, rejecting, granting extra time or approving a documented recording gap requires a written teacher explanation.</li>
         </ul>
       </div>
     </section>
@@ -48,16 +48,16 @@ const preview = tutorials.filter(lesson => lesson.tab)
       <div class="wrap">
         <div class="moment-intro">
           <div>
-            <p class="kicker">Try the core idea</p>
-            <h2>A glance down can mean more than one thing.</h2>
-            <p>Maya’s teacher allows paper for geometry and rules out phones. The front camera only shows her looking down. Switch the desk view below to see why a single signal never proves misconduct.</p>
-            <a href="/docs/one-exam#the-glance">Read the full exam story →</a>
+            <p class="kicker">How detection actually works</p>
+            <h2>Four real scenarios across Face, Desk and Server.</h2>
+            <p>Switch between permitted paper work, a phone beside the sheet, an offline clock-edit attempt and an off-frame blind spot. See what each channel detects — and what stays honestly outside the cameras.</p>
+            <a href="/docs/one-exam#the-glance">Walk through a full attempt →</a>
           </div>
           <ol class="exam-stages">
-            <li><strong>Before the exam</strong>The teacher sets rules, reconnection policy and permitted materials. Students rehearse cameras and checks.</li>
-            <li><strong>During the exam</strong>Answers save to the server while the desktop app records required views and flags moments worth checking.</li>
-            <li><strong>After an interruption</strong>Saved answers stay protected; teachers review continuation requests, late answers or recording gaps.</li>
-            <li><strong>After the exam</strong>The teacher grades written work, inspects flagged clips in context and exports approved grades.</li>
+            <li><strong>Before the exam</strong>Set rules, reconnection policy, optional shuffling and group roster once.</li>
+            <li><strong>During the exam (hands-off)</strong>No need to watch live feeds: Core holds the clock and saves answers while the app records views and flags only episodes worth checking.</li>
+            <li><strong>Live desk (optional)</strong>Open Live monitoring only if you use Lenient extensions or want to approve restarts and device overrides immediately.</li>
+            <li><strong>After the exam</strong>Open Reports, grade written work, check only blocking warnings or gaps, approve clean attempts and download LMS CSV or group PDF.</li>
           </ol>
         </div>
         <div class="moment-card">
@@ -96,8 +96,8 @@ const preview = tutorials.filter(lesson => lesson.tab)
     <section class="wrap split workspace-preview">
       <div>
         <p class="kicker">Inside the teacher panel</p>
-        <h2>From the class list to the last mark</h2>
-        <p>Prepare a group, schedule questions, respond to Wi-Fi drops and grade written work while the last recordings finish uploading.</p>
+        <h2>From setup to exported grades</h2>
+        <p>Prepare a group, configure rules once, come back after submission to inspect only flagged attempts and export approved grades.</p>
         <a href="/tutorials">Explore step-by-step tutorials →</a>
       </div>
       <div class="tour" aria-label="Teacher panel preview">

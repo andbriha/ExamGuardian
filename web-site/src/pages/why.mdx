@@ -11,7 +11,15 @@ import ReconnectPolicyDemo from '../components/ReconnectPolicyDemo.astro'
 
 **The system points to a moment. The teacher decides.**
 
-ExamGuardian is an open-source, self-hosted exam platform built around one rule: automated checks can help a teacher find moments worth inspecting, but software never decides whether a student cheated and never alters a grade on its own.
+ExamGuardian is an open-source, self-hosted exam platform built around two rules: **automated checks point to moments worth inspecting, never automatic guilt**, and **teachers do not have to sit watching live webcams during the exam**.
+
+## Asynchronous review by default
+
+Traditional proctoring treats the teacher like a security guard staring at 30 camera feeds. ExamGuardian is designed so you can start the schedule and return **after the deadline**:
+
+- **During the exam:** Core enforces start times and deadlines, saves answers and grades objective questions; the desktop app records required views; Inference flags only sustained episodes (`Warning` / `Intervention`).
+- **After the exam:** Open **Reports**. Clean attempts — including those with low-specificity contextual `Observation` signals like brief downward glances — do not force manual dismissal of every card. Grade written responses (if any), approve clean attempts and export grades to your LMS.
+- **When to open Live monitoring (optional):** Only when you want to handle mid-exam restart requests, issue a pre-exam device override, or run a **Lenient** exam where students can request extra time within five minutes of the deadline.
 
 ## Three questions kept separate
 

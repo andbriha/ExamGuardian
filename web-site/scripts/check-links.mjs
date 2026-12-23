@@ -57,16 +57,22 @@ for (const file of files) {
     }
   }
   if (path === base + '/docs/one-exam/') {
-    const options = document.querySelectorAll('.moment input[type="radio"]');
-    if (options.length !== 3 || document.querySelectorAll('.moment input:checked').length !== 1) {
-      navigationErrors.push('The illustrated example needs three choices and one initial view.');
+    const options = document.querySelectorAll('.scenario-lab input[type="radio"]');
+    if (options.length !== 4 || document.querySelectorAll('.scenario-lab input:checked').length !== 1) {
+      navigationErrors.push('The scenario comparison needs four choices and one initial view.');
     }
     for (const option of options) {
       const scene = option.value;
-      if (!option.labels.length || !document.querySelector('.shots figure.' + scene) ||
-          !document.querySelector('.reading.' + scene)) {
-        navigationErrors.push('Incomplete camera comparison: ' + scene);
+      const panel = document.querySelector('.scenario-panel.' + scene);
+      if (!option.labels.length || !panel || !panel.querySelector('svg') || !panel.querySelector('.scenario-reading')) {
+        navigationErrors.push('Incomplete scenario schematic: ' + scene);
       }
+    }
+  }
+  if (path === base + '/why/') {
+    const policies = document.querySelectorAll('.policy-demo input[type="radio"]');
+    if (policies.length !== 3 || document.querySelectorAll('.policy-demo input:checked').length !== 1) {
+      navigationErrors.push('The reconnection policy demo needs three choices and one initial view.');
     }
   }
   for (const image of document.querySelectorAll('.cover img, .story-lead img, .story-task img, .story-answer img, .story-ending img, .shots img')) {
