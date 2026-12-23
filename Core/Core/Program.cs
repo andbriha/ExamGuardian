@@ -173,7 +173,7 @@ public class Program
                     }
                     var db = http.RequestServices.GetRequiredService<DataAccessLayer.Data.AppDbContext>();
                     var session = await db.AuthSessions.AsNoTracking().Include(s => s.User).SingleOrDefaultAsync(s => s.Id == sid);
-                    if (session is null || session.RevokedAt is not null || session.ExpiresAt <= DateTime.UtcNow ||
+                    if (session is null || session.RevokedAt is not null || session.ExpiresAt <= DateTime.UtcNow || session.User.AnonymizedAt is not null ||
                         session.UserId != Core.Security.SessionAccess.UserId(principal) || session.CredentialStamp != AuthService.Hash(session.User.PasswordHash) ||
                         principal.FindFirst(ClaimTypes.Role)?.Value != session.User.Role) context.Fail("Session revoked");
                 }

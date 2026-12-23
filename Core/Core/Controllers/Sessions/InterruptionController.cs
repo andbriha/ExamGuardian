@@ -1,3 +1,4 @@
+using Core.Services.Privacy;
 using Core.Services.Recordings;
 using BusinessLogicLayer.Services.Sessions;
 using System.Text.Json;
@@ -12,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Controllers.Sessions;
 
 [ApiController, Authorize, Route("api/ExamSessions/{id:int}/interruption")]
-public sealed class InterruptionController(AppDbContext db, SessionAccess access, RecordingStorage storage) : ControllerBase
+public sealed class InterruptionController(AppDbContext db, SessionAccess access, RecordingStorage storage, DataAccessAuditService audit) : ControllerBase
 {
     [HttpPost, Authorize(Roles = SystemRoles.Student), RequestSizeLimit(3_000_000)]
     public async Task<IActionResult> RequestResume(int id, Appeal appeal)
@@ -48,6 +49,8 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
         var last = history.Last(h => h.GetProperty("verdict").GetString() == "ResumeRequested");
         Response.Headers.CacheControl = "no-store";
         var photo = System.IO.File.Exists(storage.Photo(id)) ? await System.IO.File.ReadAllBytesAsync(storage.Photo(id)) : null;
+        await audit.RecordAsync(User, "InterruptionDetailsViewed", subjectStudentId: session.StudentId, sessionId: id,
+            resource: photo is not null ? "with-photo" : "text-only", ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(new { reason = last.GetProperty("notes"), at = last.GetProperty("at"), photo });
     }
 

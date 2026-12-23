@@ -5,7 +5,8 @@ import QtQuick.Controls.Basic as Basic
 
 Page {
     id: agreementPage
-    signal accepted()
+    readonly property string policyVersion: "2026-12-v1"
+    signal accepted(string policyVersion)
     palette.windowText: "#233f59"
 
     background: Rectangle { color: "#f3f6fa" }
@@ -95,7 +96,9 @@ Page {
                           "<b>3. Device checks</b><br>" +
                           "The client checks running programs, cameras, displays and signs of a virtual environment. It restricts some keyboard shortcuts and records when the exam window loses focus.<br><br>" +
                           "<b>4. Review</b><br>" +
-                          "Your teacher reviews automated observations in context. Your answers are scored separately."
+                          "Your teacher reviews automated observations in context. Your answers are scored separately. Automated checks never fail or grade you automatically.<br><br>" +
+                          "<b>5. Data protection (GDPR / DSGVO · policy " + agreementPage.policyVersion + ")</b><br>" +
+                          "All recordings and analysis stay on your institution’s self-hosted server and are never uploaded to external cloud AI APIs. When you proceed, the server records your consent timestamp and this policy version. You may request an export of your personal data or ask your examiner about a non-proctored alternative before starting."
                 }
             }
         }
@@ -125,7 +128,7 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 48
                 highlighted: true
-                onClicked: agreementPage.accepted()
+                onClicked: agreementPage.accepted(agreementPage.policyVersion)
             }
 
         }

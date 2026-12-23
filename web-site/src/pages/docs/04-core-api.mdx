@@ -37,7 +37,8 @@ Students sign in and present a fresh admission tied to the exam. The active atte
 
 | Method and route | What Core checks or returns |
 | --- | --- |
-| `POST /api/ExamSessions/start` | Identity, group, time, attempts and active client. Returns the session and credentials. |
+| `POST /api/ExamSessions/start` | Identity, group, time, attempts, active client and optional/required consent (`consentAccepted`, `consentPolicyVersion`). Returns the session and credentials. |
+| `GET /api/privacy/my-data` | Machine-readable GDPR Art. 15 / 20 JSON export of the signed-in student's personal data (redacts active-exam AI internals). |
 | `GET /api/Exams/{examId}` | The student's frozen questions and display options. Answer keys stay on the server. |
 | `GET /api/Exams/{examId}/questions/{questionId}/audio` | WAV bytes for an authorized question during an active attempt. Core checks the snapshot hash. |
 | `PUT /api/ExamSessions/{id}/answers` | Replaces the saved answer map. Send all current answers. |
@@ -98,5 +99,9 @@ Core divides earned points by total possible points, multiplies by 100 and round
 | Declare final stream counts | `POST /api/video/{sessionId}/finalize` |
 | Decide a continuation request | `POST /api/ExamSessions/{id}/interruption/decision` |
 | Record an integrity verdict | `POST /api/ExamSessions/{id}/review` |
+| Export student personal data (DSAR) | `GET /api/Students/{id}/personal-data-export` |
+| Remove student reference photo | `DELETE /api/Students/{id}/photo` |
+| Anonymize student and purge media (admin) | `POST /api/Students/{id}/anonymize` |
+| Query personal-data access audit log (admin) | `GET /api/privacy/audit` |
 
-See [delivery and recovery](/docs/08-runtime-view) for timing and coverage rules and [Run an exam](/guide) for grade export and QTI import.
+See [Data, privacy and GDPR](/docs/privacy) for the legal compliance matrix, [delivery and recovery](/docs/08-runtime-view) for timing and coverage rules and [Run an exam](/guide) for grade export and QTI import.

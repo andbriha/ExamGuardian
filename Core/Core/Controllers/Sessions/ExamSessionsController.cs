@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Core.Services.Privacy;
 using Core.Services.Recordings;
 using Core.Services.Sessions;
 using BusinessLogicLayer.Interfaces;
@@ -18,7 +19,9 @@ public class ExamSessionsController(
     ISessionReviewService reviews,
     SessionAccess access,
     AdmissionValidator admission,
-    AttemptTokens tokens) : ControllerBase
+    AttemptTokens tokens,
+    IConfiguration config,
+    DataAccessAuditService audit) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetAll()
@@ -53,6 +56,8 @@ public class ExamSessionsController(
     {
         dto.StudentId = SessionAccess.UserId(User);
         if (dto.StudentId == Guid.Empty) return Unauthorized();
+        if (dto.ConsentAccepted == false || (config.GetValue<bool>("Privacy:RequireExplicitConsent") && dto.ConsentAccepted != true))
+            return BadRequest(new { message = "Explicit privacy and recording consent is required before starting the exam." });
         var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
@@ -67,6 +72,7 @@ public class ExamSessionsController(
             return Ok(session);
         }
         catch (KeyNotFoundException) { return NotFound(); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
         }
@@ -111,6 +117,11 @@ public class ExamSessionsController(
         if (!System.IO.File.Exists(path)) return NotFound();
         Response.Headers.CacheControl="no-store";
         Response.Headers["X-Captured-At"]=System.IO.File.GetLastWriteTimeUtc(path).ToString("O");
+        if (User.IsInRole(SystemRoles.Examiner))
+        {
+            var studentId = await access.VisibleSessions(User).Where(s => s.Id == id).Select(s => (Guid?)s.StudentId).SingleOrDefaultAsync();
+            await audit.RecordAsync(User, "PreviewViewed", subjectStudentId: studentId, sessionId: id, ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
+        }
         return File(await System.IO.File.ReadAllBytesAsync(path),"image/jpeg");
     }
 
@@ -118,6 +129,8 @@ public class ExamSessionsController(
     public async Task<IActionResult> Written(int id)
     {
         if (!await access.CanReadAsync(User, id)) return NotFound();
+        var studentId = await access.VisibleSessions(User).Where(s => s.Id == id).Select(s => (Guid?)s.StudentId).SingleOrDefaultAsync();
+        await audit.RecordAsync(User, "WrittenAnswersViewed", subjectStudentId: studentId, sessionId: id, ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(await reviews.WrittenResponsesAsync(id));
     }
 

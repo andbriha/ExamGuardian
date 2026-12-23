@@ -181,7 +181,12 @@ ApplicationWindow {
 
     Component {
         id: agreementComponent
-        AgreementScreen { onAccepted: stackView.push(mediaCheckComponent) }
+        AgreementScreen {
+            onAccepted: function(policyVersion) {
+                ExamVM.acceptConsent(policyVersion)
+                stackView.push(mediaCheckComponent)
+            }
+        }
     }
 
     Component {

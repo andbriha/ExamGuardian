@@ -86,8 +86,16 @@ void ExamViewModel::loadAvailableExams() {
 void ExamViewModel::selectExam(int id) {
     m_examId = id;
     m_admissionToken.clear();
+    m_consentAccepted = false;
+    m_consentPolicyVersion.clear();
     updateEnvironmentOverrides(selectedExam().value("environmentOverrides").toStringList());
     emit selectedExamChanged();
+}
+
+void ExamViewModel::acceptConsent(const QString &policyVersion) {
+    m_consentAccepted = true;
+    const auto trimmed = policyVersion.trimmed();
+    m_consentPolicyVersion = trimmed.isEmpty() ? QStringLiteral("2026-12-v1") : trimmed;
 }
 
 void ExamViewModel::updateEnvironmentOverrides(const QStringList &overrides) {
@@ -127,6 +135,10 @@ void ExamViewModel::loadExam() {
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
     QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
+    if (m_consentAccepted) {
+        body["consentAccepted"] = true;
+        body["consentPolicyVersion"] = m_consentPolicyVersion;
+    }
     auto *reply = m_net.post(req, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {

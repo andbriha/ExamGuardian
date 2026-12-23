@@ -1,35 +1,71 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "Data and privacy"
+title: "Data, privacy and GDPR"
 ---
 
 import PrivacyBoundaryDiagram from '../../components/PrivacyBoundaryDiagram.astro'
 
-# Data and privacy
+# Data, privacy and GDPR / DSGVO
 
-ExamGuardian handles sensitive personal data: reference photographs, video recordings of students and their workspaces, microphone audio and exam activity logs. Because the platform is **self-hosted**, your school or university is the data controller and decides who can access recordings and how long they are kept.
+ExamGuardian handles sensitive personal data: reference photographs, video recordings of students and their workspaces, microphone audio and exam activity logs. Because the platform is **self-hosted**, your school or university is the **Data Controller** (GDPR Art. 4(7)) and remains legally responsible for lawful basis, transparency, retention schedules and institutional approval.
+
+> **Important legal reality:** Software alone cannot make an exam "GDPR-compliant" or "EU AI Act-compliant". ExamGuardian implements the **technical safeguards** required for Privacy by Design, verifiable consent logging, subject access exports, erasure/anonymization and access auditing — while your institution must fulfill the **organizational and legal obligations** listed below before piloting or deploying with real students.
 
 <PrivacyBoundaryDiagram />
 
+## Legal compliance matrix (GDPR / DSGVO & EU AI Act)
+
+The table below states honestly what ExamGuardian implements in code today, what is configurable by administrators, and what remains an institutional legal duty outside the software.
+
+| Legal requirement | Status in ExamGuardian | How it works (or what the institution must do) |
+| --- | --- | --- |
+| **GDPR Art. 5(1)(c)** — Data minimization | **Implemented** | Screen recording, desk camera, gaze estimation and question-activity logging are toggleable per exam. Live speech-to-text is **off by default**. No keylogger, draft-text logging, kernel drivers or full running-process dumps. Reference photos can be removed individually (`DELETE /api/Students/{id}/photo`). |
+| **GDPR Art. 5(1)(e)** — Storage limitation | **Configurable (off by default)** | `RetentionMaintenance` (`--retention-preview` / `--retention-apply`, minimum 7 days) deletes video clips, previews, evidence frames, admission snapshots, interruption photos, timeline files and answer receipts for old reviewed attempts while keeping grades and review history. Administrators must schedule retention and align backup rotation. |
+| **GDPR Art. 5(2)** — Accountability | **Implemented** | Every personal-data read or lifecycle action (viewing/uploading/deleting reference photos, opening video chunk lists, previews, evidence frames, interruption details, timelines, question journals, written answers, DSAR exports, deletions and anonymizations) is recorded in PostgreSQL (`DataAccessLogs`) and queryable by roster administrators via `GET /api/privacy/audit`. |
+| **GDPR Art. 6 & Art. 7(1)** — Lawful basis & proof of consent | **Technical logging implemented; legal basis institutional** | Before starting, the Qt client displays the exam's exact recording rules and policy version (`AgreementScreen`). On attempt start (`POST /api/ExamSessions/start`), Core records server UTC `ConsentAcceptedAtUtc`, `ConsentPolicyVersion` and a frozen `ConsentSummaryJson` in PostgreSQL. Set `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true` in `.env.production` (mapped to `Privacy__RequireExplicitConsent` in Core) to reject attempts without explicit consent. **Institutional duty:** under German DSGVO / higher-education guidance, consent is freely given (Art. 7(4)) only if students have an equivalent non-proctored exam alternative (or a statutory legal basis applies). |
+| **GDPR Art. 9** — Biometric & special-category data | **Local processing + redaction; legal basis institutional** | Facial verification runs strictly locally via DeepFace on the institution's server (never sent to third-party APIs). Reference photos are deleted when removed, when a student without attempts is deleted, or on anonymization. Environment-override reasons (which may mention disability or assistive software) are redacted automatically upon student anonymization. The institution must establish a valid Art. 9(2) exception before enabling biometric checks. |
+| **GDPR Art. 13 & Art. 14** — Transparency & privacy notice | **Partially implemented** | The client's `AgreementScreen` summarizes active streams, checks, self-hosting and human review, and this page provides a customizable notice template. The institution must publish its controller identity, DPO contact, legal basis, retention period and appeal contact. |
+| **GDPR Art. 15 & Art. 20** — Right of access & portability (DSAR) | **Implemented** | Students can download their structured JSON personal-data package via `GET /api/privacy/my-data` (or `GET /api/Students/{id}/personal-data-export`), and authorized examiners can export it from the student detail page in Monitor. Under Art. 15(4), live AI detector internals and observations of **unfinished** exams are withheld from student exports to protect active exam integrity; answer keys and password hashes are never exported. |
+| **GDPR Art. 17** — Right to erasure ("Right to be forgotten") | **Implemented** | Accounts without exam attempts can be deleted permanently (`DELETE /api/Students/{id}`), which also removes the reference photo `{id}.jpg`. For accounts with existing exam attempts (where statutory academic retention applies under Art. 17(3)(b)/(e)), roster administrators can run irreversible anonymization (`POST /api/Students/{id}/anonymize` or from Monitor): all stored video/media, evidence frames, reference photo, credentials, active sessions and personal identifiers are purged, override reasons are redacted, login is permanently blocked, and only anonymized academic score/verdict records remain. |
+| **GDPR Art. 22** — Automated decision-making | **Implemented by design** | ExamGuardian never computes a composite suspicion score and never automatically fails, penalizes or disqualifies a student. Every integrity verdict requires a human examiner with written reasoning. |
+| **GDPR Art. 25** — Privacy by design and by default | **Implemented** | Self-hosted deployment, optional capture streams, least-privilege examiner group scoping (`RosterAccess`), non-public database and AI containers, and no invasive OS kernel drivers. |
+| **GDPR Art. 32** — Security of processing | **Application layer implemented; host layer institutional** | Application layer provides Nginx HTTPS (production), BCrypt password hashing, RS256 short-lived JWTs with rotating HttpOnly refresh cookies, rate limiting and access audit logs. **Institutional duty:** host/volume encryption at rest (e.g., LUKS/BitLocker), OS security updates, TLS certificate renewal and secure backup storage (including `credential_keys`). |
+| **GDPR Art. 35** — Data Protection Impact Assessment (DPIA / DSFA) | **Institutional duty** | Remote proctoring with video and biometric checks typically requires a formal DPIA reviewed by the institution's Data Protection Officer (DPO / Datenschutzbeauftragter) before real-student exams. |
+| **GDPR Art. 44–49** — International data transfers | **Avoided by design** | All AI inference, media storage and database state run inside your own Docker stack. Zero student data is sent to external cloud APIs. |
+| **EU AI Act (2024/1689)** — High-risk educational monitoring (Annex III, 3(d)) | **Technical enablers implemented; deployer duties institutional** | AI monitoring for detecting prohibited exam behavior is classified as high-risk AI in education. ExamGuardian supports human oversight (no automated decisions), logging, documentation of model limits and episode evaluation (`Inference/evaluate_episodes.py`). Institutions deploying it in the EU must still complete applicable deployer obligations (e.g., fundamental rights impact assessment, human-oversight training and monitoring). |
+
 ## What ExamGuardian collects
 
-What is recorded depends on the rules the teacher sets for each exam. Students see the active policy on the exam card and agreement screen before starting.
+What is recorded depends on the rules the teacher sets for each exam. Students see the active policy and policy version on the exam card and agreement screen before starting.
 
 | Data category | Collected when | Where it is stored | Notes |
 | --- | --- | --- | --- |
-| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. |
+| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. Deleted automatically on `DELETE /api/Students/{id}`, `DELETE /api/Students/{id}/photo` or `POST /api/Students/{id}/anonymize`. |
 | **Face camera video and microphone audio** | Every proctored attempt | Video volume (`EXAM_VIDEO_PATH`) | Recorded in rotated MP4 clips (target 720p, 15 fps, 800 kbps). Audio is recorded with the face track; live voice-activity analysis checks for speech. Live speech-to-text transcription is **off by default**. |
 | **Screen recording** | Only when **Record the screen** is enabled for the exam | Video volume (`screen/` subdirectory) | Optional. Teachers can disable screen capture to reduce storage and privacy footprint. |
 | **Desk camera video** | Only when **Allow paper and require a second camera** is enabled | Video volume (`desk/` subdirectory) | No second audio track. Used to verify permitted paper work. |
 | **Live analysis evidence frames** | Only when an AI observation episode is emitted | Shared image volume | Saved per event ID so the teacher can inspect what triggered an alert. Previews are overwritten in place. |
 | **Question activity log** | When **Log question activity**, paper mode or `Balanced` mode is enabled | Video/timeline storage and PostgreSQL | Records open question transitions, edit timestamps, audio playback requests and scratchpad open/close times. **Never logs typed answer text, scratchpad contents or raw keystrokes.** |
 | **Environment check alerts** | When a pre-exam or in-exam environment check detects a policy issue | PostgreSQL (observations) | Stores only rule-relevant events (`source="client"`). **Full lists of all running programs on the student's computer are not saved to disk by default.** |
-| **Answers, grades and review decisions** | Every exam attempt | PostgreSQL | Stored permanently unless removed by the institution's own database administration policy. |
+| **Consent record** | When the student accepts `AgreementScreen` and starts an attempt | PostgreSQL (`Sessions`) | Stores server-stamped UTC timestamp (`ConsentAcceptedAtUtc`), policy version (`ConsentPolicyVersion`) and a frozen summary of active capture categories (`ConsentSummaryJson`). |
+| **Personal-data access audit log** | Whenever an examiner or student accesses or mutates sensitive personal data | PostgreSQL (`DataAccessLogs`) | Append-only record of actor ID/role, action, subject student ID, session ID, resource metadata and timestamp. Contains no media or answer text. |
+| **Answers, grades and review decisions** | Every exam attempt | PostgreSQL | Retained for academic record keeping; can be detached from personal identity via irreversible anonymization (`POST /api/Students/{id}/anonymize`). |
+
+## Privacy & GDPR API controls
+
+| Control | Route | Allowed caller | Behavior |
+| --- | --- | --- | --- |
+| **Student self-export (Art. 15 / 20)** | `GET /api/privacy/my-data` | Student (self only) | Downloads structured JSON with account info, consent records, submitted answers, review outcomes, media presence summary and access history (redacts active-exam AI internals and teacher identifiers). |
+| **Subject access export (Art. 15 / 20)** | `GET /api/Students/{id}/personal-data-export` | Student (self) or authorized Examiner | Same DSAR JSON export, also available as a download button in Monitor → Student detail. |
+| **Remove biometric photo (Art. 5 / 17)** | `DELETE /api/Students/{id}/photo` | Authorized Examiner | Deletes `{id}.jpg` from `INFERENCE_IMAGES_PATH` and clears `PhotoUrl` / `BioVector` (blocked while an attempt is active). |
+| **Delete account without attempts (Art. 17)** | `DELETE /api/Students/{id}` | Authorized Examiner | Permanently removes the user record and deletes `{id}.jpg` from disk. Rejected with `409 Conflict` if historical attempts exist. |
+| **Irreversible anonymization (Art. 17)** | `POST /api/Students/{id}/anonymize` | Roster Administrator (`CanManageRoster`) | Purges all session recordings, timelines, previews, evidence frames, interruption photos and `{id}.jpg`; redacts override reasons; revokes active auth sessions and credentials; replaces name/login with anonymized placeholders; blocks future login; preserves anonymized score/verdict rows. |
+| **Access audit log (Art. 5(2))** | `GET /api/privacy/audit?studentId=...&sessionId=...&limit=100` | Roster Administrator (`CanManageRoster`) | Returns recent `DataAccessLogs` entries (`Cache-Control: no-store`). |
 
 ## Who can see the data
 
-- **Teachers** can view recordings, timelines, answers and observations only for exams and groups they manage.
-- **Students** cannot browse other students' attempts or server media storage.
+- **Teachers** can view recordings, timelines, answers and observations only for exams and groups they manage. Every media/evidence read is logged in `DataAccessLogs`.
+- **Students** cannot browse other students' attempts or server media storage, and can export only their own personal data.
 - **Network isolation:** In the standard dev and production Compose deployments, PostgreSQL and the Python AI service have no public ports. All student and teacher traffic passes through Nginx (HTTPS in production).
 - **No external cloud uploads:** AI inference (MediaPipe, DeepFace, YOLO, WebRTC VAD and the optional local phoneme model) runs on your own server. No student video, image or audio is sent to an external API.
 
@@ -37,29 +73,47 @@ What is recorded depends on the rules the teacher sets for each exam. Students s
 
 > **Important default:** Automatic deletion is **disabled by default**. Recordings remain on disk until an administrator explicitly configures a retention period, previews the maintenance plan and applies it.
 
-Retention is implemented by `RetentionMaintenance` in Core:
+Retention is implemented by `RetentionMaintenance` (using the shared `SessionMediaPurge` helper) in Core:
 
-1. An administrator configures the retention window and runs a **preview** first to see which attempts qualify.
+1. An administrator configures the retention window (`Retention__Days`, at least 7 days) and runs a **preview** first (`dotnet Api.dll --retention-preview`) to see which attempts qualify.
 2. Only **old, finished, reviewed attempts** qualify for media expiration. Active or unreviewed attempts are skipped.
-3. Applying retention deletes video clips, thumbnails, observation evidence images, timeline event files and answer receipt timestamps for expired attempts.
+3. Applying retention (`dotnet Api.dll --retention-apply`) deletes video clips, thumbnails, observation evidence images, admission reference snapshots, interruption photos, recording-review JSONs, timeline event files and answer receipt timestamps for expired attempts.
 4. Academic records — student accounts, submitted answers, final scores and the teacher's integrity decision history — are **preserved** so transcripts and audit trails stay intact. Expired attempts remain eligible for approved grade export.
+5. For individual erasure requests on accounts with past attempts, use **Anonymize (GDPR Art. 17)** in Monitor or `POST /api/Students/{id}/anonymize`, which immediately purges all stored media for that student's finished sessions and removes personal identifiers.
+
+## Checklist before piloting with real students
+
+Before running a pilot or real examination with human participants:
+
+1. **Enforce server-side consent:** Set `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true` in `.env.production` (`Privacy__RequireExplicitConsent` in Core) so Core rejects any attempt without recorded `AgreementScreen` consent.
+2. **Schedule media retention:** Decide a maximum retention window with your institution's DPO (for example 14–30 days after final grade review) and schedule `--retention-apply` plus matching backup expiration.
+3. **Protect storage at rest:** Deploy Docker volumes (`postgres_data`, `exam_videos`, `inference_images`, `credential_keys`) on encrypted host disks (LUKS/BitLocker) and use valid HTTPS certificates.
+4. **Provide a non-proctored alternative:** Document how students can opt into an in-person or non-proctored alternative without penalty.
+5. **Complete institutional review:** Obtain DPIA / DPO sign-off (or written informed volunteer consent for a closed research pilot) and adapt the student notice below.
 
 ## Backups and credential keys
 
 Server backups include PostgreSQL, video storage, shared images, Inference SQLite state and the ASP.NET Data Protection key ring (`credential_keys`). Because `credential_keys` decrypts recoverable institution-issued student passwords for printable access sheets, treat backups with the same confidentiality controls as production storage.
 
-When deleting expired student media under an institutional retention policy, remember to apply your school's rotation schedule to archived backups as well. See [Deployment and storage](/docs/09-deployment-view#persistence-backup-and-retention).
+When deleting expired student media or anonymizing a student under an institutional retention or Art. 17 erasure policy, apply your school's rotation schedule to archived backups as well. See [Deployment and storage](/docs/09-deployment-view#persistence-backup-and-retention).
 
 ## Sample notice for students
 
-> *Have your school's legal counsel or data-protection officer review and adapt this notice to your jurisdiction (for example, GDPR, FERPA or local university regulations) before publishing it.*
+> *Have your school's legal counsel or data-protection officer review and adapt this notice to your jurisdiction (for example, GDPR / DSGVO, FERPA or local university regulations) before publishing it.*
 
 ```text
-Exam Recording and Data Notice
+Exam Recording and Data Protection Notice (GDPR / DSGVO Art. 13)
+
+Controller: [Institution Name, Address, Contact]
+Data Protection Officer: [DPO Name / Email]
+Legal Basis: [Explicit Consent (Art. 6(1)(a), Art. 9(2)(a) GDPR) with equivalent
+              in-person alternative / Applicable Higher-Education Law]
 
 This exam uses ExamGuardian, hosted on [Institution Name]'s own servers.
 Before starting, the desktop app checks your camera, microphone and basic
 exam-environment rules, and compares your face with your enrolled student photo.
+When you proceed, the server records the UTC timestamp and policy version of
+your consent.
 
 During this exam, the following streams are recorded:
 - Face camera and microphone: Yes (required)
@@ -69,14 +123,19 @@ During this exam, the following streams are recorded:
 
 All recordings and analysis stay on [Institution Name]'s servers and are
 accessible only to authorized course teachers and system administrators.
-Automated signals are used only to highlight moments for human review;
-a teacher makes every decision about your exam.
+Every access to your recordings or reference photo is logged. Automated signals
+are used only to highlight moments for human review; a teacher makes every
+decision about your exam (no automated decision-making under Art. 22 GDPR).
 
 Retention: Recordings and analysis frames are deleted [N] days after final
 exam review and appeal deadlines. Your exam answers, marks and final
 review record are retained according to [Institution Name]'s academic
 record policy.
 
-If you have an accessibility need, hardware limitation or privacy question,
-contact [Teacher / Department Contact] before the exam starts.
+Your Rights: You have the right to request access to and a portable copy of
+your personal data (Art. 15, 20), rectification (Art. 16), erasure or
+anonymization (Art. 17), restriction of processing (Art. 18), withdrawal of
+consent before the exam starts, and to lodge a complaint with a supervisory
+authority. You may choose the non-proctored alternative exam by contacting
+[Teacher / Department Contact] before the exam starts.
 ```

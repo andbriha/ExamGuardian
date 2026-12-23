@@ -15,6 +15,8 @@ public class ExamSessionConfiguration : IEntityTypeConfiguration<ExamSession>
                .IsDescending(false, false, true, true)
                .HasDatabaseName("IX_Sessions_Archive");
 
+        builder.Property(es => es.ConsentPolicyVersion).HasMaxLength(64);
+
         // Зв'язок зі студентом (User)
         builder.HasOne(es => es.Student)
                .WithMany(s => s.Sessions)

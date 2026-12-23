@@ -4,6 +4,7 @@ using Core.Exports;
 using Core.Importing.Qti;
 using Core.Importing.Students;
 using Core.Security;
+using Core.Services.Privacy;
 using Core.Services.Recordings;
 using Core.Services.Sessions;
 
@@ -30,6 +31,8 @@ internal static class ApiServices
         services.AddSingleton<RecordingStorage>();
         services.AddScoped<RecordingService>();
         services.AddScoped<RetentionMaintenance>();
+        services.AddScoped<DataAccessAuditService>();
+        services.AddScoped<StudentPrivacyService>();
 
         services.AddScoped<RosterImportService>();
         services.AddTransient<IQtiItemParser, ChoiceItemParser>();

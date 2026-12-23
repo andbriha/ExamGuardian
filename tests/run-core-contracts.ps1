@@ -53,8 +53,11 @@ try {
     $runtimeEnvironment=if($ProductionEnvironment){'Production'}else{'Development'}
     $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', 'Jwt__Key=examguardian-integration-test-signing-key-2026', '-e', 'Jwt__Issuer=ExamGuardianTest', '-e', 'Jwt__Audience=ExamGuardianTestClient', '-e', 'AiService__ApiKey=examguardian-integration-test-ai-key', '-e', 'Bootstrap__ExaminerLogin=admin', '-e', 'Bootstrap__ExaminerPassword=Contract-Bootstrap-Password-2026!', '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
     if ($ProductionEnvironment) {
+        $prevPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         $before = docker run --rm --network $network @apiSettings examguardian-core-contract:local 2>&1
-        if ($LASTEXITCODE -eq 0 -or ($before -join "`n") -notmatch 'Database migration required') {throw 'Production must reject an unmigrated database.'}
+        $beforeExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevPref
+        if ($beforeExit -eq 0 -or ($before -join "`n") -notmatch 'Database migration required') {throw 'Production must reject an unmigrated database.'}
         docker run --rm --network $network @apiSettings examguardian-core-contract:local --migrate
         Check-Exit 'Explicit production migration'
     }
@@ -131,8 +134,10 @@ try {
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_group_workflow.py'); Check-Exit 'Group workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_security_workflow.py'); Check-Exit 'Security workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_retention_contract.py'); Check-Exit 'Retention contract'
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_gdpr_contract.py'); Check-Exit 'GDPR privacy contracts'
     if ($InferencePython) { & $InferencePython (Join-Path $PSScriptRoot 'inference_core_auth_contract.py'); Check-Exit 'Real Inference/Core authentication' }
 } finally {
+    $ErrorActionPreference = 'Continue'
     if (!$KeepEnvironment) {
         if ($TwoStudents) { docker rm --force $ai 2>$null | Out-Null }
         docker rm --force $api $db 2>$null | Out-Null
