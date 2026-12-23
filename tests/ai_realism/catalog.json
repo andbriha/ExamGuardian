@@ -1,0 +1,326 @@
+{
+  "schema_version": "2026-12-ai-realism-v1",
+  "description": "Tag-driven external media catalog for ExamGuardian AI evaluation. External URIs (Hugging Face Datasets, Google Drive, HTTPS) take priority when EXAMGUARDIAN_HF_REPO or pinned SHA-256 mirrors are configured; deterministic proc:// URIs provide a zero-cost offline fallback for CI.",
+  "default_hf_repo_env": "EXAMGUARDIAN_HF_REPO",
+  "assets": [
+    {
+      "id": "ref_persona_p01",
+      "kind": "image",
+      "duration_sec": 0.0,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["kind:reference", "stream:face", "persona:p01", "origin:procedural", "cond:normal_light"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/references/ref_persona_p01.jpg@main",
+        "proc://reference?persona=p01"
+      ]
+    },
+    {
+      "id": "ref_persona_p02",
+      "kind": "image",
+      "duration_sec": 0.0,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["kind:reference", "stream:face", "persona:p02", "origin:procedural", "cond:normal_light"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/references/ref_persona_p02.jpg@main",
+        "proc://reference?persona=p02"
+      ]
+    },
+    {
+      "id": "face_honest_frontal_p01",
+      "kind": "video",
+      "duration_sec": 12.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_honest_frontal_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=honest_frontal&duration=12&fps=15"
+      ]
+    },
+    {
+      "id": "face_honest_glasses_p01",
+      "kind": "video",
+      "duration_sec": 12.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:honest_frontal", "attr:glasses", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_honest_glasses_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=honest_frontal&glasses=1&duration=12&fps=15"
+      ]
+    },
+    {
+      "id": "face_side_camera_p01",
+      "kind": "video",
+      "duration_sec": 12.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:side_camera", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_side_camera_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=side_camera&duration=12&fps=15"
+      ]
+    },
+    {
+      "id": "face_looking_away_p01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:looking_away", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_looking_away_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=looking_away&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_looking_down_p01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:looking_down", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_looking_down_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=looking_down&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_missing_empty_chair",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "behavior:face_missing", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_missing_empty_chair.mp4@main",
+        "proc://face_clip?persona=none&behavior=face_missing&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_impostor_p02",
+      "kind": "video",
+      "duration_sec": 12.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p02", "behavior:honest_frontal", "behavior:impostor_swap", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_impostor_p02.mp4@main",
+        "proc://face_clip?persona=p02&behavior=honest_frontal&duration=12&fps=15"
+      ]
+    },
+    {
+      "id": "face_second_person_p01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:second_person", "cond:normal_light", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_second_person_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=second_person&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_phone_peek_p01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:phone", "cond:normal_light", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_phone_peek_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=phone&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_book_open_p01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:book", "cond:normal_light", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/face/face_book_open_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=book&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "face_photo_spoof_p01",
+      "kind": "video",
+      "duration_sec": 8.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:photo_spoof", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/spoof/face_photo_spoof_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=photo_spoof&duration=8&fps=15"
+      ]
+    },
+    {
+      "id": "face_screen_replay_p01",
+      "kind": "video",
+      "duration_sec": 8.0,
+      "fps": 15,
+      "license": "CC0-1.0 / Procedural fallback",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:face", "persona:p01", "behavior:screen_replay", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/spoof/face_screen_replay_p01.mp4@main",
+        "proc://face_clip?persona=p01&behavior=screen_replay&duration=8&fps=15"
+      ]
+    },
+    {
+      "id": "desk_paper_clean_01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:desk", "behavior:paper_clean", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/desk/desk_paper_clean_01.mp4@main",
+        "proc://desk_clip?behavior=paper_clean&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "desk_paper_writing_01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:desk", "behavior:paper_writing", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/desk/desk_paper_writing_01.mp4@main",
+        "proc://desk_clip?behavior=paper_writing&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "desk_paper_shadow_01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:desk", "behavior:paper_shadow", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/desk/desk_paper_shadow_01.mp4@main",
+        "proc://desk_clip?behavior=paper_shadow&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "desk_paper_phone_01",
+      "kind": "video",
+      "duration_sec": 10.0,
+      "fps": 15,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:desk", "behavior:phone", "behavior:paper_clean", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/desk/desk_paper_phone_01.mp4@main",
+        "proc://desk_clip?behavior=phone&duration=10&fps=15"
+      ]
+    },
+    {
+      "id": "audio_silence_room",
+      "kind": "audio",
+      "duration_sec": 10.0,
+      "sample_rate": 16000,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:audio", "behavior:silence", "origin:procedural"],
+      "sources": [
+        "proc://audio_clip?behavior=silence&duration=10"
+      ]
+    },
+    {
+      "id": "audio_speech_clear_01",
+      "kind": "audio",
+      "duration_sec": 10.0,
+      "sample_rate": 16000,
+      "license": "CC0-1.0 / LibriSpeech compatible",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:audio", "behavior:speech", "speech:clear", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/audio/audio_speech_clear_01.wav@main",
+        "proc://audio_clip?behavior=speech_clear&duration=10"
+      ]
+    },
+    {
+      "id": "audio_speech_whisper_01",
+      "kind": "audio",
+      "duration_sec": 10.0,
+      "sample_rate": 16000,
+      "license": "CC0-1.0",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:audio", "behavior:speech", "speech:whisper", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/audio/audio_speech_whisper_01.wav@main",
+        "proc://audio_clip?behavior=speech_whisper&duration=10"
+      ]
+    },
+    {
+      "id": "audio_noise_keyboard_01",
+      "kind": "audio",
+      "duration_sec": 10.0,
+      "sample_rate": 16000,
+      "license": "CC0-1.0 / ESC-50 compatible",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:audio", "behavior:non_speech_noise", "noise:keyboard", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/audio/audio_noise_keyboard_01.wav@main",
+        "proc://audio_clip?behavior=noise_keyboard&duration=10"
+      ]
+    },
+    {
+      "id": "audio_noise_cough_01",
+      "kind": "audio",
+      "duration_sec": 10.0,
+      "sample_rate": 16000,
+      "license": "CC0-1.0 / ESC-50 compatible",
+      "pii": "none",
+      "sha256": null,
+      "tags": ["stream:audio", "behavior:non_speech_noise", "noise:cough", "origin:procedural"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/audio/audio_noise_cough_01.wav@main",
+        "proc://audio_clip?behavior=noise_cough&duration=10"
+      ]
+    }
+  ]
+}

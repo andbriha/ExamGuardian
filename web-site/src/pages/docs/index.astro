@@ -4,7 +4,7 @@ import ReaderPaths from '../../components/ReaderPaths.astro'
 import { sections } from '../../data/navigation'
 ---
 <DocsLayout title="All guides">
-  <h1>Find your starting point</h1>
+  <h1>Documentation modules</h1>
   <a class="featured" href="/docs/one-exam">
     <img src="/guides/reports-review.png" width="1366" height="1240" alt="Post-exam Reports archive showing scores, verdicts and exports" />
     <span>
@@ -16,22 +16,25 @@ import { sections } from '../../data/navigation'
   </a>
   <ReaderPaths />
   <p>Ready to try it? <a href="/tutorials">See the teacher panel</a> or <a href="/docs/first-run">run a practice exam</a> with one student.</p>
-  <h2>Find a specific answer</h2>
+  <h2>Quick answers</h2>
   <ul>
     <li><a href="/why">What can AI prove, and what can’t ExamGuardian see?</a></li>
-    <li><a href="/docs/privacy">What personal data is recorded and how is it deleted?</a></li>
+    <li><a href="/docs/gdpr-compliance">Which GDPR / DSGVO &amp; EU AI Act rules are implemented in code vs. by the university?</a></li>
+    <li><a href="/docs/ai-testing-architecture">How are temporal AI pipelines tested on realistic tagged scenarios?</a></li>
+    <li><a href="/docs/examscript-dsl">How do I write and run an ExamScript (<code>.exam</code>) multi-student scenario?</a></li>
     <li><a href="/docs/review-evidence#choose-what-happens-at-the-deadline">Should I choose Strict, Balanced or Lenient reconnection mode?</a></li>
     <li><a href="/docs/07-student-portal#if-the-computer-check-blocks-entry">What should a student do if the computer check blocks entry?</a></li>
     <li><a href="/guide#paper-and-a-second-camera">How do I allow paper and check both cameras?</a></li>
     <li><a href="/docs/08-runtime-view#if-the-connection-fails">What survives a lost connection or shutdown?</a></li>
     <li><a href="/start#existing-data-backups-and-rollback">How do I back up, restore or roll back a deployment?</a></li>
-    <li><a href="/guide#6-export-approved-grades-to-an-lms">Why is a grade missing from my LMS export?</a></li>
   </ul>
-  {sections.map(section => <section>
-    <h2>{section.title}</h2>
-    <p>{section.description}</p>
-    <ol>{section.items.map(item => <li><a href={item.href}>{item.title}</a></li>)}</ol>
-  </section>)}
+  <div class="module-grid">
+    {sections.map(section => <section class="module-card">
+      <h2>{section.title}</h2>
+      <p>{section.description}</p>
+      <ol>{section.items.map(item => <li><a href={item.href}>{item.title}</a></li>)}</ol>
+    </section>)}
+  </div>
 </DocsLayout>
 <style>
   .featured { display: grid; grid-template-columns: 35% 1fr; align-items: center; background: #f2f6ef; border-radius: 14px; overflow: hidden; color: #193749; text-decoration: none; line-height: 1.5; }
@@ -41,6 +44,11 @@ import { sections } from '../../data/navigation'
   .featured strong { font-size: 1.4rem; letter-spacing: -.02em; line-height: 1.2; }
   .featured small, .featured b { color: #06695f; font-weight: 650; }
   .featured b { margin-top: .35rem; font-size: .94rem; }
+  .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+  .module-card { background: #f8fafc; border: 1px solid #dbe4ee; border-radius: 12px; padding: 1.15rem 1.25rem; }
+  .module-card h2 { margin-top: 0; font-size: 1.15rem; }
+  .module-card p { font-size: .92rem; color: #4a6074; margin: .35rem 0 .75rem; }
+  .module-card ol { margin: 0; padding-left: 1.25rem; display: grid; gap: .35rem; }
   @media(max-width: 650px), (min-width: 801px) and (max-width: 945px) {
     .featured { grid-template-columns: 1fr; }
     .featured img { max-height: 200px; }

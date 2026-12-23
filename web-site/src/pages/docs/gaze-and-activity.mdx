@@ -1,0 +1,29 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Gaze, desk setup & question activity"
+---
+
+# Recording options, gaze and question activity
+
+ExamGuardian lets examiners tailor capture intensity per exam rather than forcing maximum surveillance on every test. Apply `RecordingOptions` and later migrations across Core, Inference, Qt and Monitor together.
+
+## Optional screen and dual-camera desk checks
+
+- **Screen capture (`RecordScreen`):** Optional (`5 fps`, `500 kbit/s`, `1280 × 720` target bounding box). Core rejects legacy clients that do not declare `supportsRecordingOptions` when screen capture is disabled.
+- **Desk setup heuristics (`RequireDeskCamera`):** During setup (`<= 2 Hz`) and recording (`~0.33 Hz`), Qt checks grayscale frames (`<= 224 × 168`) locally for a bright four-edge page and uses the [OpenCV Zoo MediaPipe palm detector](https://huggingface.co/opencv/palm_detection_mediapipe) on supported ONNX builds. No extra desk images leave the client for these framing reminders, and they never produce misconduct decisions. Server-side phone and ink-change inspection runs separately in [Post-exam recording & paper review](/docs/recording-review).
+
+## Experimental gaze calibration
+
+When `EstimateGaze` is enabled for an exam:
+
+1. Calibration runs after entering the exam window or waiting room and before identity verification (after checking three preview frames for dim `median < 40` or clipped `> 45% > 245` exposure).
+2. Qt fits ridge regression on up to 12 targets and validates on 5 held-out targets, alongside a separate local mapping from [MobileGaze INT8](https://huggingface.co/Arm/mobilegaze-mobilenet-v2-int8-onnx) (pinned ONNX Runtime 1.22.0 on x64; disable with `-DEXAMGUARDIAN_MOBILEGAZE=OFF`).
+3. When local and server predictions agree, a local worker samples crops every `250–1000 ms` without sending extra frames to the server (pausing if smoothed cost exceeds `100 ms`). Calibration coefficients stay in memory only and never authenticate student intent.
+
+## Question activity journal
+
+**Question activity (`RecordQuestionActivity`)** defaults to **off**. Enabling it (or requiring a desk camera / `Balanced` disconnect mode) logs open-question numbers on entry, navigation and every 5 s, plus answer-edit timestamps (`<= 2 Hz`), audio replays and scratchpad open/close events. **Typed answer text, scratchpad notes and raw keystrokes are never included.**
+
+- `POST /api/video/{sessionId}/timeline` accepts bounded activity/gaze batches with the session `X-Evidence-Token`. Without `EstimateGaze`, Core rejects any coordinate payload.
+- `GET /api/video/{sessionId}/timeline/questions` (examiner-only, audited in `DataAccessLogs`) returns prompts, save receipt times, late-answer review state and activity events while omitting answer keys and gaze coordinates.
+- Media retention and Art. 17 anonymization delete timeline JSON files and save receipt timestamps while preserving final academic grades; see [GDPR / DSGVO compliance](/docs/gdpr-compliance).

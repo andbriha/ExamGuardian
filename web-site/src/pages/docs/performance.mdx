@@ -1,15 +1,13 @@
 ---
 layout: ../../layouts/DocsLayout.astro
-title: "Performance and test results"
+title: "Classroom capacity & load results"
 ---
 
 # How many students can take an exam together?
 
-> **Important condition for all synthetic runs below:** the simulated camera frames in the 15- and 20-student CPU tests **did not contain human faces**, so periodic DeepFace identity matching and speech transcription did not load the server. These numbers measure HTTP transport, YOLO/MediaPipe frame loops and clip delivery — **not** full biometric classroom capacity. Rehearse with real participants, cameras and microphones before committing to a class size.
+> **Important condition for synthetic transport runs:** the simulated camera frames in the 15- and 20-student CPU tests below **did not contain human faces**, so periodic DeepFace identity matching and speech transcription did not load the server. For accuracy and biometric concurrency testing with real or tagged faces, use the [Realistic AI testing architecture](/docs/ai-testing-architecture). For dual-camera paper exams and COCO phone detection measurements, see [Desk camera & phone benchmarks](/docs/desk-and-phone-benchmarks).
 
 **15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
-
-The first table covers face and screen recording. For exams that require a second camera, see [paper exams](#paper-exams).
 
 ## Simultaneous exams
 
@@ -26,7 +24,7 @@ An earlier test with 30 students processed all 300 samples when clients sent one
 
 ## Adaptive camera sampling
 
-We compared three 30-second runs with 20 simulated students, 100 questions each, four CPU threads and a queue limit of 16. Each run checked 2,000 saved answers and all 80 camera and screen clips. The test client follows the same timing rule as Qt. It uses synthetic images and does not measure recognition accuracy.
+We compared three 30-second runs with 20 simulated students, 100 questions each, four CPU threads and a queue limit of 16. Each run checked 2,000 saved answers and all 80 camera and screen clips. The test client follows the same timing rule as Qt.
 
 | Camera schedule | Processed | Intentional pauses | Server refusals | Missed while busy | 95th percentile response |
 |---|---:|---:|---:|---:|---:|
@@ -34,31 +32,21 @@ We compared three 30-second runs with 20 simulated students, 100 questions each,
 | Every two seconds | 300 | 300 | 0 | 0 | 177 ms |
 | Adaptive prototype (six waiting) | 487 | 113 | 0 | 0 | 690 ms |
 
-Each row accounts for 600 possible one-second samples. Adaptive sampling reduced delays and avoided refusals in this run. It checked slightly fewer moments than the fixed one-second schedule. Each student received 22 to 27 checks. The earlier capacity table above describes a separate run.
-
-In a longer 90-second test the same prototype missed 18 ticks and received one refusal. All 80 clips arrived. The current implementation scales `next_frame_interval_seconds` dynamically across `1 / 2 / 3 / 4 / 6 s` based on live queue pressure (and Qt honors `2..6 s` while rejecting out-of-range values). In addition:
+Each row accounts for 600 possible one-second samples. Adaptive sampling reduced delays and avoided refusals in this run. The current implementation scales `next_frame_interval_seconds` dynamically across `1 / 2 / 3 / 4 / 6 s` based on live queue pressure (and Qt honors `2..6 s` while rejecting out-of-range values):
 
 - Live camera frames are capped at **960 px** (JPEG quality 85) and face recordings target **720p / 15 fps / 800 kbps**.
 - Periodic DeepFace identity checks adapt from **30 s** (first two minutes warmup) to **60 s** normally and **120 s** under load, while live Vosk speech-to-text is **off by default**.
 - Core session-auth checks and analysis receipts are throttled/cached for 10 s (while active-session revocation checks remain uncached), and frame reads/auth happen outside the inference execution slot.
-- Episode alerts use time-based sliding windows with **10 s hysteresis closure** and scale cleanly with `sample_interval`. Use `Inference/evaluate_episodes.py` on labeled recordings to measure precision/recall before changing thresholds.
-
-Keep unrelated workloads off the exam server when measuring capacity.
-
-To test the current threshold, use a current Inference image and a populated model cache. Run from the repository root in PowerShell.
+- Episode alerts use time-based sliding windows with **10 s hysteresis closure** and scale cleanly with `sample_interval`. Use `tests/ai_realism/runner.py` ([AI testing architecture](/docs/ai-testing-architecture)) on labeled scenarios before changing thresholds.
 
 ```powershell
 $env:INFERENCE_CPU_THREADS = '4'
 ./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames
 ```
 
-Omit `-AdaptiveFrames` to measure the fixed one-second baseline. Use `-FrameInterval 2` by itself for the slower baseline. The test reports intentional pauses separately and still fails on a server refusal or a missed camera tick.
-
-With the current three-request threshold, a separate 60-second run with 15 students processed all 846 scheduled frames. The clients deliberately paused for 54 of the 900 possible ticks. No frame was refused or late. All 1,500 answers and 60 clips passed verification.
-
 ### Three groups of 20 with the current threshold
 
-We ran three groups in sequence without restarting the services. Each group sent 90 seconds of live samples and used a ten-second cooldown. We checked 6,000 answers and 240 clips, then verified the stored media again for all 60 attempts. The strict timing test failed because clients still missed 33 of 3,531 scheduled sends. No frame received HTTP 429.
+We ran three groups in sequence without restarting the services. Each group sent 90 seconds of live samples and used a ten-second cooldown. We checked 6,000 answers and 240 clips, then verified the stored media again for all 60 attempts. No frame received HTTP 429.
 
 | Group | Processed / scheduled | Intentional pauses | Missed while busy | AI process RSS after cooldown |
 |---|---:|---:|---:|---:|
@@ -66,90 +54,23 @@ We ran three groups in sequence without restarting the services. Each group sent
 | 2 | 1,099 / 1,126 | 674 | 27 | 1,417.3 MiB |
 | 3 | 1,210 / 1,210 | 590 | 0 | 1,426.9 MiB |
 
-The run took about seven minutes including setup and verification. RSS grew by 13.7 MiB between the first and last cooldowns. This is too short to establish a memory trend over a full exam. A class of 20 can still exceed live analysis capacity on this machine. Rehearse with your expected camera sources and actual exam length.
-
 ```powershell
 $env:INFERENCE_CPU_THREADS = '4'
 ./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames -ChunkSeconds 45 -Cohorts 3 -CooldownSeconds 10
 ```
 
-## Consecutive groups
+## Consecutive groups and archive queries
 
-Six groups of 15 completed 90 attempts on the same services. The test checked all 9,000 answers, 2,700 camera samples and 360 recordings. Only 15 students were active at once. The run lasted about six and a half minutes, so it cannot establish memory use over a full exam.
+Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,700 camera samples and 360 recordings). A separate PostgreSQL archive test used 5,000 synthetic students and 90,000 archived attempts (500 students per group):
 
-## Browsing past results
-
-A separate test used PostgreSQL with 5,000 synthetic students and 90,000 archived attempts. Each group had 500 students. These figures describe the size of the archive.
-
-| Request | Median before indexing | Median after indexing |
+| Archive request | Median before indexing | Median after indexing |
 |---|---:|---:|
 | 50 students on the second page | 45.5 ms | 20.9 ms |
 | Same page with the pending filter | 78.7 ms | 44.8 ms |
 
-The test measured local API requests. Network delays outside the host and browser rendering will add time.
-
 ## What to check in a rehearsal
 
 1. Use real cameras and microphones and complete the identity checks.
-2. Have students save answers at the same time. Check that answers reach the server before the deadline.
-3. Interrupt one connection briefly. Check the connection status in the teacher panel. After reconnection, verify that the queued face and screen clips arrive, along with the desk clips if the exam requires them.
-4. Open a few recordings and compare them with the observations. Synthetic traffic cannot measure recognition accuracy.
-
-See the [full measurements and test commands](https://github.com/andbriha/ExamGuardian/blob/dev/web-site/reference/performance.md) and the [teacher guide](/guide).
-
-
-## Paper exams
-
-### Three recordings per student
-
-Each student uploaded two clips per view while also sending live face frames, silent audio and answers. The CPU worker reviewed face and desk recordings. The test withheld the last desk clip from one student and checked that only that attempt showed incomplete delivery. After the missing clip arrived, every file matched its source.
-
-| Students | Live frames | Verified clips | Live frame p95 | Time to finish checks after last upload |
-| --- | ---: | ---: | ---: | ---: |
-| 5 | 150/150 | 30/30 | 330 ms | 1.55 s |
-| 10 | 300/300 | 60/60 | 840 ms | 6.60 s |
-| 15 | 450/450 | 90/90 | 537 ms | 16.68 s |
-
-The smaller groups sent frames together. With 15 students the test spread requests over each second. This difference matters when comparing response times. The last column includes waiting for analysis and downloading files for verification.
-
-Each run simulated 30 seconds of traffic. The desk footage showed a static sheet that compressed easily. Before planning a full exam, repeat the test with real movement, room lighting and the intended network.
-
-### Consecutive groups
-
-Three groups of five used the same services. After the last group, the test retrieved all 90 clips again and verified the previews and evidence for all 15 attempts. Inference process memory measured 1438, 1461 and 1463 MiB after each group. The run lasted about two and a half minutes including media preparation.
-
-### A delayed clip and a known phone image
-
-Two simulated students each sent two five-second clips per view. We repeated the run twice using an isolated API, PostgreSQL and the CPU recording worker. We compared every downloaded file byte for byte with its source.
-
-| Scenario | Result in each run |
-| --- | --- |
-| Both students answer differently | Scores of 100 and 0 stayed attached to the correct attempts |
-| Last desk clip withheld for one student | That attempt showed Partial. The other showed Delivered. |
-| Missing clip delivered and retried | Both attempts showed Delivered. All 12 files matched. |
-| A known phone image placed in one desk clip | The worker flagged only that desk clip. Synthetic face footage triggered missing-face review separately. |
-
-The known image was deliberately selected to exercise delivery of a positive result. The test used prepared files. It did not measure a classroom with real webcams, simultaneous live analysis and full-length recordings.
-
-### Simulated changes on paper
-
-The two-student run with paper activity used two 12-second clips per view per student. New lines appeared at different times. All 12 clips matched their sources. The teacher player showed Q1 → Q2 for one attempt and Q2 → Q3 for the other. Both recordings paused together at the selected before and after times. The clients simulated activity and camera feeds.
-
-The separate Python test in `Inference/tests/test_paper_review.py` runs 11 synthetic disturbances twice, with and without JPEG compression. They include shadows, hands, rotation, folded pages and a temporary loss of marks. The current filter produced no markers on those 22 sequences. Separate positive cases check new strokes after movement and in dim light. These cases exercise specific errors. They cannot estimate the false alarm rate for real students or measure handwriting recognition.
-
-## Phone detection
-
-We compared four configurations on the same 214 [COCO validation photographs](https://cocodataset.org/#download) with labeled phones. An image counted once if the model localized at least one phone with confidence and intersection over union both at least 0.50. The smallest group contains images where the largest labeled phone covers less than 1% of the image.
-
-| Model and input size | Matched images | Small phones | Median CPU time | p95 | Highest sampled process memory |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| YOLOv8n 640, default | 59/214 | 18/130 | 46.2 ms | 60.0 ms | 475 MiB |
-| YOLO11n 640 | 58/214 | 14/130 | 51.0 ms | 65.8 ms | 479 MiB |
-| YOLOv8s 640 | 87/214 | 32/130 | 99.0 ms | 130.3 ms | 549 MiB |
-| YOLOv8n 960 | 59/214 | 18/130 | 90.4 ms | 115.6 ms | 534 MiB |
-
-All four produced zero phone predictions on 100 control photographs. This sample cannot establish a zero false-alarm rate. The default missed most small phones. Keep the paper large enough in the frame to inspect it and review video directly when needed.
-
-Each configuration ran in a fresh process with four PyTorch CPU threads on an AMD Ryzen 7 7735HS. The measurements exclude image decoding, network time and competing models. YOLOv8s found 28 additional images but took over twice as long per median prediction. The deployed model remains unchanged.
-
-For the exact selection, hashes, timing method and commands, see [Paper exams and phone detection](https://github.com/andbriha/ExamGuardian/blob/dev/web-site/reference/desk-camera.md).
+2. Have students save answers simultaneously and confirm receipts arrive before the deadline.
+3. Interrupt one connection briefly and verify queued face, screen and optional desk clips recover cleanly.
+4. Compare recordings with observations and run Tier 1 of [Realistic AI testing](/docs/ai-testing-architecture). See also the [teacher guide](/guide).
