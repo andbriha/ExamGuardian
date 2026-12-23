@@ -1,7 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro'
 import { tutorials } from '../data/tutorials'
-import ExamMoment from '../components/ExamMoment.astro'
+import ReconnectPolicyDemo from '../components/ReconnectPolicyDemo.astro'
 const roleLabels = {
   teacher: 'Teacher',
   student: 'Student',
@@ -22,7 +22,7 @@ const groups = [
       <a href="#teachers">For teachers</a>
       <a href="#students">For students</a>
       <a href="#admins">For administrators</a>
-      <a href="#interactive-review">Interactive review exercise</a>
+      <a href="#interactive-review">Reconnection policy simulator</a>
     </div>
 
     {groups.map(group => {
@@ -55,11 +55,11 @@ const groups = [
     })}
 
     <section id="interactive-review" class="lesson-group-title">
-      <p class="kicker">Interactive practice</p>
-      <h2>Practice reading one moment three ways</h2>
-      <p>Before running a graded exam, try switching the desk view below for the exact same downward glance. Notice how the teacher’s written conclusion changes with context.</p>
-      <div class="moment-card" style="margin-top: 1.25rem;">
-        <ExamMoment />
+      <p class="kicker">Interactive simulator</p>
+      <h2>See how Strict, Balanced and Lenient handle a Wi-Fi drop</h2>
+      <p>Before choosing a reconnection policy in the exam builder, switch between the three server rules below to see what happens when a student loses connection four minutes before the deadline.</p>
+      <div style="margin-top: 1.25rem;">
+        <ReconnectPolicyDemo />
       </div>
     </section>
   </main>

@@ -35,7 +35,7 @@ export const tutorials: Tutorial[] = [
     tab: 'Exams',
     role: 'teacher',
     duration: '6 min',
-    height: 850,
+    height: 1600,
     title: 'Configure rules, shuffling and reconnection policy',
     description: 'Choose the group, deadline, optional per-attempt shuffling and whether Wi-Fi drops near the deadline use Strict, Balanced or Lenient rules.',
     steps: [
@@ -43,8 +43,8 @@ export const tutorials: Tutorial[] = [
       'Pick Strict (server-only), Balanced (teacher reviews late edits) or Lenient (1–15 min one-time extension).',
       'Enable optional question/option shuffling and approve corrective glasses before saving.',
     ],
-    image: '/guides/exam-list.png',
-    alt: 'Exam schedule with status filters and links to student sessions',
+    image: '/guides/exam-builder.png',
+    alt: 'Exam builder showing waiting room, Balanced reconnection policy, desk camera requirement and question/option shuffling',
     guide: '/guide#2-configure-the-exam',
   },
   {
@@ -53,14 +53,14 @@ export const tutorials: Tutorial[] = [
     duration: '6 min',
     height: 1100,
     title: 'Handle a Wi-Fi drop, late answer or recording gap',
-    description: 'At 0:29 the face recording has a gap. Inspect Desk and Screen tracks, respond to Resume & extra time requests, and review late Balanced edits safely.',
+    description: 'At 0:29 the face recording has a gap. Inspect Desk and Screen tracks, check periodic identity re-check status, respond to Resume & extra time requests and review late Balanced edits safely.',
     steps: [
       'Open Live monitoring → Resume & extra time to approve continuation or a Lenient extension with a reason.',
-      'In Balanced mode, open Review by question → Review late answer, check the Unverified edit time notice and compare both versions.',
-      'Compare gaps across Face, Desk and Screen tracks; if a technical gap cannot be recovered, choose Accepted with the documented-gap option and a written justification.',
+      'Expand Device status for camera, audio and periodic frontal identity re-check telemetry, and check Admission overrides when needed.',
+      'Compare gaps across Face, Desk and Screen tracks; review late Balanced edits or accept a documented recording gap with a written justification.',
     ],
     image: '/guides/live-monitor.png',
-    alt: 'A gap in the face track at 0:29 with desk and screen recordings available',
+    alt: 'Live monitor showing Resume & extra time filter, Late answers badge, Admission overrides, Device status with identity re-checks, and a face-track gap at 0:29',
     guide: '/docs/review-evidence#choose-what-happens-at-the-deadline',
   },
   {
@@ -97,7 +97,7 @@ export const tutorials: Tutorial[] = [
   {
     role: 'student',
     duration: '5 min',
-    height: 880,
+    height: 760,
     title: 'Check your computer and two cameras a day early',
     description: 'Download your school’s matching installer, verify lighting and camera placement, and resolve any environment check warnings before exam day.',
     steps: [
@@ -105,8 +105,8 @@ export const tutorials: Tutorial[] = [
       'Close messaging, remote-access and screen-recording apps; disconnect extra monitors (standard Windows security features stay on).',
       'For paper exams, mount the desk camera on the side opposite your writing hand and test a sample line in Check two cameras.',
     ],
-    image: '/story/geometry.webp',
-    alt: 'Student working on a geometry exam with permitted paper and front camera',
+    image: '/story/two-cameras.webp',
+    alt: 'Desk prepared a day early with a laptop showing Face and Desk checks passed, blank paper, pencil and a secondary USB camera on a left-side tripod',
     guide: '/docs/07-student-portal#before-exam-day',
   },
   {
@@ -120,8 +120,8 @@ export const tutorials: Tutorial[] = [
       'If Wi-Fi drops during the exam, keep the desktop app open and stay in view so recordings and drafts queue locally.',
       'If the laptop shuts down, sign back in and submit a continuation explanation; even if time expires before approval, server-saved answers are preserved for review.',
     ],
-    image: '/story/answer.webp',
-    alt: 'Student typing a geometry proof in the ExamGuardian desktop app',
+    image: '/story/offline-recovery.webp',
+    alt: 'Student remaining calmly at her open laptop while ExamGuardian displays Connection lost — saved locally, Draft saved and Clips queued',
     guide: '/docs/07-student-portal#if-the-computer-check-blocks-entry',
   },
   {
@@ -135,8 +135,8 @@ export const tutorials: Tutorial[] = [
       'Rehearse with real cameras, faces and a deliberate 5-minute Wi-Fi drop to measure live latency and clip recovery.',
       'Create a checkpoint with scripts/backup.sh --production ./backups/prod (or Backup.ps1) and test scripts/restore-checkpoint.sh ./backups/prod ./restore-check 55433 into an isolated target.',
     ],
-    image: '/story/teacher.webp',
-    alt: 'Teacher reviewing completed student submissions in the browser monitor',
+    image: '/story/server-backup.webp',
+    alt: 'University IT administrator beside a compact local server verifying a 15-student rehearsal, saved backup checkpoint and verified restore test',
     guide: '/start#existing-data-backups-and-rollback',
   },
 ]

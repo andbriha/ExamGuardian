@@ -87,13 +87,13 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
     pending: s.pendingObservationCount,
     violationCount: s.violationCount,
     analysisStatus: s.isFinished && s.lastAnalysisAt
-      ? "Frames received. Check the recordings."
+      ? "Frames received. Check the recordings"
       : s.lastAnalysisAt && now - Date.parse(s.lastAnalysisAt) < freshnessMs
         ? "Camera analysis active"
         : "Camera analysis unconfirmed",
     evidenceStatus: s.evidenceStatus,
     audioStatus: s.isFinished && s.lastAudioAt
-      ? "Audio received. Check the recordings."
+      ? "Audio received. Check the recordings"
       : s.lastAudioAt && now - Date.parse(s.lastAudioAt) < freshnessMs
         ? "Audio analysis active"
         : "Audio analysis unconfirmed",

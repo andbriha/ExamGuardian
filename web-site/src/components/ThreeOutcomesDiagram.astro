@@ -1,0 +1,105 @@
+<figure class="outcomes-visual" aria-label="Three independent records for one exam attempt: academic score, evidence delivery, and teacher integrity verdict">
+  <div class="outcomes-grid">
+    <div class="outcome-card score">
+      <div class="outcome-eyebrow">1. Academic score</div>
+      <div class="outcome-value">92 / 100</div>
+      <span class="outcome-pill neutral">Graded from answers only</span>
+      <p>Objective questions are scored by Core; written proofs are marked by the teacher. AI observations never deduct points.</p>
+    </div>
+
+    <div class="outcome-sep" aria-hidden="true">≠</div>
+
+    <div class="outcome-card evidence">
+      <div class="outcome-eyebrow">2. Evidence delivery</div>
+      <div class="outcome-value">Partial</div>
+      <span class="outcome-pill warn">1 face clip missing · desk OK</span>
+      <p>Tracks whether MP4 clips arrived per stream and where gaps exist. A missing clip is a technical fact, not proof of cheating.</p>
+    </div>
+
+    <div class="outcome-sep" aria-hidden="true">≠</div>
+
+    <div class="outcome-card verdict">
+      <div class="outcome-eyebrow">3. Integrity verdict</div>
+      <div class="outcome-value">Accepted</div>
+      <span class="outcome-pill ok">Gap documented · reason saved</span>
+      <p>The teacher reviews available footage and chooses <code>Accepted</code> (with optional gap flag), <code>Rejected</code>, <code>Inconclusive</code> or <code>Retake</code>.</p>
+    </div>
+  </div>
+  <figcaption>
+    Example of one finished attempt: keeping score, recording continuity and human verdict separate prevents a Wi-Fi glitch from silently destroying a student's grade.
+  </figcaption>
+</figure>
+
+<style>
+  .outcomes-visual {
+    margin: 1.6rem 0;
+    padding: 1.25rem;
+    border: 1px solid #d4e3e5;
+    border-radius: 14px;
+    background: #f8fbfb;
+  }
+  .outcomes-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: .65rem;
+    align-items: stretch;
+  }
+  .outcome-card {
+    background: #ffffff;
+    border: 1px solid #dce7ea;
+    border-top: 3px solid #12334a;
+    border-radius: 10px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .45rem;
+  }
+  .outcome-card.evidence { border-top-color: #d97706; }
+  .outcome-card.verdict { border-top-color: #148174; }
+  .outcome-eyebrow {
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #4b6575;
+  }
+  .outcome-value {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: #12334a;
+    line-height: 1.15;
+  }
+  .outcome-pill {
+    align-self: flex-start;
+    font-size: .76rem;
+    font-weight: 650;
+    padding: .2rem .55rem;
+    border-radius: 999px;
+  }
+  .outcome-pill.neutral { background: #e8f0f4; color: #12334a; }
+  .outcome-pill.warn { background: #fef3c7; color: #92400e; }
+  .outcome-pill.ok { background: #dff5ef; color: #0f5c52; }
+  .outcome-card p {
+    margin: .2rem 0 0;
+    font-size: .86rem;
+    line-height: 1.5;
+    color: #3d5665;
+  }
+  .outcome-sep {
+    display: grid;
+    place-items: center;
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: #6b8794;
+    padding: 0 .1rem;
+  }
+  .outcomes-visual figcaption {
+    margin-top: .85rem;
+    font-size: .88rem;
+    color: #475569;
+  }
+  @media (max-width: 820px) {
+    .outcomes-grid { grid-template-columns: 1fr; }
+    .outcome-sep { display: none; }
+  }
+</style>

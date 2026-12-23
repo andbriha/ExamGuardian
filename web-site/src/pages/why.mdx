@@ -3,6 +3,10 @@ layout: ../layouts/DocsLayout.astro
 title: "Why ExamGuardian works this way"
 ---
 
+import ThreeOutcomesDiagram from '../components/ThreeOutcomesDiagram.astro'
+import CameraCoverageDiagram from '../components/CameraCoverageDiagram.astro'
+import ReconnectPolicyDemo from '../components/ReconnectPolicyDemo.astro'
+
 # Why ExamGuardian works this way
 
 **The system points to a moment. The teacher decides.**
@@ -12,6 +16,8 @@ ExamGuardian is an open-source, self-hosted exam platform built around one rule:
 ## Three questions kept separate
 
 Many proctoring tools collapse an exam into a single risk score. ExamGuardian stores three separate facts and requires the teacher to review them independently:
+
+<ThreeOutcomesDiagram />
 
 | Question | Where to look | Who decides |
 | --- | --- | --- |
@@ -38,6 +44,8 @@ Every automated signal in ExamGuardian is a review prompt, not a conclusion.
 ## What the system cannot see
 
 Honesty about blind spots is part of the design. Before choosing an online exam format, schools and teachers should plan around what no webcam-based tool can observe:
+
+<CameraCoverageDiagram />
 
 - **Devices outside the frame.** A phone, notes or a second laptop placed outside the face and desk camera views will never appear in any recording.
 - **Hidden audio assistance.** A concealed earpiece or an off-camera speaker in another room cannot be reliably detected.
@@ -67,6 +75,8 @@ A proctoring platform fails its own mission if an ordinary hardware glitch or Wi
 - **Per-student environment overrides.** When a legitimate device setup triggers a pre-exam check (`vm`, `displays`, `camera` or `programs`), the teacher can issue a scoped, audited override for that student and exam instead of locking them out.
 - **Finalized verdicts stay protected.** Once a teacher records a final verdict (`Accepted`, `Rejected`, `Retake`), late recordings or delayed AI observations are logged as `LateEvidenceReceived` in the review history instead of silently reopening the grade.
 - **Three explicit reconnection policies.** Teachers choose [`Strict`, `Balanced` or `Lenient`](/docs/review-evidence#choose-what-happens-at-the-deadline) before the exam starts so both sides know what happens if Wi-Fi drops near the deadline.
+
+<ReconnectPolicyDemo />
 
 ## Self-hosted vs. hosted cloud proctoring
 
