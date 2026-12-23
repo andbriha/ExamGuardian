@@ -14,7 +14,7 @@ ultralytics==8.4.177
 webrtcvad==2.0.10
 vosk==0.3.45
 
-transformers==5.23.0
+transformers==5.27.1
 huggingface-hub==2.4.0
 
 cryptography==50.0.2
