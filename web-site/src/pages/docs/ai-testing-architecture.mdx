@@ -46,7 +46,7 @@ STUDENT "oleg_fov_evader" role=cheater persona=p01 camera(fov=48, pitch=+12, yaw
   EXPECT admitted=true attempts=1 require_alerts=[face_missing,cell_phone] clean_pass=false
 ```
 
-Each `GATE` block executes the real SQLite `challenges.create` + `visual.check_frame` state machine (verifying diagnostic reasons and minting an `admission_token` JWT on success), while `camera_optics.py` projects every frame through 3D tilt homography and FOV viewport cropping (`46°` narrow to `82°` wide).
+Each `GATE` block executes the real SQLite `challenges.create` + `visual.check_frame` state machine (verifying diagnostic reasons and minting an `admission_token` JWT on success), while `camera_optics.py` projects every frame through 3D tilt homography and FOV viewport cropping (`46°` narrow to `82°` wide). For the complete `.exam` grammar, failure tokens, action verbs and step-by-step authoring tutorial, see the [ExamScript (`.exam`) language guide](/docs/examscript-dsl).
 
 ## Real-life operational proctoring metrics
 

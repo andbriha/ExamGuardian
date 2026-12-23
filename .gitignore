@@ -50,6 +50,7 @@ backups/
 restored/
 Inference/state/
 Core/Core/state/
+/state/
 output/
 tmp/
 Inference/models/vosk-model-*/

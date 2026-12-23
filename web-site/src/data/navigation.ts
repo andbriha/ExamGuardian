@@ -29,9 +29,10 @@ export const sections = [
   },
   {
     title: 'Testing & benchmarks',
-    description: 'Evaluate temporal AI accuracy on tagged realistic scenarios and inspect classroom and desk-camera benchmarks.',
+    description: 'Evaluate temporal AI accuracy on tagged realistic scenarios, author ExamScript (.exam) playbooks, and inspect load benchmarks.',
     items: [
       { title: 'Realistic AI testing', href: '/docs/ai-testing-architecture' },
+      { title: 'ExamScript (.exam) guide', href: '/docs/examscript-dsl' },
       { title: 'Capacity and load results', href: '/docs/performance' },
       { title: 'Desk & phone benchmarks', href: '/docs/desk-and-phone-benchmarks' },
     ]
