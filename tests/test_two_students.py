@@ -253,18 +253,18 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(status, 200, data)
             data = json.loads(data)
             if channel == "frame":
-                self.assertEqual(data["has_face"], visible, (i, tick, data))
+                self.assertEqual(data["status"], "processed", (i, tick, data))
+                self.assertIs(data["violation"], False, (i, tick, data))
+                self.assertNotIn("has_face", data)
+                self.assertNotIn("violations", data)
                 spacing = data["next_frame_interval_seconds"]
                 self.assertIn(spacing, (1, 2, 3, 4, 6))
-                if transitions:
-                    updates = [v["metadata"]["episode"]["status"] for v in data["violations"]
-                               if v["type"] == "face_missing"]
-                    self.assertEqual(updates, {gap + 3: ["observed"], gap + 14: ["ended"]}.get(tick, []),
-                                     (i, tick, data))
             else:
+                self.assertEqual(data["status"], "processed", (i, tick, data))
                 self.assertEqual(data["window_end"], tick + i % 2 + 1)
                 self.assertEqual(data["window_start"], max(0, tick + i % 2 + 1 - 10))
-                self.assertFalse(data["speech_detected"])
+                self.assertNotIn("speech_detected", data)
+                self.assertNotIn("violation", data)
             elapsed = round((time.monotonic() - start) * 1000)
             return (elapsed, tick + spacing) if channel == "frame" else elapsed
 
@@ -477,7 +477,9 @@ class ConcurrentStudents(unittest.TestCase):
                             for stream in streams}
             self.previous[sid] = digest, video_hashes, missing[0]["evidenceUrl"], expected[i][1]
             evidence_bytes += len(evidence)
-            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 404)
+            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[i])[0], 403)
+            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 403)
+            self.assertEqual(core.request(f"/api/Violations/by-session/{sid}", token=tokens[i])[0], 403)
         print("preview/full-size bytes", preview_bytes, evidence_bytes, flush=True)
 
         def finalize(i):

@@ -77,6 +77,18 @@ describe('Teacher review workflow', () => {
     expect(component.reviewBlock('Rejected')).toContain('confirm');
     expect(component.reviewBlock('Inconclusive')).toBe('');
   });
+  it('allows acceptance when only contextual observations remain pending unless confirmed', () => {
+    const {component} = setup();
+    component.review!.pendingObservationCount = 3;
+    component.review!.blockingPendingObservationCount = 0;
+    component.review!.confirmedObservationCount = 0;
+    expect(component.reviewBlock('Accepted')).toBe('');
+    component.review!.confirmedObservationCount = 1;
+    expect(component.reviewBlock('Accepted')).toContain('signals');
+    component.review!.confirmedObservationCount = 0;
+    component.review!.blockingPendingObservationCount = 1;
+    expect(component.reviewBlock('Accepted')).toContain('signals');
+  });
   it('preserves the reason when the server rejects a stale decision', () => {
     const {component} = setup(); component.review!.pendingObservationCount = 0; component.reviewNotes = 'Recordings checked'; component.reviewVerdict = 'Accepted';
     component.saveReview(); component.saveReview();

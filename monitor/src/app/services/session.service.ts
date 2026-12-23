@@ -24,11 +24,14 @@ export interface ExamSessionDto {
   isFinished: boolean;
   violationCount: number;
   pendingObservationCount?: number;
+  blockingPendingObservationCount?: number;
   confirmedObservationCount?: number;
   deadlineUtc?: string;
   lastSeenAt?: string;
   lastAnalysisAt?: string;
   lastAudioAt?: string;
+  lastIdentityVerifiedAt?: string | null;
+  identityChecksCount?: number;
   status: string;
   evidenceStatus: string;
   acceptedWithGap?: boolean;
@@ -50,11 +53,14 @@ export type LiveAttempt = Pick<ExamSessionDto,
   lastSeenAt: string | null;
   lastAnalysisAt: string | null;
   lastAudioAt: string | null;
+  lastIdentityVerifiedAt?: string | null;
+  identityChecksCount?: number;
   measuredOutageSeconds?: number;
   lastOutageSeconds?: number;
   concurrentOutageCount?: number;
   score: number | null;
   pendingObservationCount: number;
+  blockingPendingObservationCount?: number;
   confirmedObservationCount: number;
 };
 

@@ -19,6 +19,8 @@ describe('Observation presentation', () => {
   it('classifies recording gap and recovery observations', () => {
     expect(observationPriority({violationType:'recording_gap',confidence:1} as ViolationAlertDto)).toBe('Warning');
     expect(observationPriority({violationType:'recording_resumed',confidence:1} as ViolationAlertDto)).toBe('Observation');
+    expect(observationPriority({violationType:'virtual_machine',confidence:0} as ViolationAlertDto)).toBe('Warning');
+    expect(observationPriority({violationType:'multiple_monitors',confidence:0} as ViolationAlertDto)).toBe('Warning');
   });
   it('labels client-reported observations as unverified instead of a detector score', () => {
     const clientObs = {violationType:'app_switched',source:'client',confidence:0,metadata:'{"source":"client"}'} as ViolationAlertDto;

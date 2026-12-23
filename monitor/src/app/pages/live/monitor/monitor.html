@@ -121,7 +121,7 @@
       @if (selectedSession; as session) {
         <details class="diagnostics">
           <summary>{{ evidenceLabel(session.evidenceStatus) }} · Device status</summary>
-          {{ session.analysisStatus }}. {{ session.audioStatus }}.
+          {{ session.analysisStatus }}. {{ session.audioStatus }}. {{ session.identityStatus }}.
         </details>
         <app-recording-context [player]="player" [sessionId]="session.sessionId"
           [screen]="exam?.recordScreen !== false" [gaze]="!!exam?.estimateGaze" [desk]="!!exam?.requireDeskCamera"

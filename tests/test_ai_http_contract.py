@@ -52,11 +52,16 @@ class RealInferenceContracts(unittest.TestCase):
 
     def test_blank_frame_receipt_and_durable_observation(self):
         data,kind=file_body(self.frame,'blank.jpg'); sid=self.session['id']
-        for _ in range(3):
-            status,result=call(f'/analyze/frame?session_id={sid}&relative_ts=0',self.token,self.capability,data,kind)
-            self.assertEqual(status,200,result); self.assertFalse(result['has_face'])
+        for tick in range(4):
+            status,result=call(f'/analyze/frame?session_id={sid}&relative_ts={tick}',self.token,self.capability,data,kind)
+            self.assertEqual(status,200,result)
+            self.assertEqual(result['status'],'processed')
+            self.assertIs(result['violation'],False)
+            for hidden in ('has_face','violations','yaw','pitch','person_count','identity_coverage'):
+                self.assertNotIn(hidden,result)
         _,session=request(f'/api/ExamSessions/{sid}',token=self.fixture.teacher)
         self.assertIsNotNone(session['lastAnalysisAt'])
+        self.assertEqual(request(f'/api/Violations/by-session/{sid}',token=self.token)[0],403)
         events=[]
         for _ in range(20):
             _,events=request(f'/api/Violations/by-session/{sid}',token=self.fixture.teacher)
@@ -65,13 +70,16 @@ class RealInferenceContracts(unittest.TestCase):
         self.assertTrue(any(v['violationType']=='face_missing' for v in events),events)
         evidence=next(v for v in events if v['violationType']=='face_missing')
         self.assertEqual(request(evidence['evidenceUrl'],token=self.fixture.teacher)[0],200)
+        self.assertEqual(request(evidence['evidenceUrl'],token=self.token)[0],403)
         self.assertEqual(request(f'/api/ExamSessions/{sid}/preview',token=self.fixture.teacher)[0],200)
 
     def test_silence_receipt(self):
         data,kind=file_body(bytes(16000*2*5),'silence.pcm'); sid=self.session['id']
         status,result=call(f'/analyze/audio?session_id={sid}&relative_ts=0&sample_rate=16000',self.token,self.capability,data,kind)
         self.assertEqual(status,200,result)
-        self.assertFalse(result['speech_detected'])
+        self.assertEqual(result['status'],'processed')
+        self.assertNotIn('speech_detected',result)
+        self.assertNotIn('violation',result)
         _,session=request(f'/api/ExamSessions/{sid}',token=self.fixture.teacher)
         self.assertIsNotNone(session['lastAudioAt'])
 

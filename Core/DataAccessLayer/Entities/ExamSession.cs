@@ -81,6 +81,8 @@ public class ExamSession
     public string? EvidenceManifestJson { get; set; }
     public DateTime? LastAnalysisAt { get; set; }
     public DateTime? LastAudioAt { get; set; }
+    public DateTime? LastIdentityVerifiedAt { get; set; }
+    public int IdentityChecksCount { get; set; }
     public string IntegrityVerdict { get; set; } = "UnderReview";
     public string? IntegrityNotes { get; set; }
     public Guid? IntegrityReviewedBy { get; set; }

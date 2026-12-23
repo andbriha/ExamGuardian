@@ -1,7 +1,7 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
-from api.auth import acknowledge_analysis, get_current_user, require_active_session, validate_relative_ts
+from api.auth import acknowledge_analysis, get_continuous_user, require_active_session, validate_relative_ts
 from api.deps import audio_gate, get_audio_analyzer
 from core.audio.pipeline import process_audio
 from core.capacity import StudentSlotGuard
@@ -16,7 +16,7 @@ _audio_students = StudentSlotGuard("audio")
 async def analyze_audio(
     background_tasks: BackgroundTasks,
     session_token: str = Header(..., alias="X-Session-Token"),
-    user_info: dict = Depends(get_current_user),
+    user_info: dict = Depends(get_continuous_user),
     student_id: str | None = Query(default=None),
     session_id: int = Query(..., gt=0),
     relative_ts: int | None = Query(default=0),
@@ -47,6 +47,10 @@ async def analyze_audio(
                 get_speech_analyzer,
             )
         if result is None:
-            return {"status": "duplicate", "violation": False}
+            return {"status": "duplicate"}
         await acknowledge_analysis(user_info, session_id, "audio")
-        return result
+        return {
+            "status": "processed",
+            "window_start": result["window_start"],
+            "window_end": result["window_end"],
+        }

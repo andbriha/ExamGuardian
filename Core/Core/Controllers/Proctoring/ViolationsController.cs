@@ -73,7 +73,7 @@ public class ViolationsController : ControllerBase
     }
 
     [HttpGet("by-session/{sessionId:int}")]
-    [Authorize]
+    [Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> GetBySession(int sessionId)
     {
         if (!await _access.CanReadAsync(User, sessionId)) return NotFound();
@@ -82,7 +82,7 @@ public class ViolationsController : ControllerBase
     }
 
     [HttpGet("{id:int}")]
-    [Authorize]
+    [Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> GetById(int id)
     {
         var violation = await _violationService.GetByIdAsync(id);
@@ -90,7 +90,7 @@ public class ViolationsController : ControllerBase
     }
 
     [HttpGet("unreviewed")]
-    [Authorize]
+    [Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> GetUnreviewed([FromQuery] int? examId = null)
     {
         var visible = _access.VisibleSessions(User);
@@ -100,11 +100,11 @@ public class ViolationsController : ControllerBase
         return Ok(await _violationService.GetUnreviewedForSessionsAsync(allowed));
     }
 
-    [HttpGet("evidence/{eventId:guid}"), Authorize]
+    [HttpGet("evidence/{eventId:guid}"), Authorize(Roles = SystemRoles.Examiner)]
     public async Task<IActionResult> Evidence(Guid eventId, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
         var v = await db.Violations.FirstOrDefaultAsync(v => v.EventId == eventId);
-        if (v is null || !await _access.CanReadEvidenceAsync(User,v.ExamSessionId,Request.Headers["X-Evidence-Token"])) return NotFound();
+        if (v is null || !await _access.CanReadAsync(User, v.ExamSessionId)) return NotFound();
         var root = Environment.GetEnvironmentVariable("INFERENCE_IMAGES_PATH");
         if (string.IsNullOrWhiteSpace(root)) return NotFound();
         var path = Path.Combine(root, "evidence", eventId + ".jpg");

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
+using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
 namespace Core.Exports;
@@ -17,9 +18,12 @@ public sealed class GradeExportService(SessionAccess access)
     {
         var query = access.VisibleSessions(user).AsNoTracking();
         if (examId.HasValue) query = query.Where(s => s.ExamId == examId);
+        var contextual = ObservationPolicy.ContextualTypes;
         var rows = await query.Select(s => new GradeRow(s.Id, s.ExamId, s.Exam.Title, s.StartTime,
             s.StudentId, s.Student.Login, s.Student.Group ?? "", s.IsFinished, s.Status, s.Score,
-            s.IntegrityVerdict, s.EvidenceStatus, s.Violations.Any(v => v.ReviewDecision != "Dismissed" && v.ReviewDecision != "NoViolation"), s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"), s.AcceptedWithGap)).ToListAsync();
+            s.IntegrityVerdict, s.EvidenceStatus,
+            s.Violations.Any(v => v.ReviewDecision == "Confirmed" || (!contextual.Contains(v.ViolationType) && v.ReviewDecision != "Dismissed" && v.ReviewDecision != "NoViolation")),
+            s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"), s.AcceptedWithGap)).ToListAsync();
         return rows.GroupBy(s => new { s.ExamId, s.StudentId }).Select(g => g.OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id).First()).ToList();
     }
     public static string? BlockReason(GradeRow row)

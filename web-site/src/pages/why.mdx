@@ -53,6 +53,7 @@ A student controls the operating system, clock, network and hardware on their ow
 
 - **The server owns the clock and exam state.** Core enforces scheduled start times, deadlines, attempt limits, frozen question snapshots and single-active-client tokens.
 - **Client-reported events are untrusted context.** Environment and question-activity reports are tagged with `source="client"` and `confidence=0`, rate-limited per student, and cannot impersonate AI observations or block other students from saving answers.
+- **No live detection oracle for the student.** Student endpoints do not return raw AI observations, evidence snapshots, pose angles or identity-check status, and low-specificity contextual signals (`looking_away_*`, `app_switched`, `camera_off_center`) stay in the timeline without forcing teachers to dismiss every glance before accepting an attempt.
 - **Offline timestamps are never auto-trusted.** In `Balanced` mode, if a student edits an answer offline and reconnects after the deadline, the server keeps the original graded answer, marks the proposed change with an unverified edit time, and requires an explicit teacher exception with a written reason within the 5-minute window.
 - **Optional per-attempt shuffling.** Teachers can enable question and option shuffling per exam so students sitting nearby receive distinct orders without needing extra CPU or surveillance.
 

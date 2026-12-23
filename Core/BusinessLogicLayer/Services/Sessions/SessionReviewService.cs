@@ -60,7 +60,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
             throw new InvalidOperationException("Access to this exam was already closed.");
         if (verdict == "Accepted" && SessionGrading.Pending(s)) throw new InvalidOperationException("Grade written responses first.");
         if (verdict == "Accepted" && s.AdmissionId?.StartsWith("dev_") == true) throw new InvalidOperationException("DEV attempt: identity verification was skipped. This result cannot be accepted.");
-        if (verdict == "Accepted" && s.Violations.Any(v => !ObservationPolicy.IsCleared(v.ReviewDecision))) throw new InvalidOperationException("Resolve every observation as a detection error or no violation before accepting the attempt.");
+        if (verdict == "Accepted" && s.Violations.Any(v => ObservationPolicy.BlocksAcceptance(v.ViolationType, v.ReviewDecision))) throw new InvalidOperationException("Resolve every warning or intervention observation as a detection error or no violation before accepting the attempt.");
         if (verdict == "Accepted" && s.EvidenceStatus != "Delivered")
         {
             if (s.EvidenceStatus == "Expired")

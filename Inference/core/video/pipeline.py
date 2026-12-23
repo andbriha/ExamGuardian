@@ -96,17 +96,21 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         evaluated -= unknown
 
     id_interval = _identity_interval(relative_ts, sample_interval)
+    identity_checked = False
+    identity_verified = False
     if has_clean_face:
         coverage["face_frames"] += 1
         yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
         if frontal_relative(face_analysis, yaw0):
             if should_emit(session_id, "identity_check", min_interval=id_interval):
                 evaluated.add("identity_uncertain")
+                identity_checked = True
                 coverage["checks"] += 1
                 reference = storage.read_reference(session.get("referenceId"))
                 match = (identity.compare(reference, decoded) if reference is not None
                          else {"match": False, "reason": "reference_missing"})
                 if match.get("match"):
+                    identity_verified = True
                     coverage["matches"] += 1
                     coverage["last_verified_ts"] = int(relative_ts)
                 else:
@@ -143,5 +147,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         "pitch": face_analysis.get("pitch", 0.0),
         "relative_ts": relative_ts,
         "identity_coverage": coverage,
+        "identity_checked": identity_checked,
+        "identity_verified": identity_verified,
         "status": "processed",
     }

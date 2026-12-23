@@ -9,6 +9,10 @@ static void Check(bool condition, string message) { if (!condition) throw new Ex
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("NoViolation"), "Real but innocent events permit acceptance");
 Check(!BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("InsufficientEvidence"), "Unknown events cannot become cleared");
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.Priority("cell_phone") == "Warning", "Object evidence is a warning");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.Priority("virtual_machine") == "Warning", "Environment VM check is a warning");
+Check(!BusinessLogicLayer.Services.Proctoring.ObservationPolicy.BlocksAcceptance("looking_away_left", "Pending"), "Contextual observations do not block acceptance");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.BlocksAcceptance("looking_away_left", "Confirmed"), "Confirmed contextual observations still block acceptance");
+Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.BlocksAcceptance("cell_phone", "Pending"), "Pending warning observations still block acceptance");
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.EpisodeRevision("{\"episode\":{\"revision\":2}}") == 2, "Episode revisions support idempotent updates");
 var rows = RosterParser.Parse("full_name;username\r\n\"Коваль, Марія\";mary\r\nAlex Smith;\r\n");
 Check(rows.Count == 2 && rows[0].FullName == "Коваль, Марія" && rows[1].Login == "", "CSV quotes/empty login");

@@ -28,11 +28,14 @@ public class ExamSessionDto
     public bool IsFinished { get; set; }
     public int ViolationCount { get; set; }
     public int PendingObservationCount { get; set; }
+    public int BlockingPendingObservationCount { get; set; }
     public int ConfirmedObservationCount { get; set; }
     public DateTime? DeadlineUtc { get; set; }
     public DateTime ServerTimeUtc { get; set; }
     public DateTime? LastAnalysisAt { get; set; }
     public DateTime? LastAudioAt { get; set; }
+    public DateTime? LastIdentityVerifiedAt { get; set; }
+    public int IdentityChecksCount { get; set; }
     public DateTime? LastSeenAt { get; set; }
     public string Status { get; set; } = "InProgress";
     public string IntegrityVerdict { get; set; } = "UnderReview";

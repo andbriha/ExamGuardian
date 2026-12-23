@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 import cv2
 import numpy as np
-from core import outbox
+from core import episodes, outbox
 from core.video import pipeline, storage
 from core.video.runtime import FrameRuntime
 from core.capacity import CapacityGate
@@ -134,7 +134,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             self.frame.require_active_session.assert_not_awaited()
 
     async def test_receipt_does_not_hold_the_model_slot(self):
-        async def acknowledge(*args):
+        async def acknowledge(*args, **kwargs):
             self.assertEqual(self.gate.active, 0)
         self.frame.acknowledge_analysis.side_effect = acknowledge
         await self.frame_at(0)
@@ -271,7 +271,10 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
                 analyzer=types.SimpleNamespace(analyze=analyze),
             )
 
-        self.assertFalse((await send())["violation"])
+        first = await send()
+        self.assertEqual(first["status"], "processed")
+        self.assertNotIn("violation", first)
+        self.assertNotIn("speech_detected", first)
         self.assertEqual((await send())["status"], "duplicate")
         self.assertEqual(len(calls), 1)
         self.assertNotEqual(calls[0], threading.get_ident())
@@ -283,13 +286,16 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             analyzer=types.SimpleNamespace(analyze=lambda pcm,rate:{'speech_detected':True,'speech_seconds':len(pcm)/(rate*2),'violation':len(pcm)/(rate*2)>3})
             return await self.audio.analyze_audio(None,session_token='test',user_info={},
                 session_id=sid,relative_ts=tick,sample_rate=16000,file=file,analyzer=analyzer)
-        self.assertFalse((await send(1,0))['violation'])
-        self.assertTrue((await send(1,2))['violation'])
+        for tick in (0, 2):
+            res = await send(1, tick)
+            self.assertEqual(res['status'], 'processed')
+            self.assertNotIn('violation', res)
+            self.assertNotIn('speech_detected', res)
         self.assertEqual(self.rows(),[])  # requires two positive windows
-        self.assertTrue((await send(1,4))['violation'])
+        await send(1, 4)
         self.assertEqual(len(self.rows()),1)
         self.session={'allowSpeech':True}
-        await send(2,0); self.assertFalse((await send(2,2))['violation'])
+        await send(2,0); await send(2,2)
         await send(2,4)
         self.assertEqual(len(self.rows()),1)
 
@@ -300,7 +306,9 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.frame, 'require_active_session', AsyncMock(side_effect=check_session)):
             result = await self.frame_at(0)
         self.assertEqual(result['status'], 'processed')
-        self.assertIn('identity_coverage', result)
+        self.assertIs(result['violation'], False)
+        for hidden in ('violations', 'has_face', 'yaw', 'pitch', 'person_count', 'identity_coverage'):
+            self.assertNotIn(hidden, result)
 
     async def test_side_camera_baseline_emits_single_notice_not_repeated_turns(self):
         self.enterContext(patch.object(pipeline, 'should_emit', return_value=False))
@@ -309,8 +317,23 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         rows = self.rows()
         self.assertEqual([r['violationType'] for r in rows], ['camera_off_center'])
         self.assertEqual(rows[0]['confidence'], 0)
-        self.assertEqual(result['identity_coverage']['face_frames'], 25)
-        self.assertEqual(result['identity_coverage']['skipped_non_frontal'], 25)
+        self.assertNotIn('identity_coverage', result)
+        _, coverage = episodes.read_session_meta(1)
+        self.assertEqual(coverage['face_frames'], 25)
+        self.assertEqual(coverage['skipped_non_frontal'], 25)
+
+    async def test_identity_match_reports_verified_telemetry_without_exposing_to_student(self):
+        self.session = {'referenceId': 'ref-1'}
+        ref_img = np.full((120, 120, 3), 128, np.uint8)
+        with patch.object(storage.FrameStorage, 'read_reference', return_value=ref_img):
+            result = await self.frame_at(0)
+        self.assertEqual(result['status'], 'processed')
+        self.assertIs(result['violation'], False)
+        self.assertNotIn('identity_coverage', result)
+        self.assertNotIn('identity_verified', result)
+        self.frame.acknowledge_analysis.assert_awaited_once_with(
+            {}, 1, 'camera', identity_verified=True, identity_checks=1
+        )
 
     async def test_future_relative_ts_rejected_and_does_not_poison_watermarks(self):
         self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}

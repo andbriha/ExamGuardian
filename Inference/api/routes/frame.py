@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 
-from api.auth import acknowledge_analysis, get_current_user, require_active_session, validate_relative_ts
+from api.auth import acknowledge_analysis, get_continuous_user, get_current_user, require_active_session, validate_relative_ts
 from api.deps import analysis_slot, get_identity_analyzer, get_liveness_analyzer, get_object_detector
 from core.capacity import StudentSlotGuard
 from core.video.pipeline import InvalidFrame
@@ -32,7 +32,7 @@ def recommended_frame_interval(pending: int, waiting_limit: int) -> int:
 async def analyze_frame(
     request: Request,
     session_token: str = Header(...,alias="X-Session-Token"),
-    user_info: dict = Depends(get_current_user),
+    user_info: dict = Depends(get_continuous_user),
     student_id: str | None = Query(default=None),
     session_id: int = Query(..., gt=0),
     relative_ts: int | None = Query(default=0),
@@ -74,12 +74,28 @@ async def analyze_frame(
                 raise HTTPException(400, str(exc)) from exc
             # Slow only the next sample. Reassess on every successful frame so
             # clients recover independently as the shared queue drains.
-            if not gaze or not session.get("estimateGaze"):
-                result.pop("eyes", None)
-            result["next_frame_interval_seconds"] = spacing
+            eyes = result.get("eyes") if gaze and session.get("estimateGaze") else None
+            coverage = result.get("identity_coverage")
+            identity_verified = bool(result.get("identity_verified"))
+            identity_checks = int(coverage.get("checks", 0)) if isinstance(coverage, dict) else 0
+            status = result.get("status", "processed")
     # Release the model before waiting on Core.
-    await acknowledge_analysis(user_info, session_id, "camera")
-    return result
+    ack_kwargs: dict = {}
+    if identity_verified:
+        ack_kwargs["identity_verified"] = True
+    if identity_checks > 0:
+        ack_kwargs["identity_checks"] = identity_checks
+    await acknowledge_analysis(user_info, session_id, "camera", **ack_kwargs)
+    # Never expose raw AI detections, pose angles, or identity schedule to the student client.
+    response = {
+        "status": status,
+        "violation": False,
+        "relative_ts": relative_ts,
+        "next_frame_interval_seconds": spacing,
+    }
+    if eyes is not None:
+        response["eyes"] = eyes
+    return response
 
 
 @router.post("/analyze/calibration")

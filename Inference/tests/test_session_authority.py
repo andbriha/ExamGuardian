@@ -44,6 +44,18 @@ class SessionAuthority(unittest.IsolatedAsyncioTestCase):
             require_login_session('u1', 's1')
             self.assertEqual(sync_client.get.call_count, 3)
 
+    def test_strict_login_check_bypasses_cache_for_immediate_revocation(self):
+        sync_client = Mock()
+        sync_client.get.return_value = Mock(status_code=204)
+        with patch('api.auth._core_sync_client', sync_client), \
+             patch('api.auth.time.monotonic', side_effect=[100.0, 100.0, 102.0, 102.0]):
+            require_login_session('u1', 's1', allow_cache=True)
+            sync_client.get.return_value = Mock(status_code=401)
+            with self.assertRaises(HTTPException) as error:
+                require_login_session('u1', 's1', allow_cache=False)
+            self.assertEqual(error.exception.status_code, 401)
+            self.assertEqual(sync_client.get.call_count, 2)
+
     async def test_analysis_receipt_throttles_success_but_not_failures(self):
         client = AsyncMock()
         client.post.return_value = Mock(status_code=503)
@@ -58,3 +70,19 @@ class SessionAuthority(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.post.await_count, 2)  # 1 failed + 1 succeeded, 15.0 throttled
                 await acknowledge_analysis({'id': 'u1'}, 7, 'camera')
                 self.assertEqual(client.post.await_count, 3)
+
+    async def test_analysis_receipt_bypasses_throttle_for_identity_verification(self):
+        client = AsyncMock()
+        client.post.return_value = Mock(status_code=204)
+        with patch('api.auth.core_client', new=AsyncMock(return_value=client)), \
+             patch('api.auth.time.monotonic', side_effect=[10.0, 10.0, 12.0, 13.0, 14.0]):
+            await acknowledge_analysis({'id': 'u1'}, 9, 'camera')
+            await acknowledge_analysis({'id': 'u1'}, 9, 'camera', identity_verified=True, identity_checks=1)
+            self.assertEqual(client.post.await_count, 2)
+            self.assertEqual(
+                client.post.call_args.kwargs['json'],
+                {'studentId': 'u1', 'channel': 'camera', 'identityVerified': True, 'identityChecks': 1},
+            )
+            # Subsequent plain camera ping inside throttle window stays throttled.
+            await acknowledge_analysis({'id': 'u1'}, 9, 'camera', identity_checks=1)
+            self.assertEqual(client.post.await_count, 2)

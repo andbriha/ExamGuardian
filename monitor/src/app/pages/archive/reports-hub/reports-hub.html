@@ -50,6 +50,9 @@
         </div>
         <div>
           Pending review<strong>{{ session.pendingObservationCount ?? 0 }}</strong>
+          @if ((session.pendingObservationCount ?? 0) > (session.blockingPendingObservationCount ?? session.pendingObservationCount ?? 0)) {
+            <small>{{ session.blockingPendingObservationCount ?? 0 }} require decision</small>
+          }
         </div>
         <div>
           Confirmed signals<strong>{{ session.confirmedObservationCount ?? 0 }}</strong>

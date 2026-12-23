@@ -239,6 +239,9 @@ namespace DataAccessLayer.Migrations
                     b.Property<string>("ExamSnapshotJson")
                         .HasColumnType("text");
 
+                    b.Property<int>("IdentityChecksCount")
+                        .HasColumnType("integer");
+
                     b.Property<string>("IntegrityHistoryJson")
                         .HasColumnType("text");
 
@@ -262,6 +265,9 @@ namespace DataAccessLayer.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("LastAudioAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastIdentityVerifiedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("LastOutageSeconds")

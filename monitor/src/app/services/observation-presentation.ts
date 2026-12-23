@@ -28,7 +28,8 @@ export function deviceContext(type: string): string {
 export function observationPriority(v: ViolationAlertDto): 'Observation' | 'Warning' | 'Intervention' {
   if (v.priority) return v.priority;
   if (['identity_uncertain', 'analysis_unavailable', 'device_report_limit', 'remote_session'].includes(v.violationType)) return 'Intervention';
-  return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity', 'recording_gap'].includes(v.violationType) ? 'Warning' : 'Observation';
+  return ['cell_phone', 'book', 'laptop', 'multiple_faces', 'extra_person', 'face_missing', 'prohibited_app', 'voice_activity', 'recording_gap',
+    'virtual_machine', 'vm_detected', 'vm_runtime', 'virtual_camera', 'multiple_monitors', 'environment_unavailable'].includes(v.violationType) ? 'Warning' : 'Observation';
 }
 export function priorityLabel(v: ViolationAlertDto): string {
   return {Observation: 'Observation', Warning: 'Review recommended', Intervention: 'Teacher attention required'}[observationPriority(v)];

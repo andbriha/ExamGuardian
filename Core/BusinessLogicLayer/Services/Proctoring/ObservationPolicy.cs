@@ -4,12 +4,23 @@ namespace BusinessLogicLayer.Services.Proctoring;
 
 public static class ObservationPolicy
 {
+    public static readonly string[] ContextualTypes =
+    [
+        "looking_away_left", "looking_away_right", "looking_down", "looking_away",
+        "camera_off_center", "app_switched", "environment_restored", "recording_resumed",
+        "spoofed_process", "background_noise"
+    ];
+
     public static bool IsCleared(string decision) => decision is "Dismissed" or "NoViolation";
     public static bool ValidDecision(string decision) => decision is "Confirmed" or "Dismissed" or "NoViolation" or "InsufficientEvidence";
+    public static bool RequiresDecision(string type) => !ContextualTypes.Contains(type);
+    public static bool BlocksAcceptance(string type, string decision) =>
+        decision == "Confirmed" || (RequiresDecision(type) && !IsCleared(decision));
     public static string Priority(string type) => type switch
     {
         "identity_uncertain" or "analysis_unavailable" or "device_report_limit" or "remote_session" => "Intervention",
-        "cell_phone" or "book" or "laptop" or "multiple_faces" or "extra_person" or "face_missing" or "prohibited_app" or "voice_activity" or "recording_gap" => "Warning",
+        "cell_phone" or "book" or "laptop" or "multiple_faces" or "extra_person" or "face_missing" or "prohibited_app" or "voice_activity" or "recording_gap"
+            or "virtual_machine" or "vm_detected" or "vm_runtime" or "virtual_camera" or "multiple_monitors" or "environment_unavailable" => "Warning",
         _ => "Observation"
     };
     public static int EpisodeRevision(string? metadata)

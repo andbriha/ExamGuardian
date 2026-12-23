@@ -15,6 +15,7 @@ export interface StudentSessionView {
   analysisStatus: string;
   evidenceStatus: string;
   audioStatus: string;
+  identityStatus: string;
   score?: number;
   isFinished?: boolean;
   resumeRequested?: boolean;
@@ -40,6 +41,24 @@ function connectionStatus(session: LiveAttempt, now: number): StudentSessionView
   if (!Number.isFinite(lastSeen) || now - lastSeen > freshnessMs) return 'offline';
   const observations = session.pendingObservationCount + session.confirmedObservationCount;
   return observations > 0 ? 'warn' : 'ok';
+}
+
+function identityVerificationStatus(session: LiveAttempt, now: number): string {
+  const checks = session.identityChecksCount ?? 0;
+  const checkWord = checks === 1 ? '1 check' : `${checks} checks`;
+  const lastVerified = Date.parse(session.lastIdentityVerifiedAt ?? '');
+  if (Number.isFinite(lastVerified)) {
+    if (session.isFinished) {
+      return checks > 0 ? `Identity re-checked (${checkWord})` : 'Identity re-checked';
+    }
+    const ageSeconds = Math.max(0, Math.round((now - lastVerified) / 1000));
+    const ageText = ageSeconds < 60 ? `${ageSeconds}s ago` : `${Math.floor(ageSeconds / 60)}m ago`;
+    return checks > 0 ? `Identity verified ${ageText} (${checkWord})` : `Identity verified ${ageText}`;
+  }
+  if (checks > 0) {
+    return `Identity check ran (${checkWord}), no frontal match confirmed yet`;
+  }
+  return 'No periodic frontal identity re-check yet';
 }
 
 export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.now()): StudentSessionView[] {
@@ -78,6 +97,7 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
       : s.lastAudioAt && now - Date.parse(s.lastAudioAt) < freshnessMs
         ? "Audio analysis active"
         : "Audio analysis unconfirmed",
+    identityStatus: identityVerificationStatus(s, now),
     isFinished: s.isFinished,
     score: s.score ?? undefined
   }));

@@ -1516,5 +1516,103 @@ class CoreContracts(ExamFixture):
         self.assertEqual(upload_video(sid, 500, token)[0], 400)
         self.assertEqual(upload_video(sid, 1, token, offset=600)[0], 400)
 
+    def test_contextual_observations_do_not_block_acceptance_or_export(self):
+        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        _, s0 = self.start(0)
+        sid0, tok0 = s0["id"], self.students[0][1]
+        st, ai_ctx = request("/api/Violations", "POST", {
+            "examSessionId": sid0, "eventId": str(uuid4()),
+            "violationType": "looking_away_left", "confidence": 0.7, "relativeTimestampSeconds": 1
+        }, extra_headers=headers)
+        self.assertEqual(st, 201, ai_ctx)
+        st, cli_ctx = request("/api/Violations/report", "POST", {
+            "examSessionId": sid0, "eventId": str(uuid4()),
+            "violationType": "app_switched", "confidence": 0, "relativeTimestampSeconds": 0
+        }, tok0)
+        self.assertEqual(st, 200, cli_ctx)
+        self.assertEqual(upload_video(sid0, 1, tok0, "camera")[0], 200)
+        self.assertEqual(upload_video(sid0, 1, tok0, "screen")[0], 200)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid0, "answers": {}}, tok0)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid0}/finalize", "POST", {"camera": 1, "screen": 1}, tok0)[1]["status"], "Delivered")
+        _, dto0 = request(f"/api/ExamSessions/{sid0}", token=self.teacher)
+        self.assertEqual(dto0["pendingObservationCount"], 2)
+        self.assertEqual(dto0["blockingPendingObservationCount"], 0)
+        status, accepted = request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Accepted", "notes": "Contextual glances reviewed in clip"
+        }, self.teacher)
+        self.assertEqual((status, accepted["integrityVerdict"]), (200, "Accepted"))
+        status, csv_bytes = request(f"/api/Exams/{self.exam['id']}/grades?group=TEST", token=self.teacher)
+        self.assertEqual(status, 200, csv_bytes)
+        self.assertIn(self.students[0][2], csv_bytes.decode("utf-8"))
+        # Explicitly confirming a contextual observation reopens review and blocks Accepted.
+        self.assertEqual(request(f"/api/Violations/{ai_ctx['id']}/review", "PATCH", {
+            "decision": "Confirmed", "notes": "Confirmed off-camera assistance"
+        }, self.teacher)[0], 204)
+        self.assertEqual(request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Accepted", "notes": "Should fail while confirmed"
+        }, self.teacher)[0], 409)
+        status, rejected = request(f"/api/ExamSessions/{sid0}/review", "POST", {
+            "verdict": "Rejected", "notes": "Confirmed violation"
+        }, self.teacher)
+        self.assertEqual((status, rejected["integrityVerdict"]), (200, "Rejected"))
+
+        # Warning-priority device checks (virtual_machine) still require an explicit decision before Accepted.
+        _, s1 = self.start(1)
+        sid1, tok1 = s1["id"], self.students[1][1]
+        st, vm_obs = request("/api/Violations/report", "POST", {
+            "examSessionId": sid1, "eventId": str(uuid4()),
+            "violationType": "virtual_machine", "confidence": 0, "relativeTimestampSeconds": 0
+        }, tok1)
+        self.assertEqual(st, 200, vm_obs)
+        self.assertEqual(vm_obs["priority"], "Warning")
+        self.assertEqual(upload_video(sid1, 1, tok1, "camera")[0], 200)
+        self.assertEqual(upload_video(sid1, 1, tok1, "screen")[0], 200)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST", {"sessionId": sid1, "answers": {}}, tok1)[0], 200)
+        self.assertEqual(request(f"/api/video/{sid1}/finalize", "POST", {"camera": 1, "screen": 1}, tok1)[1]["status"], "Delivered")
+        _, dto1 = request(f"/api/ExamSessions/{sid1}", token=self.teacher)
+        self.assertEqual(dto1["blockingPendingObservationCount"], 1)
+        self.assertEqual(request(f"/api/ExamSessions/{sid1}/review", "POST", {
+            "verdict": "Accepted", "notes": "Must clear warning first"
+        }, self.teacher)[0], 409)
+        self.assertEqual(request(f"/api/Violations/{vm_obs['id']}/review", "PATCH", {
+            "decision": "NoViolation", "notes": "Host VBS confirmed"
+        }, self.teacher)[0], 204)
+        status, accepted1 = request(f"/api/ExamSessions/{sid1}/review", "POST", {
+            "verdict": "Accepted", "notes": "Cleared warning"
+        }, self.teacher)
+        self.assertEqual((status, accepted1["integrityVerdict"]), (200, "Accepted"))
+
+    def test_students_cannot_read_raw_observations_and_identity_coverage_updates(self):
+        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        _, session = self.start(0)
+        sid, student_id, tok = session["id"], self.students[0][0], self.students[0][1]
+        evt_id = str(uuid4())
+        st, obs = request("/api/Violations", "POST", {
+            "examSessionId": sid, "eventId": evt_id,
+            "violationType": "cell_phone", "confidence": 0.9, "relativeTimestampSeconds": 1
+        }, extra_headers=headers)
+        self.assertEqual(st, 201, obs)
+        for path in [
+            f"/api/Violations/by-session/{sid}",
+            f"/api/Violations/{obs['id']}",
+            "/api/Violations/unreviewed",
+            f"/api/Violations/evidence/{evt_id}",
+        ]:
+            self.assertEqual(request(path, token=tok)[0], 403, path)
+        self.assertEqual(request(f"/api/Violations/by-session/{sid}", token=self.teacher)[0], 200)
+        self.assertEqual(request(f"/api/Violations/{obs['id']}", token=self.teacher)[0], 200)
+        self.assertEqual(request(f"/api/Violations/unreviewed?examId={self.exam['id']}", token=self.teacher)[0], 200)
+        st, _ = request(f"/api/internal/sessions/{sid}/observed", "POST", {
+            "studentId": student_id, "channel": "camera", "identityVerified": True, "identityChecks": 2
+        }, extra_headers=headers)
+        self.assertEqual(st, 204)
+        _, dto = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertIsNotNone(dto["lastIdentityVerifiedAt"])
+        self.assertEqual(dto["identityChecksCount"], 2)
+        _, live = request(f"/api/Exams/{self.exam['id']}/live-attempts", token=self.teacher)
+        row = next(r for r in live if r["id"] == sid)
+        self.assertIsNotNone(row["lastIdentityVerifiedAt"])
+        self.assertEqual(row["identityChecksCount"], 2)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

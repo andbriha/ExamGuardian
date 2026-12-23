@@ -16,12 +16,14 @@ _core_async_client = None
 _cache_lock = threading.Lock()
 _login_cache: dict[tuple[str, str], float] = {}
 _ack_cache: dict[tuple[int, str], float] = {}
+_ack_identity_checks: dict[int, int] = {}
 
 
 def clear_auth_caches():
     with _cache_lock:
         _login_cache.clear()
         _ack_cache.clear()
+        _ack_identity_checks.clear()
 
 @lru_cache(maxsize=1)
 def access_key_client():
@@ -32,8 +34,8 @@ def access_verification_key(token):
     # URL is deployment-owned, never taken from untrusted jku/x5u headers.
     return access_key_client().get_signing_key_from_jwt(token).key
 
-def require_login_session(user_id, session_id):
-    ttl = settings.login_session_cache_seconds
+def require_login_session(user_id, session_id, *, allow_cache: bool = True):
+    ttl = settings.login_session_cache_seconds if allow_cache else 0
     key = (str(user_id), str(session_id))
     now = time.monotonic()
     if ttl > 0:
@@ -51,13 +53,13 @@ def require_login_session(user_id, session_id):
         raise HTTPException(401, "Session revoked")
     if response.status_code != 204:
         raise HTTPException(503, "Authentication authority unavailable")
-    if ttl > 0:
+    if settings.login_session_cache_seconds > 0:
         with _cache_lock:
             if len(_login_cache) > 512:
                 cutoff = time.monotonic()
                 for cached_key in [k for k, exp in _login_cache.items() if exp <= cutoff]:
                     _login_cache.pop(cached_key, None)
-            _login_cache[key] = time.monotonic() + ttl
+            _login_cache[key] = time.monotonic() + settings.login_session_cache_seconds
 
 async def core_client():
     global _core_async_client
@@ -71,7 +73,7 @@ async def close_auth_clients():
     if _core_async_client is not None: await _core_async_client.aclose()
     _core_async_client = None
 
-def get_current_user(creds: HTTPAuthorizationCredentials | None = Security(security)) -> dict:
+def _authenticate_student(creds: HTTPAuthorizationCredentials | None, *, allow_cache: bool) -> dict:
     if not creds:
         raise HTTPException(401, "Authentication required")
     issuer = os.environ.get("JWT__ISSUER") or settings.jwt_issuer
@@ -86,12 +88,22 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Security(secur
         role = payload.get("http://schemas.microsoft.com/ws/2008/06/identity/claims/role") or payload.get("role")
         if role != "Student":
             raise HTTPException(403, "Student access required")
-        require_login_session(user_id, str(UUID(payload["sid"])))
+        require_login_session(user_id, str(UUID(payload["sid"])), allow_cache=allow_cache)
         return {"id": user_id, "sid": str(UUID(payload["sid"])), "login": payload.get("login", "")}
     except jwt.PyJWKClientConnectionError:
         raise HTTPException(503, "Signing keys unavailable")
     except (jwt.PyJWKClientError, jwt.InvalidTokenError, ValueError, KeyError):
         raise HTTPException(401, "Invalid or expired token")
+
+
+def get_current_user(creds: HTTPAuthorizationCredentials | None = Security(security)) -> dict:
+    # Verification and admission endpoints always check Core live so logout revokes immediately.
+    return _authenticate_student(creds, allow_cache=False)
+
+
+def get_continuous_user(creds: HTTPAuthorizationCredentials | None = Security(security)) -> dict:
+    # Continuous frame/audio routes also validate X-Session-Token against Core on each request.
+    return _authenticate_student(creds, allow_cache=True)
 
 async def require_active_session(user: dict, session_id: int, session_token: str) -> dict:
     if session_id <= 0:
@@ -132,27 +144,53 @@ def validate_relative_ts(relative_ts: int | None, session: dict | None = None, s
     return relative_ts
 
 
-async def acknowledge_analysis(user: dict, session_id: int, channel: str):
+async def acknowledge_analysis(
+    user: dict,
+    session_id: int,
+    channel: str,
+    *,
+    identity_verified: bool = False,
+    identity_checks: int | None = None,
+):
     interval = settings.analysis_receipt_interval_seconds
-    key = (int(session_id), channel)
-    if interval > 0:
+    sid = int(session_id)
+    key = (sid, channel)
+    checks_val = int(identity_checks) if channel == "camera" and identity_checks is not None and identity_checks > 0 else 0
+    force_identity = False
+    if channel == "camera":
+        with _cache_lock:
+            prev_checks = _ack_identity_checks.get(sid, 0)
+        if identity_verified or checks_val > prev_checks:
+            force_identity = True
+    if interval > 0 and not force_identity:
         now = time.monotonic()
         with _cache_lock:
             last_ack = _ack_cache.get(key)
             if last_ack is not None and now - last_ack < interval:
                 return
-    url = settings.core_api_url.rsplit("/violations",1)[0] + f"/internal/sessions/{session_id}/observed"
+    url = settings.core_api_url.rsplit("/violations", 1)[0] + f"/internal/sessions/{session_id}/observed"
+    payload: dict = {"studentId": user["id"], "channel": channel}
+    if channel == "camera":
+        if identity_verified:
+            payload["identityVerified"] = True
+        if checks_val > 0:
+            payload["identityChecks"] = checks_val
     try:
         client = await core_client()
-        response = await client.post(url,json={"studentId": user["id"], "channel": channel},headers={"X-Api-Key": settings.ai_api_key})
-        if response.status_code != 204: raise HTTPException(503,"Analysis receipt not acknowledged")
+        response = await client.post(url, json=payload, headers={"X-Api-Key": settings.ai_api_key})
+        if response.status_code != 204:
+            raise HTTPException(503, "Analysis receipt not acknowledged")
     except httpx.HTTPError:
-        raise HTTPException(503,"Analysis receipt unavailable")
-    if interval > 0:
-        now = time.monotonic()
-        with _cache_lock:
+        raise HTTPException(503, "Analysis receipt unavailable")
+    now = time.monotonic()
+    with _cache_lock:
+        if interval > 0:
             if len(_ack_cache) > 512:
                 cutoff = now - 60.0
                 for cached_key in [k for k, ts in _ack_cache.items() if ts < cutoff]:
                     _ack_cache.pop(cached_key, None)
             _ack_cache[key] = now
+        if channel == "camera" and checks_val > 0:
+            if len(_ack_identity_checks) > 512:
+                _ack_identity_checks.clear()
+            _ack_identity_checks[sid] = max(_ack_identity_checks.get(sid, 0), checks_val)

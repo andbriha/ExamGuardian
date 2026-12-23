@@ -272,11 +272,12 @@ export class ReportsHubComponent implements OnInit {
       return 'Evidence expired before review and cannot be accepted.';
     if (verdict === 'Accepted' && this.hasIncompleteEvidence && !this.acceptIncompleteEvidence)
       return 'Evidence delivery is incomplete. Confirm accepting a documented recording gap or select Insufficient evidence.';
+    const blockingPending = s.blockingPendingObservationCount ?? s.pendingObservationCount ?? 0;
     if (
       verdict === 'Accepted' &&
-      (s.pendingObservationCount ?? 0) + (s.confirmedObservationCount ?? 0) > 0
+      blockingPending + (s.confirmedObservationCount ?? 0) > 0
     )
-      return 'Review all signals: acceptance requires Recognition error or Event occurred without a violation decisions.';
+      return 'Review all warning and intervention signals: acceptance requires Recognition error or Event occurred without a violation decisions.';
     if (verdict === 'Rejected' && !(s.confirmedObservationCount! > 0))
       return 'First confirm at least one signal in the session evidence.';
     return '';
