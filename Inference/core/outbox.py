@@ -55,16 +55,16 @@ def enqueue(event_id: str, payload: dict):
     with connect() as db:
         db.execute("INSERT INTO outbox(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, attempts=0, next_try=0, error=NULL, dead=0", (event_id, json.dumps(payload)))
 
-def should_emit(session: int, kind: str, min_interval: float = 15.0) -> bool:
-    now = time.time()
+def should_emit(session: int, kind: str, min_interval: float = 15.0, now: float | None = None) -> bool:
+    current = float(now) if now is not None else time.time()
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT count,last_seen,last_sent FROM streaks WHERE session=? AND kind=?", (session,kind)).fetchone()
-        count = row[0]+1 if row and now-row[1] < 3 else 1
-        last_sent = row[2] if row else 0
-        ready = count >= (3 if kind.startswith("looking_") or kind == "face_missing" else 1) and now-last_sent > min_interval
-        db.execute("INSERT OR REPLACE INTO streaks VALUES (?,?,?,?,?)", (session,kind,count,now,now if ready else last_sent))
-        db.execute("DELETE FROM streaks WHERE last_seen < ?", (now-3600,))
+        count = row[0]+1 if row and current-row[1] < 3 else 1
+        last_sent = row[2] if row else None
+        ready = count >= (3 if kind.startswith("looking_") or kind == "face_missing" else 1) and (last_sent is None or current-last_sent > min_interval)
+        db.execute("INSERT OR REPLACE INTO streaks VALUES (?,?,?,?,?)", (session,kind,count,current,current if ready else (last_sent or 0.0)))
+        db.execute("DELETE FROM streaks WHERE last_seen < ?", (current-3600,))
     return ready
 
 def _pending():

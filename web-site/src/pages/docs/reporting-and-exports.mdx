@@ -1,0 +1,24 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: "Reports, onboarding & LMS exports"
+---
+
+# Report archive, onboarding and LMS / QTI interchange
+
+This module specifies roster onboarding, credential distribution, archive queries, printable group PDFs, LMS grade exports and QTI question imports.
+
+## Student onboarding and printable credentials
+
+- **Two-phase roster import:** Examiner-only `POST /api/students/import/preview` and `/commit` parse CSV/TSV/TXT or pasted rows (`fullName` + optional `login`, up to 200 rows). Previews bind to the examiner for 15 minutes; commits run in a serializable transaction and safely retry without rotating existing passwords.
+- **Credential sheets:** `GET /api/groups/credentials?group=...&format=csv|pdf` exports institution-issued logins without mutation; `POST` rotates passwords for a confirmed active roster (excluding anonymized accounts). Recoverable institution passwords use ASP.NET Data Protection bound to user ID inside the `credential_keys` volume alongside BCrypt login hashes.
+
+## Report archive and group PDF results
+
+- `GET /api/report-archive/catalog` returns accessible groups, examiner-owned exams and historical group associations.
+- `GET /api/report-archive?examId=42&group=A&page=1&pageSize=50` (`1..100` per page, optional `search` and `pendingOnly=true`) uses `IX_Sessions_Archive` and omits saved answers and internal review history from list payloads.
+- `GET /api/group-results?examId=...&group=...&format=json|pdf` aggregates the latest attempt per active group member using frozen question `ReportCategory` and `QuestionScoresJson`. Only finished `Accepted` non-DEV attempts expose numeric scores; embedded Noto Sans fonts render Latin and Cyrillic in Linux containers. Run `dotnet run --project tests/WorkflowChecks -- output/pdf` to verify multi-page PDF rendering.
+
+## LMS CSV grade export and QTI import
+
+- **Grade export:** `GET /api/grade-exports` lists groups, eligible exams and exclusion reasons. `GET /api/exams/{examId}/grades?group=...` evaluates only the latest attempt per student and emits UTF-8 CSV (`username,grade`, RFC-quoted usernames, decimal point). See the [LMS import guide](/guide#6-export-approved-grades-to-an-lms).
+- **QTI 2.1 / 2.2 preview import:** `POST /api/exams/import-qti` validates XML/ZIP packages and returns `{ questions, issues, canImport, notice }` without mutating the database so the exam builder can populate a draft safely. Unsupported item types, partial credit and custom response processing are reported explicitly; see [QTI import limits](/guide#7-import-existing-qti-questions).

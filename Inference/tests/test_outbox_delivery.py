@@ -89,3 +89,9 @@ class OutboxDelivery(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(mode, "wal")
         self.assertFalse(outbox._wal_supported((3, 51, 0)))
         self.assertTrue(outbox._wal_supported((3, 51, 3)))
+
+    def test_should_emit_supports_virtual_clock_from_zero(self):
+        self.assertTrue(outbox.should_emit(77, "identity_check", min_interval=30.0, now=0.0))
+        self.assertFalse(outbox.should_emit(77, "identity_check", min_interval=30.0, now=15.0))
+        self.assertFalse(outbox.should_emit(77, "identity_check", min_interval=30.0, now=30.0))
+        self.assertTrue(outbox.should_emit(77, "identity_check", min_interval=30.0, now=31.0))

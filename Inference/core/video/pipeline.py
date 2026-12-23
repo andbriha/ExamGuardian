@@ -31,7 +31,7 @@ def _identity_interval(relative_ts: int, sample_interval: int) -> int:
     return settings.identity_check_interval_seconds
 
 
-def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1):
+def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1, virtual_now=None):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
     decoded = decode_frame(contents)
     storage = FrameStorage(decoded)
@@ -102,7 +102,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         coverage["face_frames"] += 1
         yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
         if frontal_relative(face_analysis, yaw0):
-            if should_emit(session_id, "identity_check", min_interval=id_interval):
+            if should_emit(session_id, "identity_check", min_interval=id_interval, now=virtual_now):
                 evaluated.add("identity_uncertain")
                 identity_checked = True
                 coverage["checks"] += 1

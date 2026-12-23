@@ -84,3 +84,7 @@ Landing/*.tmp
 # Runtime signing material
 **/access-signing.pem
 **/credential-keys/
+
+# External AI realism evaluation dataset cache and local benchmark outputs
+.cache/
+tests/ai_realism/results/

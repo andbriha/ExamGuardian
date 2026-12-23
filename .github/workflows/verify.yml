@@ -82,10 +82,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m compileall -q Inference/api Inference/core Inference/models
+      - run: python -m compileall -q Inference/api Inference/core Inference/models tests/ai_realism
       - run: pip install -r Inference/requirements-test.txt
       - run: python -m unittest discover -s tests -v
         working-directory: Inference
+      - run: python -m unittest discover -s tests/ai_realism -t . -v
   python-security:
     runs-on: ubuntu-latest
     steps:
