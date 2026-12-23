@@ -77,6 +77,30 @@ Git stores only `tests/ai_realism/catalog.json` and `.exam` playbooks. `AssetReg
 | --- | --- | --- | --- |
 | **Tier 0 (PR CI)** | `python -m unittest discover -s tests/ai_realism -t . -v` | `< 45 s`, **$0** | Runs `.exam` playbooks, structured (`S01–S10`), adversarial (`A01–A08`) and random-chaos (`--seed`) suites on every PR. |
 | **Tier 1 (Real models + ExamScript)** | `python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --backend real` | `1–3 min`, **$0** | Runs real `MediaPipe`, `YOLOv8n`, `DeepFace (Facenet512 + MiniFASNet)`, `WebRTC VAD` and `PaperReview` 15–30× faster than real time via virtual clock. |
-| **Tier 2 (Pack upload & full stack)** | `python -m tests.ai_realism.scripts.build_eval_pack ./clips --hf-repo <me>/pack --output patch.json` | `5–15 min`, **$0** | Registers real/AI clips with SHA-256 for Hugging Face and replays concurrent multi-student cohorts. |
+| **Tier 2 (Real mini-dataset & personal webcam)** | `python -m tests.ai_realism.scripts.run_real_dataset_eval` | `~35 s`, **$0** | Downloads SHA-256-pinned open-licensed real human webcam videos & microphone WAVs (`0 MB` in Git) and evaluates live neural weights across `R01–R11`. |
 
-> **Scientific reporting rule:** Reports (`report.json`, `cohort_report.md`) always separate metrics by **asset origin** (`public_cc0`, `synthetic_ai`, `composited`, `private_pilot`, `procedural`). See [Capacity and load results](/docs/performance) and [Desk and phone benchmarks](/docs/desk-and-phone-benchmarks).
+## Real open-licensed mini-dataset results (`--backend real`)
+
+To complement deterministic CI scenarios with genuine camera sensor noise, natural blinking, real room acoustics and real objects, `prepare_real_mini_dataset.py` fetches and verifies (`SHA-256`) an open-licensed real media pack into `.cache/ai_realism/real_mini_dataset/`:
+
+- **Real human webcam videos (`CC-BY-4.0`, Intel IoT DevKit):** `head-pose-face-detection-female.mp4`, `head-pose-face-detection-male.mp4` and `head-pose-face-detection-female-and-male.mp4` (`768 × 432`).
+- **Real human speech & room noises (`Public Domain` & `CC0-1.0`):** 16 kHz archive human speech (`jfk.wav`) plus Freesound `CC0` mechanical keyboard typing (`#62594`) and human coughing (`#63679`) from `ESC-50`.
+- **Real handheld phone & desk laptop (`MIT` / `BSD-3-Clause`):** photographic mobile phone (`n02992529`) and OpenCV `box_in_scene.png`.
+
+Measured on `MediaPipe FaceLandmarker` + `YOLOv8n` + `DeepFace (Facenet512 + MiniFASNet)` + `WebRTC VAD` (`212` real 1 Hz frames, **`p50 = 43.4 ms`**, **`p95 = 63.8 ms`**, **`10/10` scenarios `R01–R10` passed**):
+
+| Real-media test (`R01–R11`) | Measured neural result |
+| --- | --- |
+| **Biometric margin (`Facenet512` + `MiniFASNet`)** | Genuine same-person webcam frames: cosine distance **`0.0544 – 0.0733`** (`< 0.40` threshold). Real human impostor swap (`Woman p01 → Man p02`): **`0.8654`** (`100%` rejected). |
+| **Honest desk sessions (`R01`, `R02`, `R10`)** | `24–26 s` real female & male webcam work, `2 s` transient glance-away and `1.3 s` real cough: **`0` blocking alerts**. |
+| **Cheating & anomaly recall (`R03–R09`)** | Real head turn (`looking_away_right`), `10 s` desk exit (`face_missing`), 2 real people (`multiple_faces` + `extra_person`), mid-exam human seat swap (`identity_uncertain`), real handheld phone (`cell_phone`), desk laptop (`laptop`) and speech over `+6 dB` keyboard noise (`voice_activity`): **`100%` caught (`1` episode card per incident)**. |
+| **Acoustic VAD boundary (`R11`)** | While a normal `1.3 s` cough emits `0` alerts (`R10`), a continuous `10 s` heavy vocalized coughing fit or unattenuated close-mic mechanical keyboard triggers `WebRTC VAD (mode=2)` — empirically justifying ExamGuardian's **human-reviewed advisory design** (`confidence = 0.0`, never automated punishment). |
+
+To record an additional **personal physical webcam pack** (`6` guided 8–12 s shots stored strictly in local gitignored `.cache/ai_realism/my_webcam_pack/`), run:
+
+```bash
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.scripts.record_my_webcam --persona p01
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
+```
+
+> **Scientific reporting rule:** Reports (`report.json`, `cohort_report.md`, `real_eval_report.md`) always separate metrics by **asset origin** (`public_cc0`, `synthetic_ai`, `composited`, `private_pilot`, `procedural`). See [ExamScript (`.exam`) language guide](/docs/examscript-dsl), [Capacity and load results](/docs/performance) and [Desk and phone benchmarks](/docs/desk-and-phone-benchmarks).

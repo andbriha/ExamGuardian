@@ -3,7 +3,7 @@ import numpy as np
 from core.config import settings
 from core.episodes import observe, read_session_meta, face_observations, VIDEO_TYPES
 from core.observation_policy import apply_policy
-from core.outbox import should_emit
+from core.outbox import reschedule_emit, should_emit
 from core.pose_coordinates import evaluate_baseline_pose, frontal_relative, update_pose_baseline
 from core.video.storage import FrameStorage
 from models.gaze import gaze_features
@@ -122,12 +122,23 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
                 identity_checked = True
                 coverage["checks"] += 1
                 reference = storage.read_reference(session.get("referenceId"))
-                match = (identity.compare(reference, decoded) if reference is not None
+                # Gate/Lobby runs passive MiniFASNet (`check_spoof=True`) on high-quality verification frames;
+                # periodic mid-exam seat-swap checks compare Facenet512 embeddings without recompression spoof FPs.
+                match = (identity.compare(reference, decoded, False) if reference is not None
                          else {"match": False, "reason": "reference_missing"})
+                reason = match.get("reason")
                 if match.get("match"):
                     identity_verified = True
                     coverage["matches"] += 1
                     coverage["last_verified_ts"] = int(relative_ts)
+                elif reason in ("no_face_in_frame", "face_too_small", "identity_unavailable"):
+                    # OpenCV Haar crop miss on a MediaPipe-confirmed face is inconclusive: retry in ~3s instead of
+                    # either falsely accusing an honest student or letting an impostor skip a 60s check window.
+                    evaluated.discard("identity_uncertain")
+                    coverage["skipped_non_frontal"] += 1
+                    reschedule_emit(
+                        session_id, "identity_check", retry_after=3.0, min_interval=id_interval, now=virtual_now
+                    )
                 else:
                     coverage["mismatches"] += 1
                     violations.append({
@@ -135,7 +146,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
                         "confidence": 0.0,
                         "metadata": {
                             "distance": match.get("distance"),
-                            "reason": match.get("reason"),
+                            "reason": reason,
                             "score_kind": "uncalibrated",
                         },
                     })

@@ -67,6 +67,20 @@ def should_emit(session: int, kind: str, min_interval: float = 15.0, now: float 
         db.execute("DELETE FROM streaks WHERE last_seen < ?", (current-3600,))
     return ready
 
+
+def reschedule_emit(
+    session: int,
+    kind: str,
+    retry_after: float = 3.0,
+    min_interval: float = 15.0,
+    now: float | None = None,
+) -> None:
+    """Allow an inconclusive biometric crop miss to retry after `retry_after`s instead of losing a full 60s window."""
+    current = float(now) if now is not None else time.time()
+    target_last_sent = current - max(0.0, float(min_interval) - float(retry_after))
+    with connect() as db:
+        db.execute("UPDATE streaks SET last_sent=? WHERE session=? AND kind=?", (target_last_sent, session, kind))
+
 def _pending():
     with connect() as db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='audio_windows'").fetchone():

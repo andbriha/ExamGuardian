@@ -527,12 +527,17 @@ def run_playbook(
     backend: str = "heuristic",
     offline_only: bool = True,
     force_synthetic: bool = False,
+    local_override_dir: Path | None = None,
     seed: int = 2026,
     output_json: Path | None = None,
     output_md: Path | None = None,
 ) -> dict:
     registry = AssetRegistry.from_file()
-    fetcher = AssetFetcher(offline_only=offline_only, force_synthetic=force_synthetic)
+    fetcher = AssetFetcher(
+        offline_only=offline_only,
+        force_synthetic=force_synthetic,
+        local_override_dir=local_override_dir,
+    )
     clip_reader = VideoClipReader()
     models = BenchmarkModels(backend=backend)
 
@@ -599,6 +604,11 @@ def main() -> None:
     parser.add_argument("--backend", choices=("heuristic", "real"), default="heuristic")
     parser.add_argument("--offline-only", action="store_true")
     parser.add_argument("--force-synthetic", action="store_true")
+    parser.add_argument(
+        "--use-real-pack",
+        action="store_true",
+        help="Auto-prepare and resolve clips from the SHA-256-verified Real Open-Licensed Mini-Dataset.",
+    )
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument(
         "--output-json",
@@ -611,12 +621,20 @@ def main() -> None:
         default=REPO_ROOT / "tests" / "ai_realism" / "results" / "cohort_report.md",
     )
     args = parser.parse_args()
+    local_dir: Path | None = None
+    if args.use_real_pack:
+        from .scripts.prepare_real_mini_dataset import DEFAULT_PACK_DIR, build_real_mini_dataset
+
+        build_real_mini_dataset()
+        local_dir = DEFAULT_PACK_DIR
+
     pb = parse_examscript(args.playbook.read_text(encoding="utf-8-sig"), source_path=args.playbook.name)
     rep = run_playbook(
         pb,
         backend=args.backend,
         offline_only=args.offline_only,
         force_synthetic=args.force_synthetic,
+        local_override_dir=local_dir,
         seed=args.seed,
         output_json=args.output_json,
         output_md=args.output_md,

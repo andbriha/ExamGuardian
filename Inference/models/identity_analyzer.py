@@ -62,19 +62,39 @@ class IdentityAnalyzer:
                 enforce_detection = True,
             )
 
-            if len(ref_rep) != 1 or len(cur_rep) != 1:
+            if not ref_rep or not cur_rep:
                 return {
                     "match": False,
                     "distance": 1.0,
                     "threshold": self.threshold,
-                    "reason": "no_face_detected"
+                    "reason": "no_face_detected",
                 }
+            if len(ref_rep) > 1:
+                ref_valid = [
+                    r for r in ref_rep
+                    if "facial_area" not in r
+                    or (r["facial_area"].get("w", 0) >= 60 and r["facial_area"].get("h", 0) >= 60)
+                ]
+                if ref_valid:
+                    ref_rep = ref_valid
 
-            area = cur_rep[0].get("facial_area", {})
-            if area.get("w", 0) < 60 or area.get("h", 0) < 60:
+            # Filter out sub-60px OpenCV Haar background/collar false-positive boxes before checking face count.
+            cur_valid = [
+                r for r in cur_rep
+                if r.get("facial_area", {}).get("w", 0) >= 60
+                and r.get("facial_area", {}).get("h", 0) >= 60
+            ]
+            if not cur_valid:
                 return {"match": False, "distance": None, "threshold": self.threshold, "reason": "face_too_small"}
+            if len(ref_rep) != 1 or len(cur_valid) != 1:
+                return {
+                    "match": False,
+                    "distance": 1.0,
+                    "threshold": self.threshold,
+                    "reason": "no_face_detected",
+                }
             ref_embedding = ref_rep[0]["embedding"]
-            cur_embedding = cur_rep[0]["embedding"]
+            cur_embedding = cur_valid[0]["embedding"]
 
             ref_vec = np.array(ref_embedding)
             cur_vec = np.array(cur_embedding)

@@ -61,3 +61,17 @@ class ReferenceCache(unittest.TestCase):
         deepface.represent.return_value = [{'embedding': [1.0, 0.0], 'facial_area': {'w': 100, 'h': 100}}]
         self.assertTrue(analyzer.compare(b'ref', big)['match'])
         self.assertEqual(deepface.represent.call_args.kwargs['img_path'].shape[:2], (360, 640))
+
+        # Tiny <60px Haar collar/background false-positive box alongside a real >=60px face must not break match
+        deepface.represent.return_value = [
+            {'embedding': [0.0, 1.0], 'facial_area': {'w': 56, 'h': 56}},
+            {'embedding': [1.0, 0.0], 'facial_area': {'w': 113, 'h': 113}},
+        ]
+        self.assertTrue(analyzer.compare(b'ref', big)['match'])
+
+        # Two real >=60px faces must still be rejected
+        deepface.represent.return_value = [
+            {'embedding': [1.0, 0.0], 'facial_area': {'w': 95, 'h': 95}},
+            {'embedding': [1.0, 0.0], 'facial_area': {'w': 113, 'h': 113}},
+        ]
+        self.assertFalse(analyzer.compare(b'ref', big)['match'])

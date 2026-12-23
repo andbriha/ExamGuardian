@@ -24,7 +24,19 @@ Outputs `tests/ai_realism/results/cohort_report.json` and `tests/ai_realism/resu
 Inference/venv/Scripts/python -m tests.ai_realism.runner --backend real --suite all --seed 2026
 ```
 
-### 4. Register external Hugging Face Dataset or Google Drive clips
+### 4. Download & Run the Real Open-Licensed Mini-Dataset (`--backend real`, ~35 s)
+```bash
+Inference/venv/Scripts/python -m tests.ai_realism.scripts.run_real_dataset_eval
+Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
+```
+Fetches SHA-256-verified real human webcam videos (`CC-BY-4.0`), real human speech (`Public Domain`), real `CC0` keyboard/cough audio (`ESC-50`), and real phone/laptop photos into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git) and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`.
+
+### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
+```bash
+Inference/venv/Scripts/python -m tests.ai_realism.scripts.record_my_webcam --persona p01
+```
+
+### 6. Register external Hugging Face Dataset or Google Drive clips
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.build_eval_pack ./my_clips \
     --hf-repo <owner>/examguardian-eval-assets --origin public_cc0 --output ./catalog_entries.json
