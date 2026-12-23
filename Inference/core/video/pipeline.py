@@ -54,6 +54,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         "mismatches": int(coverage_state.get("mismatches", 0)),
         "last_verified_ts": coverage_state.get("last_verified_ts"),
         "skipped_non_frontal": int(coverage_state.get("skipped_non_frontal", 0)),
+        "non_frontal_streak": int(coverage_state.get("non_frontal_streak", 0)),
         "face_frames": int(coverage_state.get("face_frames", 0)),
     }
 
@@ -101,8 +102,22 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     if has_clean_face:
         coverage["face_frames"] += 1
         yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
-        if frontal_relative(face_analysis, yaw0):
+        is_frontal = frontal_relative(face_analysis, yaw0)
+        if not is_frontal:
+            coverage["skipped_non_frontal"] += 1
+            coverage["non_frontal_streak"] += 1
+        else:
+            coverage["non_frontal_streak"] = 0
+
+        starved_sec = coverage["non_frontal_streak"] * max(1, int(sample_interval or 1))
+        starvation_fallback = (
+            not is_frontal
+            and starved_sec >= min(15, max(6, id_interval // 2))
+            and abs(float(face_analysis.get("yaw", 0.0) or 0.0)) < 0.42
+        )
+        if is_frontal or starvation_fallback:
             if should_emit(session_id, "identity_check", min_interval=id_interval, now=virtual_now):
+                coverage["non_frontal_streak"] = 0
                 evaluated.add("identity_uncertain")
                 identity_checked = True
                 coverage["checks"] += 1
@@ -124,8 +139,6 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
                             "score_kind": "uncalibrated",
                         },
                     })
-        else:
-            coverage["skipped_non_frontal"] += 1
 
     def update_meta(state):
         state["_pose_baseline"] = baseline_state

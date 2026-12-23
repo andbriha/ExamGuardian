@@ -404,7 +404,7 @@ def _execute_student_in_cohort(
                     hint_id = imp_asset.id
 
             projected = apply_camera_rig(frame, active_rig, extra_dx_norm=dx_norm, extra_dy_norm=dy_norm)
-            if abs(active_rig.yaw_deg) >= 18.0 and "missing" not in hint_id and "second_person" not in hint_id and "p02" not in hint_id:
+            if abs(active_rig.yaw_deg) >= 18.0 and "missing" not in hint_id and "second_person" not in hint_id:
                 hint_id = f"{hint_id}_side_camera"
             final_frame = apply_frame_perturbation(projected, pert, float(ts))
 
