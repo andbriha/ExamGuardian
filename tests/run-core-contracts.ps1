@@ -3,8 +3,18 @@ param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEn
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity)
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
+      [ValidateRange(1024,65535)][int]$ApiPort=55111, [ValidateRange(1024,65535)][int]$AiPort=55112)
 $ErrorActionPreference='Stop'
+$protectedPorts=@(4200,4321,5000,5432,8000,8080,8081)
+if (($protectedPorts -contains $ApiPort) -or ($protectedPorts -contains $AiPort) -or ($ApiPort -eq $AiPort)) {
+    throw 'ApiPort and AiPort must be distinct disposable loopback ports outside standard dev/prod ports.'
+}
+$jwtKey='examguardian-integration-test-signing-key-2026'
+$aiKey='examguardian-integration-test-ai-key'
+$jwtIssuer='ExamGuardianTest'
+$jwtAudience='ExamGuardianTestClient'
+$bootstrapPassword='Contract-Bootstrap-Password-2026!'
 if ($PaperActivity) {
     if ($Students -and $Students -ne 2) { throw 'Use -PaperActivity with two students.' }
     $Students = 2
@@ -51,7 +61,7 @@ try {
     for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
     if (!$ready) {throw 'Test database not ready.'}
     $runtimeEnvironment=if($ProductionEnvironment){'Production'}else{'Development'}
-    $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', 'Jwt__Key=examguardian-integration-test-signing-key-2026', '-e', 'Jwt__Issuer=ExamGuardianTest', '-e', 'Jwt__Audience=ExamGuardianTestClient', '-e', 'AiService__ApiKey=examguardian-integration-test-ai-key', '-e', 'Bootstrap__ExaminerLogin=admin', '-e', 'Bootstrap__ExaminerPassword=Contract-Bootstrap-Password-2026!', '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
+    $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', "Jwt__Key=$jwtKey", '-e', "Jwt__Issuer=$jwtIssuer", '-e', "Jwt__Audience=$jwtAudience", '-e', "AiService__ApiKey=$aiKey", '-e', 'Bootstrap__ExaminerLogin=admin', '-e', "Bootstrap__ExaminerPassword=$bootstrapPassword", '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
     if ($ProductionEnvironment) {
         $prevPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         $before = docker run --rm --network $network @apiSettings examguardian-core-contract:local 2>&1
@@ -67,18 +77,21 @@ try {
         $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
         $apiSettings += @('-v', "${recordings}:/app/ExamVideos", '-e', 'RECORDING_REVIEW=1')
     }
-    docker run -d --name $api --network $network --network-alias api -p 127.0.0.1:55111:8080 @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
+    docker run -d --name $api --network $network --network-alias api -p "127.0.0.1:${ApiPort}:8080" @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
     $ready=$false
-    for ($i=0;$i -lt 45;$i++) { try { $response=Invoke-WebRequest http://127.0.0.1:55111/health/ready -UseBasicParsing -TimeoutSec 1; if ($response.StatusCode -eq 200) {$ready=$true;break} } catch {}; Start-Sleep -Seconds 1 }
+    for ($i=0;$i -lt 45;$i++) { try { $response=Invoke-WebRequest "http://127.0.0.1:${ApiPort}/health/ready" -UseBasicParsing -TimeoutSec 1; if ($response.StatusCode -eq 200) {$ready=$true;break} } catch {}; Start-Sleep -Seconds 1 }
     if (!$ready) {docker logs $api; throw 'Test API not ready.'}
     # The fixture belongs to the runner; keep API/AI runtime users unchanged.
     $fixtureUser=@()
     if ($IsLinux -or $IsMacOS) { $fixtureUser=@('--user', "$(id -u):$(id -g)") }
     docker run --rm @fixtureUser --entrypoint ffmpeg --mount "type=bind,source=$media,target=/test" examguardian-core-contract:local -loglevel error -f lavfi -i color=c=gray:s=160x120:d=1 -an -c:v libx264 -pix_fmt yuv420p -y /test/contract.mp4; Check-Exit 'Test video generation'
     $env:EXAMGUARDIAN_TEST_DEVELOPMENT=$devFlag
-    $env:EXAMGUARDIAN_TEST_URL='http://127.0.0.1:55111'
-    $env:EXAMGUARDIAN_TEST_KEY='examguardian-integration-test-signing-key-2026'
-    $env:EXAMGUARDIAN_TEST_PASSWORD='Contract-Bootstrap-Password-2026!'
+    $env:EXAMGUARDIAN_TEST_URL="http://127.0.0.1:${ApiPort}"
+    $env:EXAMGUARDIAN_TEST_KEY=$jwtKey
+    $env:EXAMGUARDIAN_TEST_AI_KEY=$aiKey
+    $env:EXAMGUARDIAN_TEST_ISSUER=$jwtIssuer
+    $env:EXAMGUARDIAN_TEST_AUDIENCE=$jwtAudience
+    $env:EXAMGUARDIAN_TEST_PASSWORD=$bootstrapPassword
     $env:EXAMGUARDIAN_TEST_DB_CONTAINER=$db
     $env:EXAMGUARDIAN_TEST_API_CONTAINER=$api
     $env:EXAMGUARDIAN_TEST_VIDEO=Join-Path $media 'contract.mp4'
@@ -94,22 +107,22 @@ try {
         }
         if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
         if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
-        docker run -d --name $ai --network $network -p 127.0.0.1:55112:8000 @mounts @aiSettings -e INFERENCE_CPU_THREADS `
+        docker run -d --name $ai --network $network -p "127.0.0.1:${AiPort}:8000" @mounts @aiSettings -e INFERENCE_CPU_THREADS `
             -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
-            -e INFERENCE_IMAGES_PATH=/app/images -e AI_API_KEY=examguardian-integration-test-ai-key `
-            -e JWT__ISSUER=ExamGuardianTest -e JWT__AUDIENCE=ExamGuardianTestClient $AiImage | Out-Null
+            -e INFERENCE_IMAGES_PATH=/app/images -e "AI_API_KEY=$aiKey" `
+            -e "JWT__ISSUER=$jwtIssuer" -e "JWT__AUDIENCE=$jwtAudience" $AiImage | Out-Null
         Check-Exit 'Test Inference'
         $ready=$false
         for ($i=0;$i -lt 120;$i++) {
             if ((docker inspect -f '{{.State.Running}}' $ai) -ne 'true') { break }
             try {
-                $health = Invoke-RestMethod http://127.0.0.1:55112/health/ready -TimeoutSec 2
+                $health = Invoke-RestMethod "http://127.0.0.1:${AiPort}/health/ready" -TimeoutSec 2
                 if ($health.ready) { $ready=$true; break }
             } catch {}
             Start-Sleep -Seconds 1
         }
         if (!$ready) { docker logs --tail 35 $ai; throw 'Test Inference not ready.' }
-        $env:EXAMGUARDIAN_TEST_AI_URL='http://127.0.0.1:55112'
+        $env:EXAMGUARDIAN_TEST_AI_URL="http://127.0.0.1:${AiPort}"
         $env:EXAMGUARDIAN_TEST_DESK_CAMERA=[int]$DeskCamera.IsPresent
         $env:EXAMGUARDIAN_TEST_PAPER_ACTIVITY=[int]$PaperActivity.IsPresent
         $env:EXAMGUARDIAN_TEST_STUDENTS="$Students"

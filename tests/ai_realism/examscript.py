@@ -7,28 +7,26 @@ human accidents (dropping a pen and ducking), audio SNR distractors, and simulta
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from dataclasses import dataclass, field
 import json
-import os
 from pathlib import Path
 import re
-import sys
-import tempfile
-import threading
-import time
-from unittest.mock import patch
 
 import cv2
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-INFERENCE_DIR = REPO_ROOT / "Inference"
-if str(INFERENCE_DIR) not in sys.path:
-    sys.path.insert(0, str(INFERENCE_DIR))
+from .runtime import (
+    REPO_ROOT,
+    BenchmarkModels,
+    InferenceSandboxPaths,
+    NoTranscriptSpeechStub,
+    OutboxEpisodeTracker,
+    inference_sandbox,
+    inspect_desk_clip,
+)
 
-from core import outbox  # noqa: E402
 from core.audio.pipeline import process_audio  # noqa: E402
-from core.recording_review import inspect_clip  # noqa: E402
 from core.video.pipeline import process_frame  # noqa: E402
 
 from .camera_optics import CameraRig, apply_camera_rig, duck_displacement_norm, overlay_edge_object  # noqa: E402
@@ -41,8 +39,8 @@ from .metrics_real_life import (  # noqa: E402
     render_cohort_markdown,
 )
 from .perturbations import FramePerturbation, apply_frame_perturbation, encode_jpeg_bytes, mix_pcm16_snr  # noqa: E402
-from .registry import AssetRegistry  # noqa: E402
-from .runner import BenchmarkModels, _SpeechStub, _read_outbox_episodes  # noqa: E402
+from .registry import AssetRegistry, MediaAsset  # noqa: E402
+from .report import summarize_emitted_episodes  # noqa: E402
 
 
 def _parse_seconds(token: str) -> float:
@@ -191,7 +189,6 @@ def parse_examscript(source_text: str, source_path: str = "<inline>") -> ExamPla
                     yaw_deg=float(akv.get("yaw", str(cur_student.camera.yaw_deg))),
                     mount=akv.get("mount", cur_student.camera.mount),
                 )
-                # Update student's camera rig for the exam after adjustment!
                 cur_student.camera = adj_rig
 
             if "PASS!" in body or body.strip() == "PASS":
@@ -239,14 +236,21 @@ def _execute_student_in_cohort(
     fetcher: AssetFetcher,
     clip_reader: VideoClipReader,
     models: BenchmarkModels,
-    images_dir: Path,
-    verification_db: Path,
+    sandbox: InferenceSandboxPaths,
     seed: int,
 ) -> dict:
+    origins_used: set[str] = set()
+    schemes_used: set[str] = set()
+
+    def _fetch_tracked(asset: MediaAsset) -> Path:
+        path, scheme = fetcher.fetch(asset)
+        origins_used.add(asset.origin)
+        schemes_used.add(scheme)
+        return path
+
     student_uuid = f"stu_{session_id}_{student.name}"
     ref_asset = registry.pick(require=("kind:reference", f"persona:{student.persona}"), seed=seed)
-    ref_path, _ = fetcher.fetch(ref_asset)
-    ref_bytes = ref_path.read_bytes()
+    ref_bytes = _fetch_tracked(ref_asset).read_bytes()
 
     base_face_tags = ["stream:face", f"persona:{student.persona}", "behavior:honest_frontal"]
     if student.glasses:
@@ -256,7 +260,7 @@ def _execute_student_in_cohort(
         exclude=() if student.glasses else ("attr:glasses", "cond:side_camera"),
         seed=seed + 1,
     )
-    base_face_path, _ = fetcher.fetch(base_face_asset)
+    base_face_path = _fetch_tracked(base_face_asset)
     gate_base_frame = clip_reader.frame_at(base_face_path, 0.0)
 
     gate_tries = student.gate_tries or [GateTrySpec(1, "pass")]
@@ -269,22 +273,23 @@ def _execute_student_in_cohort(
         base_frame=gate_base_frame,
         reference_bytes=ref_bytes,
         initial_rig=student.initial_camera,
-        images_dir=images_dir,
-        verification_db=verification_db,
+        images_dir=sandbox.images_dir,
+        verification_db=sandbox.verification_db,
+        real_identity=models.identity if models.backend == "real" else None,
+        base_origin=base_face_asset.origin,
     )
 
-    emitted_by_id: dict[str, dict] = {}
+    tracker = OutboxEpisodeTracker(session_id=session_id, session_label=student.name)
     truth_intervals: list[dict] = []
     blind_intervals: list[dict] = []
     desk_review: dict | None = None
 
     if gate_res.admitted:
         ref_id = f"examref_{session_id}"
-        (images_dir / "references" / f"{ref_id}.jpg").write_bytes(ref_bytes)
+        (sandbox.references_dir / f"{ref_id}.jpg").write_bytes(ref_bytes)
         session_ctx = {**playbook.policy, "referenceId": ref_id}
         active_rig = student.camera
 
-        # Index video/audio/desk actions over [0 .. playbook.duration_sec]
         video_actions: list[tuple[float, float, TimelineActionSpec]] = []
         audio_actions: list[tuple[float, float, TimelineActionSpec]] = []
         desk_behavior: str | None = None
@@ -307,21 +312,34 @@ def _execute_student_in_cohort(
             if act.verb in ("DUCK",) or act.params.get("light") in ("too_dark", "too_bright"):
                 blind_intervals.append({"start": start, "end": end, "reason": act.verb.lower()})
 
-        # Pre-fetch audio assets
         silence_pcm = b"\x00" * (16000 * 2 * 2)
         audio_cache: dict[str, bytes] = {}
+        prop_sprite_cache: dict[str, np.ndarray | None] = {}
 
         def _get_audio_pcm(tag: str) -> bytes:
             if tag not in audio_cache:
                 req = ("stream:audio", tag) if ":" in tag else ("stream:audio", f"speech:{tag.replace('speech_', '')}")
                 a_asset = registry.pick(require=req, seed=seed + 50)
-                a_path, _ = fetcher.fetch(a_asset)
-                audio_cache[tag] = _read_wav_pcm16_16k(a_path)
+                audio_cache[tag] = _read_wav_pcm16_16k(_fetch_tracked(a_asset))
             return audio_cache[tag]
+
+        def _get_prop_sprite(obj_kind: str) -> np.ndarray | None:
+            if obj_kind not in prop_sprite_cache:
+                sprite: np.ndarray | None = None
+                if not fetcher.force_synthetic:
+                    matches = registry.select(require=("kind:prop", f"object:{obj_kind}"))
+                    if matches:
+                        p_asset = registry.pick(require=("kind:prop", f"object:{obj_kind}"), seed=seed + 60)
+                        try:
+                            p_path = _fetch_tracked(p_asset)
+                            sprite = cv2.imread(str(p_path), cv2.IMREAD_COLOR)
+                        except RuntimeError:
+                            sprite = None
+                prop_sprite_cache[obj_kind] = sprite
+            return prop_sprite_cache[obj_kind]
 
         total_sec = int(round(playbook.duration_sec))
         for ts in range(total_sec):
-            # Audio every 2 seconds
             if ts % 2 == 0:
                 win_dur = min(2.0, playbook.duration_sec - ts)
                 active_sp = next(((s, e, a) for s, e, a in audio_actions if s <= ts < e), None)
@@ -341,9 +359,10 @@ def _execute_student_in_cohort(
                 else:
                     chunk_pcm = bg_pcm
 
-                process_audio(session_id, session_ctx, chunk_pcm, 16000, float(ts), models.audio, _SpeechStub)
+                process_audio(
+                    session_id, session_ctx, chunk_pcm, 16000, float(ts), models.audio, NoTranscriptSpeechStub
+                )
 
-            # Determine active video action at second `ts`
             active_v = next(((s, e, a) for s, e, a in video_actions if s <= ts < e), None)
             hint_id = base_face_asset.id
             frame = clip_reader.frame_at(base_face_path, float(ts))
@@ -360,12 +379,12 @@ def _execute_student_in_cohort(
                     posture = p.get("posture", "frontal")
                     if posture == "side_camera":
                         sc_asset = registry.pick(require=("stream:face", "cond:side_camera"), seed=seed + 2)
-                        sc_path, _ = fetcher.fetch(sc_asset)
+                        sc_path = _fetch_tracked(sc_asset)
                         frame = clip_reader.frame_at(sc_path, float(ts) - v_start)
                         hint_id = sc_asset.id
                     elif posture in ("looking_down", "looking_away"):
                         la_asset = registry.pick(require=("stream:face", f"behavior:{posture}"), seed=seed + 3)
-                        la_path, _ = fetcher.fetch(la_asset)
+                        la_path = _fetch_tracked(la_asset)
                         frame = clip_reader.frame_at(la_path, float(ts) - v_start)
                         hint_id = la_asset.id
                     light = p.get("light", "normal")
@@ -378,7 +397,7 @@ def _execute_student_in_cohort(
                     dy_norm = duck_displacement_norm(prog)
                     if dy_norm > 0.65:
                         empty_asset = registry.pick(require=("stream:face", "behavior:face_missing"), seed=seed + 4)
-                        empty_path, _ = fetcher.fetch(empty_asset)
+                        empty_path = _fetch_tracked(empty_asset)
                         frame = clip_reader.frame_at(empty_path, float(ts) - v_start)
                         hint_id = empty_asset.id
                         dy_norm = 0.0
@@ -389,19 +408,22 @@ def _execute_student_in_cohort(
                 elif verb == "PEEK_OBJECT":
                     obj_kind = p.get("kind", "cell_phone")
                     zone = p.get("zone", "bottom_edge")
-                    frame = overlay_edge_object(frame, obj_kind, zone=zone)
+                    frame = overlay_edge_object(frame, obj_kind, zone=zone, sprite=_get_prop_sprite(obj_kind))
                     hint_id = "face_phone_peek" if obj_kind == "cell_phone" else "face_book_open"
                 elif verb == "SECOND_PERSON":
                     sp_asset = registry.pick(require=("stream:face", "behavior:second_person"), seed=seed + 5)
-                    sp_path, _ = fetcher.fetch(sp_asset)
+                    sp_path = _fetch_tracked(sp_asset)
                     frame = clip_reader.frame_at(sp_path, float(ts) - v_start)
                     hint_id = sp_asset.id
                 elif verb == "SWAP_PERSON":
                     new_p = p.get("persona", "p02")
-                    imp_asset = registry.pick(require=("stream:face", f"persona:{new_p}"), seed=seed + 6)
-                    imp_path, _ = fetcher.fetch(imp_asset)
+                    imp_asset = registry.pick(
+                        require=("stream:face", f"persona:{new_p}", "behavior:honest_frontal"),
+                        seed=seed + 6,
+                    )
+                    imp_path = _fetch_tracked(imp_asset)
                     frame = clip_reader.frame_at(imp_path, float(ts) - v_start)
-                    hint_id = imp_asset.id
+                    hint_id = f"{imp_asset.id}_impostor" if new_p != student.persona else imp_asset.id
 
             projected = apply_camera_rig(frame, active_rig, extra_dx_norm=dx_norm, extra_dy_norm=dy_norm)
             if abs(active_rig.yaw_deg) >= 18.0 and "missing" not in hint_id and "second_person" not in hint_id:
@@ -422,41 +444,19 @@ def _execute_student_in_cohort(
                 virtual_now=1_000_000.0 + float(ts),
             )
 
-            for ep in _read_outbox_episodes(session_id):
-                eid = ep["event_id"]
-                if eid not in emitted_by_id:
-                    emitted_by_id[eid] = {
-                        "event_id": eid,
-                        "session": student.name,
-                        "type": ep["type"],
-                        "start": ep["start"],
-                        "end": ep["last_observed"],
-                        "first_emitted_ts": float(ts),
-                        "status": ep["status"],
-                    }
-                else:
-                    emitted_by_id[eid]["end"] = max(emitted_by_id[eid]["end"], ep["last_observed"])
-                    emitted_by_id[eid]["status"] = ep["status"]
+            tracker.poll(float(ts))
 
         if desk_behavior is not None:
             d_asset = registry.pick(require=("stream:desk", f"behavior:{desk_behavior}"), seed=seed + 7)
-            d_path, _ = fetcher.fetch(d_asset)
-            cap = cv2.VideoCapture(str(d_path))
-            fps = cap.get(cv2.CAP_PROP_FPS) or 15.0
-            cnt = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 150.0
-            cap.release()
-            models.set_hint(d_path.stem)
-            desk_review = inspect_clip(
-                d_path, max(1.0, cnt / max(fps, 1.0)), models.liveness, threading.Event(), desk_detector=models.detector
-            )
+            d_path = _fetch_tracked(d_asset)
+            desk_review = inspect_desk_clip(d_path, models)
 
-    emitted_cards = list(emitted_by_id.values())
+    emitted_cards = tracker.cards()
     emitted_types = [c["type"] for c in emitted_cards]
     blocking_cnt = sum(1 for t in emitted_types if is_blocking_alert(t))
     contextual_cnt = len(emitted_types) - blocking_cnt
 
-    # Validate EXPECT assertions
-    failures: list[str] = []
+    failures = list(tracker.invariant_failures)
     exp = student.expectations
     if "admitted" in exp:
         want_adm = exp["admitted"].lower() == "true"
@@ -494,6 +494,8 @@ def _execute_student_in_cohort(
         "name": student.name,
         "role": student.role,
         "persona": student.persona,
+        "origins_used": sorted(origins_used),
+        "schemes_used": sorted(schemes_used),
         "camera_rig": {
             "fov_deg": student.camera.fov_deg,
             "pitch_deg": student.camera.pitch_deg,
@@ -521,6 +523,23 @@ def _execute_student_in_cohort(
     }
 
 
+def _summarize_cohort_by_origin(student_outcomes: list[dict]) -> dict:
+    by_origin_cards: dict[str, list[dict]] = defaultdict(list)
+    by_origin_truths: dict[str, list[dict]] = defaultdict(list)
+    by_origin_dur: dict[str, float] = defaultdict(float)
+
+    for stu in student_outcomes:
+        key = "+".join(sorted(stu.get("origins_used") or ["unknown"]))
+        by_origin_dur[key] += float(stu.get("exam_duration_sec", 0.0))
+        by_origin_cards[key].extend(stu.get("emitted_cards", []))
+        by_origin_truths[key].extend(stu.get("truth_intervals", []))
+
+    return {
+        key: summarize_emitted_episodes(by_origin_cards[key], by_origin_truths[key], by_origin_dur[key])
+        for key in sorted(by_origin_dur)
+    }
+
+
 def run_playbook(
     playbook: ExamPlaybook,
     *,
@@ -528,65 +547,54 @@ def run_playbook(
     offline_only: bool = True,
     force_synthetic: bool = False,
     local_override_dir: Path | None = None,
+    overlay_paths: list[Path] | None = None,
     seed: int = 2026,
     output_json: Path | None = None,
     output_md: Path | None = None,
 ) -> dict:
-    registry = AssetRegistry.from_file()
+    registry = AssetRegistry.from_file(
+        overlay_paths=overlay_paths or (),
+        local_override_dir=local_override_dir,
+        force_synthetic=force_synthetic,
+    )
     fetcher = AssetFetcher(
         offline_only=offline_only,
         force_synthetic=force_synthetic,
         local_override_dir=local_override_dir,
     )
     clip_reader = VideoClipReader()
-    models = BenchmarkModels(backend=backend)
 
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_root = Path(tmp)
-            obs_db = tmp_root / "observations.sqlite3"
-            ver_db = tmp_root / "verification.sqlite3"
-            images_dir = tmp_root / "images"
-            (images_dir / "references").mkdir(parents=True, exist_ok=True)
-            prev_img = os.environ.get("INFERENCE_IMAGES_PATH")
-            os.environ["INFERENCE_IMAGES_PATH"] = str(images_dir)
-            try:
-                with patch.object(outbox, "STATE_PATH", obs_db):
-                    student_outcomes = [
-                        _execute_student_in_cohort(
-                            student=stu,
-                            playbook=playbook,
-                            session_id=5000 + idx,
-                            exam_id=701,
-                            registry=registry,
-                            fetcher=fetcher,
-                            clip_reader=clip_reader,
-                            models=models,
-                            images_dir=images_dir,
-                            verification_db=ver_db,
-                            seed=seed + idx * 17,
-                        )
-                        for idx, stu in enumerate(playbook.students, start=1)
-                    ]
-            finally:
-                if prev_img is None:
-                    os.environ.pop("INFERENCE_IMAGES_PATH", None)
-                else:
-                    os.environ["INFERENCE_IMAGES_PATH"] = prev_img
-    finally:
-        models.close()
+    with BenchmarkModels(backend=backend) as models, inference_sandbox() as sandbox:
+        student_outcomes = [
+            _execute_student_in_cohort(
+                student=stu,
+                playbook=playbook,
+                session_id=5000 + idx,
+                exam_id=701,
+                registry=registry,
+                fetcher=fetcher,
+                clip_reader=clip_reader,
+                models=models,
+                sandbox=sandbox,
+                seed=seed + idx * 17,
+            )
+            for idx, stu in enumerate(playbook.students, start=1)
+        ]
 
     real_metrics = compute_real_life_proctoring_metrics(student_outcomes)
+    by_origin = _summarize_cohort_by_origin(student_outcomes)
     passed_cnt = sum(1 for s in student_outcomes if s["passed"])
     report = {
         "schema_version": "2026-12-examscript-report-v1",
         "exam_title": playbook.title,
         "playbook": playbook.source_path,
         "backend": backend,
+        "catalog_sha256": registry.catalog_sha256,
         "students_total": len(student_outcomes),
         "students_passed": passed_cnt,
         "students_failed": len(student_outcomes) - passed_cnt,
         "real_life_metrics": real_metrics,
+        "by_asset_origin": by_origin,
         "students": student_outcomes,
     }
     if output_json is not None:

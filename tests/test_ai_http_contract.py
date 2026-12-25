@@ -10,9 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from exam_fixture import ExamFixture
-from contract_client import request
-
-AI=os.environ.get('EXAMGUARDIAN_TEST_AI_URL','')
+from contract_client import AI_URL as AI, is_disposable_ai_contract_env, request
 
 def call(path, token=None, capability=None, data=None, content_type='application/json'):
     headers={'Content-Type':content_type}
@@ -30,7 +28,7 @@ def file_body(content, filename):
     body=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()+content+f'\r\n--{boundary}--\r\n'.encode()
     return body,'multipart/form-data; boundary='+boundary
 
-@unittest.skipUnless(AI=='http://127.0.0.1:55112' and os.environ.get('EXAMGUARDIAN_TEST_URL')=='http://127.0.0.1:55111','Requires isolated real-model test services')
+@unittest.skipUnless(is_disposable_ai_contract_env(),'Requires isolated real-model test services')
 class RealInferenceContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

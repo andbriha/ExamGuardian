@@ -6,11 +6,18 @@ import time
 import unittest
 from uuid import uuid4
 
-from contract_client import CAPABILITIES, KEY, URL, jwt_token, request
+from contract_client import (
+    AI_KEY,
+    CAPABILITIES,
+    JWT_ISSUER,
+    is_disposable_contract_env,
+    jwt_token,
+    request,
+)
 
 
 @unittest.skipUnless(
-    URL == "http://127.0.0.1:55111" and KEY,
+    is_disposable_contract_env(),
     "Requires explicitly configured disposable test API",
 )
 class ExamFixture(unittest.TestCase):
@@ -84,7 +91,7 @@ class ExamFixture(unittest.TestCase):
             "exam_id": str(exam_id or self.exam["id"]),
             "purpose": "admission",
             "jti": uuid4().hex,
-            "iss": "ExamGuardianTest",
+            "iss": JWT_ISSUER,
             "aud": "ExamGuardianAdmission",
             "exp": int(time.time()) + 120,
         }
@@ -127,7 +134,7 @@ class ExamFixture(unittest.TestCase):
         return request(
             f"/api/internal/sessions/{attempt['id']}?studentId={self.students[index][0]}",
             extra_headers={
-                "X-Api-Key": "examguardian-integration-test-ai-key",
+                "X-Api-Key": AI_KEY,
                 "X-Session-Token": attempt["attemptToken"],
             },
         )

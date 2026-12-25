@@ -81,7 +81,7 @@ Git stores only `tests/ai_realism/catalog.json` and `.exam` playbooks. `AssetReg
 
 ## Real open-licensed mini-dataset results (`--backend real`)
 
-To complement deterministic CI scenarios with genuine camera sensor noise, natural blinking, real room acoustics and real objects, `prepare_real_mini_dataset.py` fetches and verifies (`SHA-256`) an open-licensed real media pack into `.cache/ai_realism/real_mini_dataset/`:
+To complement deterministic CI scenarios with genuine camera sensor noise, natural blinking, real room acoustics and real objects, `prepare_real_mini_dataset.py` fetches, verifies (`SHA-256`) and registers (`catalog_overlay.json`) an open-licensed real media pack inside `.cache/ai_realism/real_mini_dataset/`:
 
 - **Real human webcam videos (`CC-BY-4.0`, Intel IoT DevKit):** `head-pose-face-detection-female.mp4`, `head-pose-face-detection-male.mp4` and `head-pose-face-detection-female-and-male.mp4` (`768 × 432`).
 - **Real human speech & room noises (`Public Domain` & `CC0-1.0`):** 16 kHz archive human speech (`jfk.wav`) plus Freesound `CC0` mechanical keyboard typing (`#62594`) and human coughing (`#63679`) from `ESC-50`.

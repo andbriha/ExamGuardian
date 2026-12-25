@@ -156,7 +156,9 @@ class Tier0AiRealismTests(unittest.TestCase):
                     self.assertEqual(metrics["gate_ux"]["attempts_to_admit"]["max"], 10.0)
                     self.assertEqual(metrics["gate_ux"]["spoof_gate_block_rate"], 1.0)
                     self.assertEqual(metrics["gate_ux"]["guidance_actionability_rate"], 1.0)
-                self.assertIn("Real-Life Operational Proctoring Metrics", out_md.read_text(encoding="utf-8"))
+                md_text = out_md.read_text(encoding="utf-8")
+                self.assertIn("Real-Life Operational Proctoring Metrics", md_text)
+                self.assertIn("Stratified by Asset Origin", md_text)
 
 
 if __name__ == "__main__":

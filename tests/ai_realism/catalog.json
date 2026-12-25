@@ -321,6 +321,20 @@
         "hf://datasets/${EXAMGUARDIAN_HF_REPO}/audio/audio_noise_cough_01.wav@main",
         "proc://audio_clip?behavior=noise_cough&duration=10"
       ]
+    },
+    {
+      "id": "prop_cellphone_photo",
+      "kind": "image",
+      "duration_sec": 0.0,
+      "license": "MIT / ImageNet sample curation / Procedural fallback",
+      "pii": "none",
+      "sha256": "279970ed850f3936d0fe553b380adc4637a7caafbd7821b146cecaf0be404be6",
+      "tags": ["kind:prop", "object:cell_phone", "origin:composited"],
+      "sources": [
+        "hf://datasets/${EXAMGUARDIAN_HF_REPO}/props/prop_cellphone_photo.jpg@main",
+        "https://raw.githubusercontent.com/EliSchwartz/imagenet-sample-images/master/n02992529_cellular_telephone.JPEG",
+        "proc://prop?object=cell_phone"
+      ]
     }
   ]
 }

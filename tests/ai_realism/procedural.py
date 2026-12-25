@@ -198,6 +198,18 @@ def generate_procedural_asset(uri: str, cache_dir: Path, force_synthetic: bool =
 
     photo = None if force_synthetic else _builtin_photo()
 
+    if kind == "prop":
+        obj = params.get("object", "cell_phone")
+        target = out_dir / f"prop_{obj}_{digest}.jpg"
+        if not target.is_file():
+            prop = np.full((210, 104, 3), 24, dtype=np.uint8)
+            _draw_phone_overlay(prop, x=6, y=6, w=92, h=198)
+            ok, buf = cv2.imencode(".jpg", prop, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+            if not ok:
+                raise RuntimeError("Could not encode procedural prop JPEG")
+            target.write_bytes(buf.tobytes())
+        return target
+
     if kind == "reference":
         persona = params.get("persona", "p01")
         target = out_dir / f"ref_{persona}_{digest}.jpg"

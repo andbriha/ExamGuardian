@@ -29,7 +29,7 @@ Inference/venv/Scripts/python -m tests.ai_realism.runner --backend real --suite 
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.run_real_dataset_eval
 Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
 ```
-Fetches SHA-256-verified real human webcam videos (`CC-BY-4.0`), real human speech (`Public Domain`), real `CC0` keyboard/cough audio (`ESC-50`), and real phone/laptop photos into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git) and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`.
+Fetches SHA-256-verified real human webcam videos (`CC-BY-4.0`), real human speech (`Public Domain`), real `CC0` keyboard/cough audio (`ESC-50`), and real phone/laptop photos into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git), registers them via `catalog_overlay.json` (preserving true `origin:public_cc0` / `origin:composited` attribution without duplicate alias files), and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`.
 
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash

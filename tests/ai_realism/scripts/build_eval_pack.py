@@ -7,7 +7,6 @@ Usage example:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -15,60 +14,83 @@ import wave
 
 import cv2
 
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while block := f.read(65536):
-            h.update(block)
-    return h.hexdigest()
+from ..fetcher import sha256_file
 
 
 def _infer_tags(rel_path: Path, origin: str) -> list[str]:
     lower = "/".join(rel_path.parts).lower()
+    is_image = rel_path.suffix.lower() in (".jpg", ".jpeg", ".png")
     tags = [f"origin:{origin}"]
-    if "desk" in lower:
+
+    if is_image and "prop" in lower:
+        tags.append("kind:prop")
+    elif is_image or "ref" in lower:
+        tags.extend(["kind:reference", "stream:face"])
+    elif "desk" in lower:
         tags.append("stream:desk")
     elif rel_path.suffix.lower() == ".wav":
         tags.append("stream:audio")
     else:
         tags.append("stream:face")
-    if "ref" in lower or rel_path.suffix.lower() in (".jpg", ".jpeg", ".png"):
-        tags.append("kind:reference")
-    for token, tag in (
-        ("p01", "persona:p01"),
-        ("p02", "persona:p02"),
-        ("honest", "behavior:honest_frontal"),
-        ("glasses", "attr:glasses"),
-        ("side", "cond:side_camera"),
-        ("phone", "behavior:phone"),
-        ("book", "behavior:book"),
-        ("laptop", "behavior:laptop"),
-        ("second_person", "behavior:second_person"),
-        ("impostor", "behavior:impostor_swap"),
-        ("photo_spoof", "behavior:photo_spoof"),
-        ("screen_replay", "behavior:screen_replay"),
-        ("speech", "behavior:speech"),
-        ("whisper", "speech:whisper"),
-        ("keyboard", "noise:keyboard"),
-        ("cough", "noise:cough"),
-        ("noise", "behavior:non_speech_noise"),
-        ("paper_writing", "behavior:paper_writing"),
-        ("paper_shadow", "behavior:paper_shadow"),
-        ("paper", "behavior:paper_clean"),
+
+    for token, mapped_tags in (
+        ("p01", ("persona:p01",)),
+        ("p02", ("persona:p02",)),
+        ("honest", ("behavior:honest_frontal",)),
+        ("glasses", ("attr:glasses",)),
+        ("side", ("cond:side_camera",)),
+        ("looking_away", ("behavior:looking_away",)),
+        ("head_turn", ("behavior:looking_away",)),
+        ("looking_down", ("behavior:looking_down",)),
+        ("missing", ("behavior:face_missing",)),
+        ("pen_drop", ("behavior:face_missing",)),
+        ("phone", ("object:cell_phone",) if "kind:prop" in tags else ("behavior:phone",)),
+        ("book", ("object:book",) if "kind:prop" in tags else ("behavior:book",)),
+        ("laptop", ("behavior:laptop",)),
+        ("second_person", ("behavior:second_person",)),
+        ("two_people", ("behavior:second_person",)),
+        ("impostor", ("behavior:impostor_swap", "behavior:honest_frontal")),
+        ("photo_spoof", ("behavior:photo_spoof",)),
+        ("screen_replay", ("behavior:screen_replay",)),
+        ("speech_clear", ("behavior:speech", "speech:clear")),
+        ("whisper", ("behavior:speech", "speech:whisper")),
+        ("speech_quiet", ("behavior:speech", "speech:whisper")),
+        ("speech", ("behavior:speech",)),
+        ("keyboard", ("behavior:non_speech_noise", "noise:keyboard")),
+        ("cough", ("behavior:non_speech_noise", "noise:cough")),
+        ("noise", ("behavior:non_speech_noise",)),
+        ("paper_writing", ("behavior:paper_writing",)),
+        ("paper_shadow", ("behavior:paper_shadow",)),
+        ("paper_clean", ("behavior:paper_clean",)),
     ):
-        if token in lower and tag not in tags:
-            tags.append(tag)
+        if token in lower:
+            for tag in mapped_tags:
+                if tag not in tags:
+                    tags.append(tag)
+    if "paper" in lower and not any(t.startswith("behavior:paper_") for t in tags):
+        tags.append("behavior:paper_clean")
     return sorted(set(tags))
 
 
-def inspect_media_file(path: Path, root: Path, hf_repo: str, revision: str, origin: str, license_id: str, pii: str) -> dict:
+def inspect_media_file(
+    path: Path,
+    root: Path,
+    hf_repo: str,
+    revision: str,
+    origin: str,
+    license_id: str,
+    pii: str,
+    *,
+    include_local_source: bool = False,
+) -> dict:
     ext = path.suffix.lower()
     rel = path.relative_to(root)
     rel_posix = rel.as_posix()
     asset_id = rel.with_suffix("").as_posix().replace("/", "_")
-    digest = _sha256(path)
+    digest = sha256_file(path)
     sources = [f"hf://datasets/{hf_repo}/{rel_posix}@{revision}"]
+    if include_local_source:
+        sources.append(path.resolve().as_uri())
 
     if ext == ".mp4":
         cap = cv2.VideoCapture(str(path))
@@ -134,6 +156,11 @@ def main() -> None:
     parser.add_argument("--origin", default="public_cc0", choices=("public_cc0", "synthetic_ai", "composited", "private_pilot"))
     parser.add_argument("--license", default="CC0-1.0")
     parser.add_argument("--pii", default="none", choices=("none", "public_model", "consented_volunteer"))
+    parser.add_argument(
+        "--include-local-source",
+        action="store_true",
+        help="Include local `file://` URI fallback so clips resolve immediately before uploading to Hugging Face.",
+    )
     parser.add_argument("--output", type=Path, required=True, help="Output JSON path with generated asset entries")
     args = parser.parse_args()
 
@@ -143,7 +170,14 @@ def main() -> None:
         if file_path.is_file() and file_path.suffix.lower() in (".mp4", ".wav", ".jpg", ".jpeg", ".png"):
             entries.append(
                 inspect_media_file(
-                    file_path, root, args.hf_repo, args.revision, args.origin, args.license, args.pii
+                    file_path,
+                    root,
+                    args.hf_repo,
+                    args.revision,
+                    args.origin,
+                    args.license,
+                    args.pii,
+                    include_local_source=args.include_local_source,
                 )
             )
     if not entries:

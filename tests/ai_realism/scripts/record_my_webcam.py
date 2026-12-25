@@ -11,14 +11,15 @@ Usage (on a desktop with a physical webcam):
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import time
 
 import cv2
 
+from ..runtime import REPO_ROOT
 from .build_eval_pack import inspect_media_file
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = REPO_ROOT / ".cache" / "ai_realism" / "my_webcam_pack"
 
 SHOT_LIST: list[tuple[str, float, str]] = [
@@ -88,11 +89,19 @@ def record_guided_pack(output_dir: Path, camera_index: int = 0, persona: str = "
         cap.release()
 
     entries = [
-        inspect_media_file(p, output_dir, hf_repo, "main", "private_pilot", "Private-Consented", "consented_volunteer")
+        inspect_media_file(
+            p,
+            output_dir,
+            hf_repo,
+            "main",
+            "private_pilot",
+            "Private-Consented",
+            "consented_volunteer",
+            include_local_source=True,
+        )
         for p in sorted(output_dir.iterdir())
         if p.is_file() and p.suffix.lower() in (".mp4", ".jpg")
     ]
-    import json
     patch_path = output_dir / "catalog_patch.json"
     patch_path.write_text(json.dumps({"assets": entries}, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nDone! Generated {len(entries)} SHA-256 catalog entries -> {patch_path}")
