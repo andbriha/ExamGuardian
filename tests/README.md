@@ -62,3 +62,26 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Nativ
 ```
 
 The shared outage test starts 2–100 independent headless Qt processes (six by default). Each saves an answer, encounters a failed edit while Core is down and reverts the edit before reconnecting. The examiner API must show revision 3 and the expected score for every attempt. No webcams, UI automation or AI admission checks run in this test. Use a dedicated host for larger runs.
+
+## Classroom capacity
+
+Run on an idle Docker host with the existing Inference image and model cache. Each command creates disposable containers, database and media. The matrix runs sequentially and reports failure if any group fails. The larger groups deliberately probe overload.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+$failed = @()
+foreach ($size in 10, 20, 30, 50) {
+    pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students $size -Questions 30 -ChunkSeconds 15 -AdaptiveFrames
+    if ($LASTEXITCODE -ne 0) { $failed += $size }
+}
+if ($failed) { throw "Classroom checks failed for $($failed -join ', ')" }
+```
+
+For two groups on the same services, including the desk camera and question timeline, run separately.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 2 -Questions 30 -ChunkSeconds 60 -AdaptiveFrames -PaperActivity -Cohorts 2 -CooldownSeconds 5
+```
+
+Use the `live coverage` line to distinguish server-directed pauses, busy clients and HTTP 429 responses. The test still checks answer revisions, scores, recovered uploads, clip contents and observation isolation when requests are refused. It fails on any refusal, busy camera skip or adaptive schedule below one frame per two seconds for any participant. A pass allows intentional pauses. Compare the client timings with the Core and AI snapshots. The negative upload checks intentionally generate 404 and 409 responses. See [method and results](../web-site/reference/performance.md).

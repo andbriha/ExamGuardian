@@ -2,13 +2,69 @@
 
 [Project overview](../../README.md) · [Full-rate camera results](#full-rate-camera-processing) · [Recovery tests](#back-to-back-exams-and-recovery) · [Memory](#ai-memory-and-latency) · [Archive queries](#archive-queries)
 
-These are recorded experiments from different stages of development. Each section describes its own settings. For classroom planning, start with the full-rate tests. A frame counts as processed when the service handles the request. This tells us about throughput. It cannot tell us whether the model interpreted a real situation correctly.
+These are recorded experiments from different stages of development. Each section describes its own settings. For classroom planning, compare the adaptive and full-rate tests. A frame counts as processed when the service handles the request. This tells us about throughput. It cannot tell us whether the model interpreted a real situation correctly.
 
 **Reading the tables.** A p95 of 176 ms means 95% of measured requests finished within 176 ms. HTTP 429 means the service refused a request under load. A skipped tick means the client missed a scheduled sample before sending it. Both reduce live coverage even if every MP4 arrives.
 
 The main classroom benchmark uses face and screen recordings. For a paper exam, start with the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
 
 For a separate deployment and benchmark on accelerated hardware, see [optional GPU hosting](gpu-hosting.md).
+
+## Adaptive classroom load
+
+**Start with a small rehearsal.** A group of 20 passed this short adaptive run. At 30, requests began to queue for longer than a second and some were refused. At 50, a student with no face visible did not generate the expected live observation. All four groups retained their answers and recordings. A quiet monitor can still mean poor coverage.
+
+### What reached the teacher
+
+Each participant had 30 questions and 30 seconds of traffic. Every second offered one opportunity to sample each camera. The server can recommend a longer interval for the next frame. A busy client skips a scheduled tick when the previous frame is still in flight. A refusal is an HTTP 429 response. These are separate counts.
+
+| Students | Possible | Deferred by design | Scheduled | Processed | Busy | Refused | Fewest processed per student | Audio refused / sent |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 300 | 95 | 205 | 205 | 0 | 0 | 18 | 0 / 225 |
+| 20 | 600 | 183 | 417 | 417 | 0 | 0 | 19 | 0 / 450 |
+| 30 | 900 | 465 | 435 | 386 | 36 | 13 | 10 | 1 / 675 |
+| 50 | 1,500 | 703 | 797 | 240 | 324 | 233 | 2 | 87 / 1,125 |
+
+**10 and 20 passed. 30 and 50 failed.** At 30, the camera queue reached its limit of 16, the 95th percentile wait was 1,168 ms and the slot was occupied for 108 ms at p95. At 50, each participant had only 2–7 processed frames. A missing-face episode needs repeated observations. The 50-person test failed during the live evidence check, before it could verify every preview or finish checking observation delivery. Recorded review still found intervals for inspection on the archived camera clips. Increasing queue length alone would allow more stale frames to wait.
+
+### What reached storage
+
+| Students | Verified answer values | Verified clips | Save p95 | Upload p95 | Frame p95 | Audio p95 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 300 | 40 | 263 ms | 513 ms | 580 ms | 220 ms |
+| 20 | 600 | 80 | 43 ms | 168 ms | 555 ms | 74 ms |
+| 30 | 900 | 120 | 116 ms | 331 ms | 1,270 ms | 170 ms |
+| 50 | 1,500 | 200 | 105 ms | 1,131 ms | 3,173 ms | 541 ms |
+
+These are client timings for successful requests, excluding the delayed upload, deliberate retries and negative checks. The 10-person group sent synchronized batches. Larger groups spread requests across each second, which helps explain the lower save latency at 20. Every participant saved the same answer map three times with increasing revisions before submitting it. The test checked receipt revisions, final scores and stored answers. It delayed one screen clip until after submission, then compared the downloaded files byte for byte. The synthetic clips used about 2.2 MiB per student for 30 seconds. For real storage planning, measure the sum of the enabled streams on actual devices over a representative exam.
+
+### Resource samples
+
+| Students | Inference CPU / MiB | Core CPU / MiB | PostgreSQL CPU / MiB |
+|---:|---:|---:|---:|
+| 10 | 115% / 1,126 | 283% / 282 | 63% / 199 |
+| 20 | 212% / 856 | 251% / 293 | 47% / 133 |
+| 30 | 219% / 862 | 317% / 338 | 9% / 156 |
+| 50 | 213% / 879 | 660% / 414 | 58% / 214 |
+
+Each cell gives the highest observed Docker CPU and memory readings, which can occur at different times. There were only 5–7 samples per run, including post-submission checks. Short spikes can be missed. CPU is expressed relative to a single logical processor. Docker memory and process RSS account for shared files and caches differently.
+
+### How to reproduce
+
+Use the [classroom commands](../../tests/README.md#classroom-capacity) on a disposable Docker host. These runs used an AMD Ryzen 7 7735HS, 16 logical processors, a 7.57 GiB Docker limit, CPU inference with two PyTorch threads, a queue limit of 16 and PostgreSQL 16 on temporary memory-backed storage. Each group used fresh containers and the production Core configuration with test admission credentials. The client sends synthetic 640 × 360 face-free frames and silent PCM chunks directly to Inference. It uploads pre-generated 320 × 180 MP4 test patterns for camera and screen, in two 15-second chunks per stream.
+
+This exercises real analysis, recording review, API writes and teacher reads. It excludes Qt capture, simultaneous biometric admission, periodic face matching, speech transcription, the public proxy, campus networking and persistent database disk latency. The tables show one run per size. A repeat with ten participants processed 206 of 206 scheduled frames, verified all 300 answers and matched all 40 recordings. Short runs cannot predict full-exam capacity. Repeat with real students and the intended deployment before setting a class limit.
+
+### Two cameras across consecutive groups
+
+Two groups of two ran back to back without restarting Core, Inference or PostgreSQL. Each attempt had 30 questions, two minutes of live traffic, camera and screen recordings, and two 60-second desk clips. A simulated sheet showed strokes at different times for the two participants. The test checked the change intervals and the matching timeline inputs separately. Other contract checks ran during part of the first group, so these timings should not be used to compare group speeds. It did not read handwriting or exercise the Angular player.
+
+| Group | Frames | Audio chunks | Saved values | Clips | Final upload to completed clip checks | AI process RSS after 5 s idle |
+|---|---:|---:|---:|---:|---:|---:|
+| First | 240 / 240 | 180 / 180 | 60 | 12 | 3.59 s | 1,435.5 MiB |
+| Second | 240 / 240 | 180 / 180 | 60 | 12 | 5.19 s | 1,427.3 MiB |
+
+The test withheld one desk clip per group until the attempt was marked partial. Both became delivered after the missing file arrived. The next group could not access the first group's evidence. The test downloaded all four attempts' previews, evidence images and 24 clips again and compared their hashes. No camera tick was skipped or deferred. Neither audio nor camera requests were refused. This short run checks continuity across groups. Sustained memory use over a full exam day remains unmeasured.
 
 ## Concurrent exams
 
@@ -60,7 +116,7 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -FaceTransitions -Students 15
 
 ### Classroom load and camera coverage
 
-For 11–30 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
+For 11–50 simulated participants, the runner staggers capture times across each second. Like the Qt client, it skips a camera tick when the previous frame is still in flight. It reports those skips separately from HTTP 429 responses and fails the coverage check on either. Runs with up to ten clients retain the original synchronized batches.
 
 These baseline trials preceded the dedicated frame worker. Each used 100 questions per participant, 30 seconds of capture and two PyTorch threads. The frame interval controls the synthetic load only. The desktop client still requests one frame per second.
 

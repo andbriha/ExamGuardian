@@ -79,13 +79,14 @@ The table covers face and screen recordings.
 | 10 | In a one-minute run, all 40 camera and screen clips matched the originals. One arrived after a retry. |
 | 15 | In 30 seconds, the system processed all 450 scheduled camera frames. The test also verified 1,500 answers and 60 clips. |
 | 20 | At the same camera rate, the system processed 547 of 600 frames. All 80 clips arrived, but live monitoring missed 53 samples. |
-| 30 | An earlier test processed all scheduled frames only after reducing sampling to once every three seconds. The desktop app normally requests one frame per second. |
+| 30 | In a separate adaptive test, all 900 answers and 120 clips were verified. Live analysis processed 386 of 435 scheduled frames. |
+| 50 | The overload test verified all 1,500 answers and 200 clips. Live analysis processed only 240 of 797 scheduled frames and missed an expected alert. |
 
 **With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](web-site/reference/desk-camera.md#classroom-load-with-three-recordings).
 
 These tests used simulated clients on one CPU host. They do not establish a safe class size for a full-length exam with real cameras, microphones and campus Wi-Fi. For a pilot, use the intended devices and exam duration. Check for missed camera samples, delayed answers and gaps in each recording before increasing the group size.
 
-[See the workload, measurements and commands](web-site/reference/performance.md#full-rate-camera-processing)
+[Compare adaptive and full-rate tests](web-site/reference/performance.md#adaptive-classroom-load)
 
 ## What runs where?
 

@@ -5,11 +5,24 @@ title: "Classroom capacity & load results"
 
 # How many students can take an exam together?
 
-> **Important condition for synthetic transport runs:** the simulated camera frames in the 15- and 20-student CPU tests below **did not contain human faces**, so periodic DeepFace identity matching and speech transcription did not load the server. For accuracy and biometric concurrency testing with real or tagged faces, use the [Realistic AI testing architecture](/docs/ai-testing-architecture). For dual-camera paper exams and COCO phone detection measurements, see [Desk camera & phone benchmarks](/docs/desk-and-phone-benchmarks).
+**Start with a small rehearsal on the equipment you plan to use.** A short simulation handled 15 students at one camera sample per second. Adaptive sampling let 20 finish another run without a refused request. At 50, all answers and recordings arrived, yet a missing-face alert never appeared.
 
-**15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
+These simulations use camera patterns without faces and silent audio. Admission, face matching, speech transcription and real networks can change the result. For other workloads see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
 
-## Simultaneous exams
+## Can the teacher see enough?
+
+One short CPU trial per group used 30 questions, 30 seconds, two PyTorch threads and 16 waiting places. Read each row from left to right. The camera could send one frame per student per second. Adaptive sampling intentionally postponed some frames. Requests still in flight and server refusals account for the remaining gaps.
+
+| Students | Possible frames | Scheduled | Processed | Answers verified | Clips verified |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 300 | 205 | 205 | 300 | 40 |
+| 20 | 600 | 417 | 417 | 600 | 80 |
+| 30 | 900 | 435 | 386 | 900 | 120 |
+| 50 | 1,500 | 797 | 240 | 1,500 | 200 |
+
+**The 30- and 50-person groups failed the live coverage check.** At 50, the least observed student had two frames in 30 seconds. Recorded review could still flag intervals for a teacher to inspect later. During the exam, treat gaps as missing information. Check the [operator diagnostics](/docs/09-deployment-view#check-a-running-exam) when the monitor goes quiet.
+
+## Simultaneous exams## Simultaneous exams
 
 The tests sent a camera frame every second for each student over 30 seconds. Both runs used four CPU threads for PyTorch and a queue limit of 16.
 
@@ -59,7 +72,13 @@ $env:INFERENCE_CPU_THREADS = '4'
 ./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames -ChunkSeconds 45 -Cohorts 3 -CooldownSeconds 10
 ```
 
-## Consecutive groups and archive queries
+## What happens when the next group arrives?
+
+Two groups of two simulated students used the same running services. Each group had two minutes of live traffic and three recordings per student across the face, desk and screen views. One desk upload arrived late in each group. The monitor API reported incomplete delivery until that clip arrived.
+
+The test verified all 120 answer values, 480 live frames, 360 audio requests and 24 clips. It checked the paper change times and the question activity log, then fetched both groups' recordings again. A new student could not retrieve the previous group's evidence. The AI process used 1,435.5 MiB after the first group and 1,427.3 MiB after the second. A full day of exams still needs a longer rehearsal.
+
+## Larger groups and archive queries
 
 Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,700 camera samples and 360 recordings). A separate PostgreSQL archive test used 5,000 synthetic students and 90,000 archived attempts (500 students per group):
 
@@ -67,6 +86,12 @@ Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,70
 |---|---:|---:|
 | 50 students on the second page | 45.5 ms | 20.9 ms |
 | Same page with the pending filter | 78.7 ms | 44.8 ms |
+
+## How much space will recordings need?
+
+During a rehearsal, measure the total size of one participant's camera, desk and screen files for ten minutes. Multiply by the number of participants and the number of ten-minute periods. For example, 90 MiB per participant over ten minutes gives about 10.5 GiB for 20 people over an hour. This is a worked example. Use your own clip sizes, especially when adding a desk camera.
+
+Allow extra space for delayed uploads, the database, observation images, previous exams and backups. Check the free space on the recording volume before admitting another group.
 
 ## What to check in a rehearsal
 

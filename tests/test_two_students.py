@@ -125,8 +125,8 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(instances(), initial)
             print("reverified attempts", len(self.previous), flush=True)
 
-        # Capacity counters are cumulative across groups. Report timing failures
-        # after checking earlier recordings, without masking them or stopping early.
+        # Capacity counters are cumulative across groups. Check missed ticks
+        # after verifying the earlier recordings.
         self.assertEqual(missed_ticks, [0] * cohorts, "Camera cadence exceeded available capacity")
         capacity = call("/health/ready")[1]["capacity"]
         for channel in ("analysis", "audio"):
@@ -136,7 +136,7 @@ class ConcurrentStudents(unittest.TestCase):
         ExamFixture.setUpClass()
         fixture = ExamFixture()
         count = int(os.environ.get("EXAMGUARDIAN_TEST_STUDENTS", "2"))
-        self.assertIn(count, range(2, 31))
+        self.assertIn(count, range(2, 51))
         interval = int(os.environ.get("EXAMGUARDIAN_TEST_FRAME_INTERVAL", "1"))
         self.assertIn(interval, range(1, 4))
         adaptive = os.environ.get("EXAMGUARDIAN_TEST_ADAPTIVE_FRAMES") == "1"
@@ -168,14 +168,17 @@ class ConcurrentStudents(unittest.TestCase):
         if paper:
             self.assertGreaterEqual(duration, 9)
         clips = {}
-        for i in range(count):
-            for stream in streams:
+        clips_per_student = 2 * len(streams)
+
+        def make_clips(i):
+            for stream_index, stream in enumerate(streams):
                 for n in (1, 2):
-                    hue = 360 * (len(clips) + phase) / (2 * len(streams) * count)
+                    clip_index = i * clips_per_student + 2 * stream_index + n - 1
+                    hue = 360 * (clip_index + phase) / (clips_per_student * count)
                     source = f"testsrc2=size=320x180:rate=10:duration={duration},hue=h={hue}"
                     if stream == "desk":
                         # A blank sheet should trigger neither a phone nor a missing-face alert.
-                        x = 100 + (2 * i + n) * 10 + index * 2
+                        x = 100 + (2 * i + n) * 6 + index * 2
                         source = (f"color=c=gray:s=1280x720:r=10:d={duration},"
                                   f"drawbox=x={x}:y=60:w=450:h=600:color=white:t=fill")
                         if paper:
@@ -188,11 +191,18 @@ class ConcurrentStudents(unittest.TestCase):
                         source,
                         "-c:v", "libx264", "-preset", "ultrafast", "-movflags",
                         "frag_keyframe+empty_moov", "-f", "mp4")
+        with ThreadPoolExecutor(max_workers=4) as encoders:
+            list(encoders.map(make_clips, range(count)))
         self.assertEqual(len(set(clips.values())), 2 * len(streams) * count)
+        print("MP4 bytes by stream", json.dumps({
+            stream: sum(len(data) for (_, source, _), data in clips.items() if source == stream)
+            for stream in streams}), flush=True)
         # Keep each student's camera and audio connections independent. Close
         # them only after the worker pool has drained, including on failure.
         endpoint = urlsplit(AI)
         connections = {}
+        last_response = {}
+        audio_start = [0] * count
         for i in range(count):
             for channel in ("frame", "audio"):
                 connection = HTTPConnection(endpoint.hostname, endpoint.port, timeout=30)
@@ -200,7 +210,7 @@ class ConcurrentStudents(unittest.TestCase):
                 connections[i, channel] = connection, threading.Lock()
         pool = resources.enter_context(ThreadPoolExecutor(5 * count + 3))
         def start_attempt(i):
-            return fixture.start(i, deskCameraReady=fixture.require_desk_camera)
+            return fixture.start(i, deskCameraReady=fixture.require_desk_camera, supportsAnswerRevisions=True)
 
         starts = list(pool.map(start_attempt, range(count)))
         self.assertEqual([s for s, _ in starts], [200] * count)
@@ -211,7 +221,7 @@ class ConcurrentStudents(unittest.TestCase):
             old = next(iter(self.previous))
             self.assertEqual(core.request(f"/api/ExamSessions/{old}/preview", token=tokens[0])[0], 404)
             self.assertEqual(core.request(f"/api/video/{old}/chunks", token=tokens[0])[0], 404)
-            self.assertEqual(core.request(self.previous[old][2], token=tokens[0])[0], 404)
+            self.assertEqual(core.request(self.previous[old][2], token=tokens[0])[0], 403)
         questions = [str(q["id"]) for q in fixture.exam["questions"]]
         self.assertEqual(len(set(questions)), fixture.question_count)
         answers = [{q: i % 2 for q in questions} for i in range(count)]
@@ -240,15 +250,26 @@ class ConcurrentStudents(unittest.TestCase):
             try:
                 connection, lock = connections[i, channel]
                 with lock:
+                    # Adaptive spacing can reach six seconds, beyond Uvicorn's
+                    # five-second idle timeout. Retire idle sockets before sending.
+                    if time.monotonic() - last_response.get((i, channel), start) >= 4:
+                        connection.close()
                     connection.request("POST", f"/analyze/{channel}?session_id={ids[i]}&relative_ts={tick}",
                                        body, {"Content-Type": mime, "Authorization": "Bearer " + tokens[i],
                                               "X-Session-Token": starts[i][1]["attemptToken"]})
                     with connection.getresponse() as response:
                         status, data = response.status, response.read()
+                        last_response[i, channel] = time.monotonic()
+                    if channel == "audio":
+                        # An unprocessed chunk breaks continuity. The next window
+                        # must never include PCM from before the gap.
+                        if status == 429:
+                            audio_start[i] = tick + i % 2 + 1
+                        window_start = max(audio_start[i], tick + i % 2 + 1 - 10)
             except OSError as error:
                 raise RuntimeError(f"{channel} request failed for student {i} at {tick}s") from error
-            if channel == "frame" and status == 429:
-                return None, tick + 2
+            if status == 429:
+                return (None, tick + 2) if channel == "frame" else None
             self.assertEqual(status, 200, data)
             data = json.loads(data)
             if channel == "frame":
@@ -261,7 +282,7 @@ class ConcurrentStudents(unittest.TestCase):
             else:
                 self.assertEqual(data["status"], "processed", (i, tick, data))
                 self.assertEqual(data["window_end"], tick + i % 2 + 1)
-                self.assertEqual(data["window_start"], max(0, tick + i % 2 + 1 - 10))
+                self.assertEqual(data["window_start"], window_start)
                 self.assertNotIn("speech_detected", data)
                 self.assertNotIn("violation", data)
             elapsed = round((time.monotonic() - start) * 1000)
@@ -273,11 +294,12 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(status, 200, ack)
             self.assertEqual(ack["sha256"].lower(), hashlib.sha256(content).hexdigest())
 
-        def save(i):
+        def save(i, revision):
             status, data = core.request(f"/api/ExamSessions/{ids[i]}/answers", "PUT",
-                                        answers[i], tokens[i])
+                                        answers[i], tokens[i], extra_headers={"X-Answer-Revision": str(revision)})
             self.assertEqual(status, 200, data)
             self.assertEqual(data["savedAnswers"], answers[i])
+            self.assertEqual(data["answerRevision"], revision)
 
         stop = threading.Event()
         cooldown = int(os.environ.get("EXAMGUARDIAN_TEST_COOLDOWN", "0"))
@@ -318,6 +340,7 @@ class ConcurrentStudents(unittest.TestCase):
         monitor = pool.submit(sample)
         resources.callback(stop.set)
         audio_times, saves, uploads, polls, roster_times = [], [], [], [], []
+        audio_rejections = 0
         def timed(fn, timings, *args):
             start = time.monotonic()
             fn(*args)
@@ -337,6 +360,7 @@ class ConcurrentStudents(unittest.TestCase):
                 latencies.append(elapsed)
 
         def collect(wait=False):
+            nonlocal audio_rejections
             # Keep only outstanding futures, even during long classroom tests.
             def ready(group):
                 return [job for job in group if wait or job.done()]
@@ -344,7 +368,11 @@ class ConcurrentStudents(unittest.TestCase):
                 job.result()
                 jobs.remove(job)
             for job in ready(audio):
-                audio_times.append(job.result())
+                elapsed = job.result()
+                if elapsed is None:
+                    audio_rejections += 1
+                else:
+                    audio_times.append(elapsed)
                 audio.remove(job)
             for i in list(pending):
                 if wait or pending[i].done():
@@ -369,7 +397,7 @@ class ConcurrentStudents(unittest.TestCase):
                 if tick % (i % 2 + 1) == 0:
                     audio.add(pool.submit(analyze, i, "audio", tick))
                 if tick % 10 == 0:
-                    jobs.add(pool.submit(timed, save, saves, i))
+                    jobs.add(pool.submit(timed, save, saves, i, tick // 10 + 1))
                 if tick in (0, duration):
                     for stream in streams:
                         if (tick, i, stream) != (duration, 1, delayed_stream):
@@ -386,14 +414,22 @@ class ConcurrentStudents(unittest.TestCase):
         if adaptive:
             print("intentional deferrals total/min/max", sum(deferred), min(deferred), max(deferred), flush=True)
             self.assertEqual(sum(scheduled) + sum(deferred), 2 * duration * count)
-            self.assertGreaterEqual(min(scheduled), duration)
         print("camera ticks skipped total/min/max", sum(skipped), min(skipped), max(skipped), flush=True)
+        print("live coverage", json.dumps({
+            "students": count, "seconds": 2 * duration, "scheduled": sum(scheduled),
+            "processed": len(latencies), "deferred": sum(deferred), "busy": sum(skipped),
+            "frame429": sum(rejected), "audio429": audio_rejections, "audioProcessed": len(audio_times),
+            "minProcessed": min(accepted), "maxProcessed": max(accepted)}), flush=True)
         self.assertEqual(sum(accepted), len(latencies))
         self.assertGreater(min(accepted), 0)
         print("elapsed", round(time.monotonic()-begin, 2), flush=True)
+        print("audio 429", audio_rejections, flush=True)
         print("frames >= 1000 ms", sum(t >= 1000 for t in latencies), flush=True)
         for name, values in (("frame", latencies), ("audio", audio_times), ("save", saves),
                              ("upload", uploads), ("dashboard", polls), ("participants", roster_times)):
+            if not values:
+                print(name, "no successful requests", flush=True)
+                continue
             print(name, "ms count/min/p95/max", len(values), min(values),
                   sorted(values)[math.ceil(.95*len(values))-1], max(values), flush=True)
 
@@ -426,8 +462,8 @@ class ConcurrentStudents(unittest.TestCase):
                 self.assertEqual(core.request(path, "POST", {"eventId": str(uuid4()), "rows": [gaze]}, tokens[i])[0], 403)
 
         def submit(i):
-            status, result = core.request(f"/api/Exams/{fixture.exam['id']}/submit", "POST",
-                                          {"sessionId": ids[i], "answers": answers[i]}, tokens[i])
+            body = {"sessionId": ids[i], "answers": answers[i], "answerRevision": math.ceil(2 * duration / 10)}
+            status, result = core.request(f"/api/Exams/{fixture.exam['id']}/submit", "POST", body, tokens[i])
             self.assertEqual(status, 200, result)
             self.assertEqual(result["score"], 100 if i % 2 == 0 else 0)
 
@@ -446,40 +482,20 @@ class ConcurrentStudents(unittest.TestCase):
             for key in ("examId", "studentId", "studentName", "score", "violationCount",
                         "pendingObservationCount", "confirmedObservationCount", "evidenceStatus"):
                 self.assertEqual(row[key], detail[key], key)
-        preview_bytes = evidence_bytes = 0
-        for i, sid in enumerate(ids):
-            session = read(f"/api/ExamSessions/{sid}")
-            self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
+        # Capture the counters before evidence checks, which can fail under overload.
+        def report_metrics(stage, health):
+            status, metrics = core.request("/api/internal/diagnostics", extra_headers={"X-Api-Key": core.AI_KEY})
+            self.assertEqual(status, 200)
+            print("Core metrics", stage, json.dumps(metrics), flush=True)
+            print("AI capacity", stage, json.dumps(health["capacity"]), flush=True)
+
+        report_metrics("at submission", call("/health/ready")[1])
+
+        # Verify persistence for everyone even when live analysis has gaps.
+        sessions = [read(f"/api/ExamSessions/{sid}") for sid in ids]
+        for i, session in enumerate(sessions):
             self.assertEqual(session["savedAnswers"], answers[i])
-            preview = read(f"/api/ExamSessions/{sid}/preview")
-            digest = hashlib.sha256(preview).digest()
-            self.assertEqual(digest.hex(), final[i][0], "Wrong student preview")
-            self.assertNotIn(digest, self.preview_hashes)
-            self.preview_hashes.add(digest)
-            preview_bytes += len(preview)
-            for _ in range(20):
-                events = read(f"/api/Violations/by-session/{sid}")
-                missing = [e for e in events if e["violationType"] == "face_missing"]
-                if missing and (not transitions or json.loads(missing[0]["metadata"])["episode"]["status"] == "ended"):
-                    break
-                time.sleep(.2)
-            self.assertEqual(len(missing), 1, events)
-            if transitions:
-                gap = 4 + i % 8
-                self.assertEqual(missing[0]["relativeTimestampSeconds"], gap)
-                self.assertEqual(json.loads(missing[0]["metadata"])["episode"], {
-                    "revision": 2, "start": gap, "last_observed": gap + 4,
-                    "samples": 5, "status": "ended"})
-            evidence = read(missing[0]["evidenceUrl"])
-            self.assertEqual(hashlib.sha256(evidence).hexdigest(), expected[i][1], "Wrong full-size evidence")
-            video_hashes = {stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
-                            for stream in streams}
-            self.previous[sid] = digest, video_hashes, missing[0]["evidenceUrl"], expected[i][1]
-            evidence_bytes += len(evidence)
-            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[i])[0], 403)
-            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 403)
-            self.assertEqual(core.request(f"/api/Violations/by-session/{sid}", token=tokens[i])[0], 403)
-        print("preview/full-size bytes", preview_bytes, evidence_bytes, flush=True)
+        print("verified saved answers", len(questions) * count, flush=True)
 
         def finalize(i):
             status, data = core.request(f"/api/video/{ids[i]}/finalize", "POST",
@@ -518,6 +534,41 @@ class ConcurrentStudents(unittest.TestCase):
             self.assertEqual(error["code"], "check_recording")
         print("verified clips", len(clips), "seconds after final upload",
               round(time.monotonic() - last_upload, 2), flush=True)
+        preview_bytes = evidence_bytes = 0
+        for i, sid in enumerate(ids):
+            session = sessions[i]
+            self.assertTrue(session["lastAnalysisAt"] and session["lastAudioAt"])
+            preview = read(f"/api/ExamSessions/{sid}/preview")
+            digest = hashlib.sha256(preview).digest()
+            self.assertEqual(digest.hex(), final[i][0], "Wrong student preview")
+            self.assertNotIn(digest, self.preview_hashes)
+            self.preview_hashes.add(digest)
+            preview_bytes += len(preview)
+            for _ in range(20):
+                events = read(f"/api/Violations/by-session/{sid}")
+                missing = [e for e in events if e["violationType"] == "face_missing"]
+                if missing and (not transitions or json.loads(missing[0]["metadata"])["episode"]["status"] == "ended"):
+                    break
+                time.sleep(.2)
+            self.assertEqual(len(missing), 1, f"Expected one missing-face event for participant {i}, "
+                             f"processed {accepted[i]} frames, received {len(missing)} events")
+            if transitions:
+                gap = 4 + i % 8
+                self.assertEqual(missing[0]["relativeTimestampSeconds"], gap)
+                self.assertEqual(json.loads(missing[0]["metadata"])["episode"], {
+                    "revision": 2, "start": gap, "last_observed": gap + 4,
+                    "samples": 5, "status": "ended"})
+            evidence = read(missing[0]["evidenceUrl"])
+            self.assertEqual(hashlib.sha256(evidence).hexdigest(), expected[i][1], "Wrong full-size evidence")
+            video_hashes = {stream: [hashlib.sha256(clips[i, stream, n]).digest() for n in (1, 2)]
+                            for stream in streams}
+            self.previous[sid] = digest, video_hashes, missing[0]["evidenceUrl"], expected[i][1]
+            evidence_bytes += len(evidence)
+            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[i])[0], 403)
+            self.assertEqual(core.request(missing[0]["evidenceUrl"], token=tokens[(i+1) % count])[0], 403)
+            self.assertEqual(core.request(f"/api/Violations/by-session/{sid}", token=tokens[i])[0], 403)
+        print("preview/full-size bytes", preview_bytes, evidence_bytes, flush=True)
+
         for _ in range(25):
             health = call("/health/ready")[1]
             if not health["delivery"]["pending"]:
@@ -529,8 +580,13 @@ class ConcurrentStudents(unittest.TestCase):
             time.sleep(cooldown)
         stop.set()
         print("highest sampled AI process RSS MiB", monitor.result(), flush=True)
+        report_metrics("after review", health)
         print("AI process memory MiB after cohort", index + 1,
               json.dumps(process_memory(os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"])), flush=True)
+        if adaptive:
+            self.assertGreaterEqual(min(scheduled), duration, "Below one scheduled frame per two seconds")
+        self.assertEqual(audio_rejections, 0, "Audio capacity exceeded")
+        self.assertEqual(sum(rejected), 0, "Frame capacity exceeded")
         return sum(skipped)
 
 
