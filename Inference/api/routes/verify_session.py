@@ -1,4 +1,6 @@
+import os
 import secrets
+import threading
 import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
@@ -6,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from api.auth import get_current_user
 from api.lobby import check_window, report_presence, lobby_window
+from core.capacity import StudentSlotGuard
 from core.verification.lobby import check_presence
 from api.deps import (
     audio_slot,
@@ -23,6 +26,31 @@ from core.verification.visual import check_frame
 from models.phoneme_analyzer import get_phoneme_analyzer
 
 router = APIRouter()
+_challenge_students = StudentSlotGuard("challenge")
+_challenge_rate_lock = threading.Lock()
+_challenge_history: dict[str, list[float]] = {}
+
+
+def _enforce_challenge_rate_limit(student_id: str) -> None:
+    limit = max(1, int(os.environ.get("VERIFICATION_CHALLENGE_LIMIT", "5")))
+    window = max(0.5, float(os.environ.get("VERIFICATION_CHALLENGE_WINDOW_SECONDS", "10.0")))
+    now = time.monotonic()
+    cutoff = now - window
+    with _challenge_rate_lock:
+        if len(_challenge_history) > 4096:
+            stale = [sid for sid, stamps in _challenge_history.items() if not stamps or stamps[-1] <= cutoff]
+            for sid in stale:
+                _challenge_history.pop(sid, None)
+        recent = [ts for ts in _challenge_history.get(student_id, []) if ts > cutoff]
+        if len(recent) >= limit:
+            _challenge_history[student_id] = recent
+            raise HTTPException(
+                429,
+                "Too many verification challenge requests. Retry shortly.",
+                headers={"Retry-After": "2"},
+            )
+        recent.append(now)
+        _challenge_history[student_id] = recent
 
 
 async def _verify(operation, *args):
@@ -41,11 +69,13 @@ async def request_challenge(
     client_protocol: int | None = None,
     lobby: bool = False,
 ):
-    window = await check_window(exam_id, user_info["id"])
-    start = None if window["open"] else window["start"] / 1000
-    if start and (not lobby or client_protocol != 4):
-        raise HTTPException(409, "Update the desktop client or wait for the scheduled start.")
-    return await get_challenge(exam_id, user_info, client_protocol, start)
+    async with _challenge_students.slot(user_info.get("id")):
+        _enforce_challenge_rate_limit(user_info["id"])
+        window = await check_window(exam_id, user_info["id"])
+        start = None if window["open"] else window["start"] / 1000
+        if start and (not lobby or client_protocol != 4):
+            raise HTTPException(409, "Update the desktop client or wait for the scheduled start.")
+        return await get_challenge(exam_id, user_info, client_protocol, start)
 
 
 async def get_challenge(

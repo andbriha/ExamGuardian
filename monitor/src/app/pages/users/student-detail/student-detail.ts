@@ -166,12 +166,12 @@ export class StudentDetailComponent implements OnInit, OnDestroy {
         this.busy = false;
         this.confirmAnonymize = false;
         this.anonymizeReason = '';
-        this.statusMessage = `Personal data erased and media purged across ${res.purgedSessionCount} attempt(s).`;
+        this.statusMessage = `Account de-identified and media removed from ${res.purgedSessionCount} attempt(s).`;
         this.cdr.markForCheck();
       },
       error: err => {
         this.busy = false;
-        this.errorMessage = err.error?.message || 'Could not anonymize this student. Roster administrator access is required.';
+        this.errorMessage = err.error?.message || 'Could not de-identify this account. Roster administrator access is required.';
         this.confirmAnonymize = false;
         this.cdr.markForCheck();
       }

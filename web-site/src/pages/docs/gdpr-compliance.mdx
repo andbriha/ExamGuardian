@@ -3,40 +3,33 @@ layout: ../../layouts/DocsLayout.astro
 title: "GDPR / DSGVO & EU AI Act"
 ---
 
-# GDPR / DSGVO & EU AI Act compliance
+# Privacy controls and institutional responsibilities
 
-> **Important legal reality:** Software alone cannot make an exam "GDPR-certified" or "EU AI Act-compliant". ExamGuardian implements the **technical safeguards** for Privacy by Design, verifiable consent logging, subject access exports, erasure/anonymization and access auditing — while your institution (the **Data Controller**, Art. 4(7) GDPR) must fulfill the organizational and legal duties below before testing or deploying with real students.
-
-For what personal data is collected and a customizable student notice template, see [Data and privacy overview](/docs/privacy).
+Before inviting students, decide who can see recordings, how long you keep them and who handles access or deletion requests. Give students the [notice for their exam](/docs/privacy#sample-notice-for-students) before check-in. A successful software test cannot certify compliance.
 
 ## Legal compliance matrix
 
-| Legal requirement | Status in ExamGuardian | Technical safeguard vs. institutional duty |
+Use this checklist with your data protection officer. References point to the [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) and the [EU AI Act](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng).
+
+| Topic | What the software does | What the institution must assess |
 | --- | --- | --- |
-| **GDPR Art. 5(1)(c)** — Data minimization | **Implemented** | Screen, desk camera, gaze and question-activity logging are toggleable per exam. Live STT is **off by default**. No keylogger, draft logging, kernel drivers or full process dumps. Reference photos can be deleted individually (`DELETE /api/Students/{id}/photo`). |
-| **GDPR Art. 5(1)(e)** — Storage limitation | **Configurable (off by default)** | `RetentionMaintenance` (`--retention-preview` / `--retention-apply`, minimum 7 days) deletes video clips, previews, evidence frames, admission snapshots, interruption photos, timelines and answer receipts for old reviewed attempts while retaining grades and review history. Administrators must schedule retention and align backup rotation. |
-| **GDPR Art. 5(2)** — Accountability | **Implemented** | Sensitive personal-data reads and lifecycle actions are recorded in PostgreSQL (`DataAccessLogs`) and queryable by roster administrators via `GET /api/privacy/audit`. |
-| **GDPR Art. 6 & Art. 7(1)** — Lawful basis & proof of consent | **Technical logging implemented; legal basis institutional** | `AgreementScreen` shows active recording rules and policy version. `POST /api/ExamSessions/start` records server UTC `ConsentAcceptedAtUtc`, `ConsentPolicyVersion` and frozen `ConsentSummaryJson`. Set `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true` in `.env.production` to enforce explicit consent. **Institutional duty:** under German DSGVO guidance, consent is freely given (Art. 7(4)) only when students have an equivalent non-proctored alternative exam (or statutory higher-education law applies). |
-| **GDPR Art. 9** — Biometric & special-category data | **Local processing + redaction; legal basis institutional** | Facial comparison runs locally via DeepFace on the institution's server. Reference photos are deleted on photo removal, student deletion or anonymization. Environment-override reasons (potential disability/assistive notes) are redacted automatically on anonymization. Establish a valid Art. 9(2) legal basis before enabling biometric checks. |
-| **GDPR Art. 13 & Art. 14** — Transparency | **Partially implemented** | `AgreementScreen` summarizes active streams, checks, self-hosting and human review; [Data and privacy overview](/docs/privacy#sample-notice-for-students) provides a notice template. The institution must publish controller details, DPO contact, retention window and appeal rules. |
-| **GDPR Art. 15 & Art. 20** — Access & portability (DSAR) | **Implemented** | Students download their JSON package via `GET /api/privacy/my-data`, and examiners can export it from Monitor (`GET /api/Students/{id}/personal-data-export`). Under Art. 15(4), live AI internals and observations of **unfinished** exams are withheld from student exports to protect active exam integrity. |
-| **GDPR Art. 17** — Right to erasure | **Implemented** | Accounts without attempts can be deleted (`DELETE /api/Students/{id}`, removing `{id}.jpg`). Accounts with attempts support irreversible anonymization (`POST /api/Students/{id}/anonymize`), purging all media, photos, credentials, sessions and identifiers while preserving anonymized score/verdict records under Art. 17(3)(b)/(e). |
-| **GDPR Art. 22** — Automated decision-making | **Implemented by design** | No composite suspicion score and no automatic fail, penalty or disqualification. Every integrity verdict requires a human examiner with written notes. |
-| **GDPR Art. 25** — Privacy by design & default | **Implemented** | Self-hosted stack, opt-in secondary streams, examiner group scoping (`RosterAccess`), non-public DB/AI ports and user-space desktop client. |
-| **GDPR Art. 32** — Security of processing | **App layer implemented; host layer institutional** | Nginx HTTPS, BCrypt, RS256 short-lived JWTs + rotating HttpOnly cookies, rate limits and access audit logs. **Institutional duty:** host disk encryption at rest (LUKS/BitLocker), OS patching, TLS certificates and encrypted backups. |
-| **GDPR Art. 35** — DPIA / DSFA | **Institutional duty** | Video and biometric proctoring generally requires a formal Data Protection Impact Assessment reviewed by your Data Protection Officer before real-student exams. |
-| **GDPR Art. 44–49** — International transfers | **Avoided by design** | Zero external cloud API calls; all processing stays on your server. |
-| **EU AI Act (2024/1689)** — Annex III, 3(d) | **Technical enablers implemented; deployer duties institutional** | Exam monitoring AI is high-risk in education. ExamGuardian provides human oversight, logging, documented limits and reproducible evaluation ([AI testing architecture](/docs/ai-testing-architecture)). EU deployers remain responsible for deployer assessments, oversight training and monitoring. |
+| Data minimization and retention (Arts. 5, 25) | Teachers select recording and activity options. Retention runs separately. | Decide which streams are necessary. Schedule deletion and backup rotation. |
+| Notice and agreement (Arts. 6, 7, 13, 14) | Qt displays exam rules. When the client reports agreement, Core records the request time, policy version and a summary of exam settings. | Establish the legal basis, give notice, provide contacts and appeal details and consider equivalent alternatives. The record cannot prove who clicked or that consent was freely given. |
+| Biometrics (Art. 9) | Inference compares faces on the institution’s server. | Establish applicable conditions for biometric processing before enrollment. |
+| Access, erasure and portability (Arts. 15, 17, 20) | The controls below export structured data and remove selected records. | Review scope, retained records, backups, third-party rights and requests for media separately. |
+| Decisions and oversight (Art. 22) | Teachers review observations and record verdicts with reasons. Automated checks can interrupt access. | Provide timely human assistance, review and a way to challenge a decision. |
+| Security, audit and impact (Arts. 5, 32, 35, 44–49) | The system supports TLS, scoped access, access logging and local inference. | Check hosting location, external services, transfers, encryption, administrator access and impact assessment requirements. |
+| Exam monitoring (EU AI Act, Art. 6 and Annex III 3(d)) | The software flags events for human review. | Assess high-risk classification, applicable dates, provider and deployer responsibilities, reviewer training, monitoring and documentation for the intended use. |
 
 ## Privacy and GDPR API controls
 
 | Control | Route | Allowed caller | Behavior |
 | --- | --- | --- | --- |
 | **Student self-export (Art. 15 / 20)** | `GET /api/privacy/my-data` | Student (self only) | Structured JSON export of account, consent records, answers, verdicts, stored media summary and access history (redacts active-exam AI internals and teacher IDs). |
-| **Subject access export (Art. 15 / 20)** | `GET /api/Students/{id}/personal-data-export` | Student (self) or authorized Examiner | Same DSAR JSON export; exposed as **Export personal data (GDPR JSON)** in Monitor → Student detail. |
+| **Subject access export (Art. 15 / 20)** | `GET /api/Students/{id}/personal-data-export` | Student (self) or authorized Examiner | Monitor → Student detail → **Export personal data (GDPR JSON)**. An examiner without roster administration rights receives only their own exam records and no access logs or active login sessions. Override records are scoped to exams they created. |
 | **Remove biometric photo (Art. 5 / 17)** | `DELETE /api/Students/{id}/photo` | Authorized Examiner | Deletes `{id}.jpg` from `INFERENCE_IMAGES_PATH` and clears `PhotoUrl` / `BioVector` (blocked during an active attempt). |
 | **Delete account without attempts (Art. 17)** | `DELETE /api/Students/{id}` | Authorized Examiner | Deletes user row and removes `{id}.jpg`. Returns `409 Conflict` if historical attempts exist. |
-| **Irreversible anonymization (Art. 17)** | `POST /api/Students/{id}/anonymize` | Roster Administrator (`CanManageRoster`) | Purges all session clips, timelines, previews, evidence frames, interruption photos and `{id}.jpg`; redacts override reasons; revokes sessions/credentials; replaces name/login with anonymized placeholders; blocks login; preserves anonymized grades/verdicts. |
+| **De-identify account and delete media** | `POST /api/Students/{id}/anonymize` | Roster Administrator (`CanManageRoster`) | Requires finished attempts. Replaces the name and login, removes the group and photo, revokes access, redacts override reasons and purges managed attempt media. |
 | **Access audit log (Art. 5(2))** | `GET /api/privacy/audit?studentId=...&sessionId=...&limit=100` | Roster Administrator (`CanManageRoster`) | Returns recent `DataAccessLogs` entries (`Cache-Control: no-store`). |
 
 ## Retention and erasure
@@ -45,7 +38,9 @@ Automatic media deletion is **disabled by default** until an administrator confi
 
 1. Preview qualifying attempts with `dotnet Api.dll --retention-preview`. Only finished, reviewed attempts older than the cutoff qualify.
 2. Apply expiration with `dotnet Api.dll --retention-apply`. Shared `SessionMediaPurge` removes video clips, previews, evidence images, admission snapshots, interruption photos, recording-review JSONs, timeline files and answer receipts while keeping grades and review decisions.
-3. For immediate per-student erasure when historical attempts exist, use **Anonymize (GDPR Art. 17)** in Monitor (`POST /api/Students/{id}/anonymize`).
+3. For a student with historical attempts, inspect the export before selecting **De-identify account and delete media**. The operation is destructive. Check the result, including reference photo storage.
+
+**What remains.** The database keeps the account ID and linked records, including answers, scores, audit records and review notes. Free text, prior exports, local queues and backups may identify someone. The technical field `anonymizedAt` records when the account operation ran. It cannot establish irreversible anonymity. Review these residual copies separately (GDPR recital 26).
 
 ## Checklist before piloting with real participants
 
@@ -53,4 +48,4 @@ Automatic media deletion is **disabled by default** until an administrator confi
 2. **Schedule media retention:** Configure `--retention-apply` (e.g., 14–30 days post-review) and matching backup rotation.
 3. **Encrypt storage at rest:** Host Docker volumes (`postgres_data`, `exam_videos`, `shared_images`, `credential_keys`) on LUKS/BitLocker encrypted disks behind valid HTTPS certificates.
 4. **Offer a non-proctored alternative:** Document how students can take an equivalent in-person exam without penalty.
-5. **Obtain DPIA / volunteer sign-off:** Complete DPO review (or written informed volunteer consent for research pilots) before recording real people.
+5. **Complete the privacy review.** Document the legal basis, assess whether a DPIA is required and record the safeguards for any volunteer pilot before collecting media.

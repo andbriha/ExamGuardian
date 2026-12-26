@@ -5,13 +5,13 @@ title: "ExamScript (.exam) language guide"
 
 # ExamScript (`.exam`) language guide
 
-**ExamScript** is ExamGuardian's domain-specific scenario language for testing the AI proctoring engine on multi-student, real-life exam stories without writing boilerplate Python loops or recruiting 100 live actors.
+**ExamScript** describes a sequence of student actions and expected observations. Stories run one at a time. Use the [classroom load tests](/docs/performance) to measure concurrency.
 
 Playbooks use the **`.exam`** file extension (UTF-8 plain text) and live in `tests/ai_realism/playbooks/`. Each `.exam` file compiles deterministically into:
 
 1. **Physical webcam optics** (`FOV`, `pitch`, `yaw` homography and viewport cropping),
-2. **Pre-exam biometric gate & lobby sessions** (`1..10` retries against the real `challenges` + `visual.check_frame` SQLite state machine and JWT `admission_token` issuer),
-3. **Synchronized face, desk-camera and room-audio timelines** with automatic ground-truth intervals,
+2. **Simulated pre-exam gate** with scripted pose and identity results (`1..10` retries against the real `challenges` + `visual.check_frame` SQLite state machine and JWT `admission_token` issuer),
+3. **Simulated face and audio timelines** with scripted event intervals and optional separate desk clip review,
 4. **Per-student assertions (`EXPECT`)** and **cohort-level operational metrics** (`cohort_report.json` and `cohort_report.md`).
 
 > **Editor tip:** `.exam` files are indentation-readable plain text with `#` line comments. In VS Code, add `"files.associations": { "*.exam": "yaml" }` to highlight comments, strings and keys cleanly.
@@ -20,7 +20,7 @@ Playbooks use the **`.exam`** file extension (UTF-8 plain text) and live in `tes
 
 ## File structure at a glance
 
-Every `.exam` file begins with one `EXAM` header followed by one or more `STUDENT` story blocks (representing concurrent students in the same exam room or cohort):
+Every `.exam` file begins with one `EXAM` header followed by one or more `STUDENT` story blocks (one story per simulated student):
 
 ```text
 # 1. Global exam duration and proctoring policy
@@ -171,7 +171,7 @@ STUDENT "alex_pen_drop" role=honest persona=p01 camera(fov=60, pitch=+18, yaw=0,
 
 ### Step 3 — Run on real neural network weights (`--backend real`)
 
-To execute the exact same `.exam` story through live `MediaPipe FaceLandmarker`, `YOLOv8n`, `DeepFace (Facenet512 + MiniFASNet)`, `WebRTC VAD` and `PaperReview` (accelerated 15–30× by the virtual clock):
+Run the same `.exam` story through `MediaPipe FaceLandmarker`, `YOLOv8n`, `DeepFace (Facenet512 + MiniFASNet)`, `WebRTC VAD` and `PaperReview` using a virtual clock. Sampling skips idle time. Actual speed depends on hardware. Use this command:
 
 ```bash
 ./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript \
@@ -180,6 +180,8 @@ To execute the exact same `.exam` story through live `MediaPipe FaceLandmarker`,
   --output-md tests/ai_realism/results/my_seminar_real.md
 ```
 
-### Step 4 — Plug in real or AI-generated videos without touching `.exam` files
+### Step 4 — Confirm which media ran
 
-Because `.exam` scripts reference **semantic tags** (`persona:p01`, `attr:glasses`, `noise:keyboard`) rather than hardcoded filenames, adding real webcam or `LivePortrait` videos from Hugging Face or Google Drive via `build_eval_pack.py` automatically upgrades every `.exam` playbook to run on those clips. See [Realistic AI testing](/docs/ai-testing-architecture) for catalog storage details.
+Inspect `resolved_media` in the JSON report and save it with your results. A real backend can process procedural images. A scripted `PEEK_OBJECT` overlays an object on a frame. The gate always uses controlled identity and pose responses.
+
+Use `--use-real-pack` to load the public mixed-media samples. To review a volunteer holding a real phone, follow the [guided recording instructions](/docs/ai-testing-architecture#review-your-own-six-captures). That workflow checks the six original files without substituting public clips.

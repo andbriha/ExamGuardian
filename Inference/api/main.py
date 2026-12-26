@@ -49,11 +49,15 @@ async def lifespan(app: FastAPI):
         liveness._detector.close()
         await close_auth_clients()
 
+_enable_docs = os.environ.get("INFERENCE_ENABLE_DOCS", "").strip().lower() in ("1", "true", "yes")
 app = FastAPI(
     title       = "Inference API",
     description = "Мікросервіс інтелектуального аналізу системи прокторингу",
     version     = "2.0.0",
     lifespan    = lifespan,
+    docs_url    = "/docs" if _enable_docs else None,
+    redoc_url   = "/redoc" if _enable_docs else None,
+    openapi_url = "/openapi.json" if _enable_docs else None,
 )
 
 app.include_router(frame.router)

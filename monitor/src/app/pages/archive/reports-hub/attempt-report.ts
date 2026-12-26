@@ -103,11 +103,12 @@ export function printAttempt(s: ExamSessionDto): boolean {
             <span>${isAborted ? 'Not credited (session interrupted or not passed)' : (report.violationsCount ?? 0) === 0 ? 'No automated signals. Monitoring completeness and verdict require review' : 'Requires another examiner review'}</span>
           </div>
         </div>
-        <button onclick="window.print()">Print or save as PDF</button>
+        <button id="eg-print-btn" type="button">Print or save as PDF</button>
       </body>
       </html>
     `);
     printWindow.document.close();
+    printWindow.document.getElementById?.('eg-print-btn')?.addEventListener('click', () => printWindow.print());
     return true;
   }
   return false;

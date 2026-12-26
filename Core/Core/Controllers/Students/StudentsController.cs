@@ -71,6 +71,8 @@ public class StudentsController : ControllerBase
     {
         dto.Role = SystemRoles.Student;
         var group = string.IsNullOrWhiteSpace(dto.Group) ? "Default group" : dto.Group.Trim();
+        if (group.Length > 100 || group.Any(char.IsControl))
+            return BadRequest(new { message = "Group name must be 1–100 characters without control characters." });
         if (!await _roster.CanCreateInGroup(SessionAccess.UserId(User), group)) return Forbid();
 
         try
@@ -94,6 +96,7 @@ public class StudentsController : ControllerBase
 
     [HttpPost("{id:guid}/photo")]
     [Authorize(Roles = SystemRoles.Examiner)]
+    [RequestSizeLimit(4 * 1024 * 1024 + 65536)]
     public async Task<IActionResult> UploadPhoto(Guid id, IFormFile photo, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
         if (photo is null || photo.Length == 0)

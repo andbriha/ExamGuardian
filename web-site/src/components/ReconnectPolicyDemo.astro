@@ -18,11 +18,11 @@ const policies = [
     id: 'balanced',
     label: 'Balanced',
     badge: 'Manual late-answer review',
-    title: 'Option A is graded first; Option B waits for an explicit teacher exception.',
+    title: 'Core grades Option A first. Option B needs a teacher decision.',
     summary:
-      'Because the laptop clock cannot be trusted offline, Core never auto-accepts the late change. Within the 5-minute reconnect window, the teacher sees both answers, an "Unverified edit time" warning, the video clip and the activity journal — then accepts or rejects with a written reason.',
+      'Core received Option B at 62:30, within five minutes of the deadline. Its edit time is unverified. The teacher can compare both versions later, check available recordings and activity, and record a reason.',
     useCase: 'Everyday university courses where a brief Wi-Fi drop should not silently cost an honest student a question.',
-    outcomeLabel: 'Pending teacher review (≤ 5 min)',
+    outcomeLabel: 'Received on time for later review',
     outcomeTone: 'amber',
     postDeadlineNote: 'Teacher compares Option A vs B + video',
     extendedEnd: false,
@@ -34,11 +34,11 @@ const policies = [
     badge: 'One-time 1–15 min extension',
     title: 'The teacher verifies the measured outage and grants one bounded extension.',
     summary:
-      'Core confirms a server-measured contact gap of at least 10 seconds and shows how many classmates dropped at the same time. While waiting, answers stay locked and recording continues. Within 5 minutes of the deadline, the teacher can grant a single 1–15 minute extension with a written reason.',
+      'Core measures the contact gap. In this example, the teacher approves five extra minutes at 63:00. While waiting, answers stay locked and recording continues. Within 5 minutes of the deadline, the teacher can grant a single 1–15 minute extension with a written reason.',
     useCase: 'Unreliable home or campus Wi-Fi where students may need a few minutes to finish after a verified outage.',
-    outcomeLabel: 'Extended deadline: 65:00 (+5 min)',
+    outcomeLabel: 'New deadline 68:00 · Five minutes from approval',
     outcomeTone: 'teal',
-    postDeadlineNote: 'One-time teacher extension (+5 min)',
+    postDeadlineNote: 'Approved at 63:00 · +5 min',
     extendedEnd: true,
     lateReview: false,
   },
@@ -79,7 +79,7 @@ const policies = [
           <rect x="285" y="84" width="380" height="16" fill={'url(#hatch-' + p.id + ')'} />
           <rect x="285" y="84" width="380" height="16" fill="none" stroke="#d97706" stroke-width="1.2" />
 
-          {/* Post-reconnect region: 62:30 (665) -> 65:00 (796) */}
+          {/* Post-reconnect region: 62:30 (665) -> 68:00 (796) */}
           {p.extendedEnd ? (
             <rect x="665" y="84" width="131" height="16" rx="4" fill="#0f766e" />
           ) : (
@@ -96,7 +96,7 @@ const policies = [
             <g>
               <line x1="796" y1="42" x2="796" y2="152" stroke="#0f766e" stroke-width="2" stroke-dasharray="4 3" />
               <rect x="730" y="26" width="124" height="22" rx="11" fill="#0f766e" />
-              <text x="792" y="41" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">65:00 · Extended</text>
+              <text x="792" y="41" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">68:00 · Extended</text>
             </g>
           )}
 

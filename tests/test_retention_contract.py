@@ -9,7 +9,7 @@ import contract_client as c
 API=os.environ.get('EXAMGUARDIAN_TEST_API_CONTAINER','')
 DB=os.environ.get('EXAMGUARDIAN_TEST_DB_CONTAINER','')
 
-@unittest.skipUnless(c.URL=='http://127.0.0.1:55111' and API.startswith('examguardian-') and DB.startswith('examguardian-'),'Requires explicitly disposable containers')
+@unittest.skipUnless(c.is_disposable_contract_env() and API.startswith('examguardian-') and DB.startswith('examguardian-'),'Requires explicitly disposable containers')
 class RetentionContract(unittest.TestCase):
     def test_reviewed_media_expires_without_erasing_result(self):
         ExamFixture.setUpClass(); f=ExamFixture(); f.record_question_activity = True; f.setUp()

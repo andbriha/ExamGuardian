@@ -101,19 +101,21 @@ def duck_displacement_norm(progress: float) -> float:
     return 0.92 * ((1.0 - u) / 0.15)
 
 
-def overlay_edge_object(frame: np.ndarray, kind: str, zone: str = "bottom_edge") -> np.ndarray:
+def overlay_edge_object(
+    frame: np.ndarray,
+    kind: str,
+    zone: str = "bottom_edge",
+    sprite: np.ndarray | None = None,
+) -> np.ndarray:
     """Place a phone or crib-book either clearly in frame or half-clipped at the bottom FOV boundary.
-    Automatically uses real photographic smartphone pixels when cached locally so YOLOv8n fires in `--backend real`.
+    Accepts an optional photographic `sprite` resolved via `AssetRegistry` + `AssetFetcher` (zero cache hardcoding).
     """
-    from pathlib import Path
     out = frame.copy()
     h, w = out.shape[:2]
     if kind == "cell_phone":
-        real_phone_path = Path(__file__).resolve().parents[2] / ".cache" / "ai_realism" / "raw_sources" / "imagenet_cellphone.jpg"
-        real_phone = cv2.imread(str(real_phone_path), cv2.IMREAD_COLOR) if real_phone_path.is_file() else None
-        if real_phone is not None:
+        if sprite is not None and sprite.size > 0:
             pw, ph = 104, 210
-            patch_img = cv2.resize(real_phone, (pw, ph), interpolation=cv2.INTER_AREA)
+            patch_img = cv2.resize(sprite, (pw, ph), interpolation=cv2.INTER_AREA)
             x0 = max(0, min(w - pw, int(w * 0.72)))
             y0 = max(0, h - int(ph * 0.78)) if zone == "bottom_edge" else max(0, int(h * 0.44))
             vis_h = min(ph, h - y0)

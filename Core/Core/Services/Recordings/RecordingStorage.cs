@@ -16,9 +16,10 @@ public sealed class RecordingStorage(IWebHostEnvironment env, IConfiguration con
         try
         {
             Directory.CreateDirectory(root);
-            var rootPath = Path.GetPathRoot(Path.GetFullPath(root));
-            if (string.IsNullOrEmpty(rootPath)) return true;
-            var drive = new DriveInfo(rootPath);
+            var fullPath = Path.GetFullPath(root);
+            var drivePath = OperatingSystem.IsWindows() ? Path.GetPathRoot(fullPath) : fullPath;
+            if (string.IsNullOrEmpty(drivePath)) return true;
+            var drive = new DriveInfo(drivePath);
             return drive.AvailableFreeSpace - incomingBytes >= minFreeBytes;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

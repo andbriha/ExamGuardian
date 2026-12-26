@@ -15,6 +15,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Scalar.AspNetCore;
 using System.Text;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Core;
@@ -52,12 +53,30 @@ public class Program
                     PermitLimit = builder.Configuration.GetValue<int?>("Security:AuthRequestsPerMinute") ?? 120,
                     Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                 }));
+            options.AddPolicy("privacy-export", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User?.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions {
+                    PermitLimit = builder.Configuration.GetValue<int?>("Security:PrivacyExportsPerMinute") ?? 15,
+                    Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                }));
         });
         var keysPath = builder.Configuration["CredentialKeysPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "state", "credential-keys");
         Directory.CreateDirectory(keysPath);
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(keysPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         var accessKeys = new AccessTokenKeys(Path.Combine(keysPath, "access"));
         builder.Services.AddSingleton(accessKeys);
-        builder.Services.AddDataProtection().SetApplicationName("ExamGuardian").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+        var dp = builder.Services.AddDataProtection().SetApplicationName("ExamGuardian").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+        var dpCertPath = builder.Configuration["DataProtection:CertificatePath"];
+        if (!string.IsNullOrWhiteSpace(dpCertPath))
+        {
+            var dpCert = X509CertificateLoader.LoadPkcs12FromFile(dpCertPath, builder.Configuration["DataProtection:CertificatePassword"]);
+            dp.ProtectKeysWithCertificate(dpCert);
+        }
         builder.Services.AddCors(options =>
         {
             options.AddPolicy("AllowAll", policy =>

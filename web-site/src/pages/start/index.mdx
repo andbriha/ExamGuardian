@@ -147,6 +147,10 @@ For a local production-flavor build connected to `.env.production`:
 ./scripts/Start-Client.ps1 -Production
 ```
 
+**Before distributing the app**, use the client that matches your server environment. The production example sets `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true`. With this setting Core rejects a start request that omits the agreement. If an older client fails here, update it from the matching portal. Confirm the agreement screen appears before identity verification and try a practice exam with a test account.
+
+CI compares installer and ZIP hashes with the manifest for each flavor and checks the source files used for packaging. A successful check confirms package consistency. Test installation on a clean Windows machine before distribution.
+
 `Start-Client.ps1` builds a Debug executable for the chosen flavor. For distribution, build a Release package instead:
 
 ```powershell
@@ -154,6 +158,7 @@ For a local production-flavor build connected to `.env.production`:
 ./scripts/Test-ClientRelease.ps1 -Flavor production
 # Separate DEV installer, when needed:
 ./Client/build-release.ps1 -Flavor development -PublishToLanding
+./scripts/Test-ClientRelease.ps1 -Flavor development
 ```
 
 Omit both `-PublishToLanding` and `-InnoCompiler` to build only the packaged application and portable ZIP. Defaults expect Qt at `C:/Qt/6.10.1/mingw_64` and MinGW at `C:/Qt/Tools/mingw1310_64`; pass `-QtRoot` and `-CompilerRoot` for other locations. The release script also accepts `-NinjaPath`.

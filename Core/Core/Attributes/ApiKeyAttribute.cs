@@ -19,7 +19,14 @@ public class ApiKeyAttribute : Attribute, IAsyncActionFilter
         var configuration = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
         var apiKey = configuration.GetValue<string>("AiService:ApiKey");
 
-        if (string.IsNullOrEmpty(apiKey) || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(apiKey), System.Text.Encoding.UTF8.GetBytes(extractedApiKey.ToString())))
+        if (string.IsNullOrEmpty(apiKey))
+        {
+            context.Result = new UnauthorizedObjectResult("Unauthorized client.");
+            return;
+        }
+        var expectedHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(apiKey));
+        var providedHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(extractedApiKey.ToString()));
+        if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expectedHash, providedHash))
         {
             context.Result = new UnauthorizedObjectResult("Unauthorized client.");
             return;

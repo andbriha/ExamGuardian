@@ -16,7 +16,7 @@ The catalog polls every five seconds while visible. The app uses server time to 
 1. Select the exam and read the equipment requirements. For a paper exam, open **Check two cameras**. Put the whole sheet and both hands in the second view.
 2. **Start preview** opens two local capture sessions. The default input is identified by device ID because some drivers mark every input as non-default. The second input must have a different ID. The check also applies the virtual camera filter.
 3. Each preview needs at least three frames and a frame within the last two seconds. Confirm the pair with **Use these cameras for paper exams**. Closing the dialog releases its previews. A device list change clears the selection.
-4. Review the process check and agreement, then complete verification. For a paper exam the app checks that the selected desk input is still supplying frames before proceeding.
+4. Review device checks, agree to the displayed rules and complete verification. When the attempt starts, Qt submits `consentAccepted` and `consentPolicyVersion`. Selecting an exam resets this choice. For a paper exam the app checks that the selected desk input is still supplying frames before proceeding.
 
 A laptop can expose two inputs that point in the same direction. The check cannot tell whether a camera actually shows the desk. If the second view shows a face or infrared image, connect a movable camera and repeat the check.
 

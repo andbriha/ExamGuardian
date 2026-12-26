@@ -31,7 +31,7 @@ Many proctoring tools collapse an exam into a single risk score. ExamGuardian st
 | --- | --- | --- |
 | **1. How well did the student answer?** | Saved responses, question weights and awarded marks | Core grades objective formats automatically. The teacher grades written responses. |
 | **2. Did the recordings arrive?** | File delivery status, measured durations and visible gaps per required stream | Core checks file continuity. The teacher checks whether the camera view was actually usable. |
-| **3. Should the result be accepted?** | Flagged observations, interruption history and surrounding video | The teacher records a verdict (`Accepted`, `Rejected`, `Inconclusive`, or `Retake`) with a written reason. |
+| **3. Should the result be accepted?** | Flagged observations, interruption history and surrounding video | The teacher records a verdict (`Accepted`, `Rejected`, `Inconclusive`, or **Fail attempt and close access**) with a written reason. |
 
 A student can earn 100% on the questions while the attempt is still under review. A recording marked `Delivered` can still show a dark room or an obstructed lens. Keeping these questions apart prevents technical failures from masquerading as academic misconduct.
 
@@ -70,7 +70,7 @@ A student controls the operating system, clock, network and hardware on their ow
 - **The server owns the clock and exam state.** Core enforces scheduled start times, deadlines, attempt limits, frozen question snapshots and single-active-client tokens.
 - **Client-reported events are untrusted context.** Environment and question-activity reports are tagged with `source="client"` and `confidence=0`, rate-limited per student, and cannot impersonate AI observations or block other students from saving answers.
 - **No live detection oracle for the student.** Student endpoints do not return raw AI observations, evidence snapshots, pose angles or identity-check status, and low-specificity contextual signals (`looking_away_*`, `app_switched`, `camera_off_center`) stay in the timeline without forcing teachers to dismiss every glance before accepting an attempt.
-- **Offline timestamps are never auto-trusted.** In `Balanced` mode, if a student edits an answer offline and reconnects after the deadline, the server keeps the original graded answer, marks the proposed change with an unverified edit time, and requires an explicit teacher exception with a written reason within the 5-minute window.
+- **Offline timestamps are never auto-trusted.** In `Balanced` mode, if a student edits an answer offline and reconnects after the deadline, the server keeps the original graded answer, marks the proposed change with an unverified edit time, and requires a written teacher decision. Core must receive the proposed change within five minutes. The teacher can decide later.
 - **Optional per-attempt shuffling.** Teachers can enable question and option shuffling per exam so students sitting nearby receive distinct orders without needing extra CPU or surveillance.
 
 ## Protecting honest students from deadlocks
@@ -81,7 +81,7 @@ A proctoring platform fails its own mission if an ordinary hardware glitch or Wi
 - **Documented recording gaps can be accepted.** When a camera fails or a clip is genuinely lost after a technical interruption, the teacher can inspect the remaining evidence and record **Accepted** with the documented-gap flag (`acceptedWithGap: true`) and a written justification rather than being forced to reject the student.
 - **Recording streams fail independently.** A desk or screen recorder error logs a `recording_gap` and retries automatically without terminating the exam or stopping the student from answering.
 - **Per-student environment overrides.** When a legitimate device setup triggers a pre-exam check (`vm`, `displays`, `camera` or `programs`), the teacher can issue a scoped, audited override for that student and exam instead of locking them out.
-- **Finalized verdicts stay protected.** Once a teacher records a final verdict (`Accepted`, `Rejected`, `Retake`), late recordings or delayed AI observations are logged as `LateEvidenceReceived` in the review history instead of silently reopening the grade.
+- **Finalized verdicts stay protected.** Once a teacher records a final verdict (`Accepted`, `Rejected`, or `Retake` for closed access), late recordings or delayed AI observations are logged as `LateEvidenceReceived` in the review history instead of silently reopening the grade.
 - **Three explicit reconnection policies.** Teachers choose [`Strict`, `Balanced` or `Lenient`](/docs/review-evidence#choose-what-happens-at-the-deadline) before the exam starts so both sides know what happens if Wi-Fi drops near the deadline.
 
 <ReconnectPolicyDemo />

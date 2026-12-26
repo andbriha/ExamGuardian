@@ -1,0 +1,46 @@
+# ExamGuardian Cross-Service & AI Realism Test Suite (`tests/`)
+
+Component-local unit tests live inside each service (`Inference/tests/`, `Client/tests/`, `monitor/src/**/*.spec.ts`).
+This root `tests/` directory verifies **cross-service contracts**, **deployment/TLS boundaries**, and **end-to-end AI temporal scenario realism** (`tests/ai_realism/`).
+
+## Architecture & Interaction Map
+
+| Layer | Files | Services / Boundaries Exercised | Runtime Requirements |
+| --- | --- | --- | --- |
+| **1. Fast Offline Checks (CI PR)** | `test_linux_launcher.py`, `WorkflowChecks/` | `scripts/start_environment.py` secret bootstrap; `Core` observation policy, roster CSV/TSV parser, credential protection & multi-page PDF export | Python 3.11+ / .NET 10 SDK (no Docker, `< 5 s`) |
+| **2. AI Realism & ExamScript (`tests/ai_realism/`)** | `runtime.py`, `registry.py`, `fetcher.py`, `camera_optics.py`, `gate_simulator.py`, `examscript.py`, `runner.py`, `playbooks/*.exam` | Full temporal `Inference` pipeline (`challenges` + `visual.check_frame` -> `process_frame` / `process_audio` -> SQLite `outbox` -> `inspect_clip` / `PaperReview`) + 8 operational UX/workload metrics | Tier 0: Python + `Inference/requirements-test.txt` (`$0`, offline). Tier 1–2 (`--backend real`): `Inference/venv` neural weights |
+| **3. Disposable Core / DB / JWKS Contracts** | `run-core-contracts.ps1`, `contract_client.py`, `exam_fixture.py`, `test_core_contract.py`, `test_group_workflow.py`, `test_security_workflow.py`, `test_retention_contract.py`, `test_gdpr_contract.py`, `inference_core_auth_contract.py` | Ephemeral Docker PostgreSQL 16 + `Core` API (`Production` migration guard, offline recovery modes, scoring, retention, GDPR DSAR/erasure, live `Inference` JWKS token verification & logout revocation) | Docker daemon + PowerShell (`pwsh` / Windows PowerShell) |
+| **4. Multi-Student Live AI & Native Qt Wire Contracts** | `test_two_students.py`, `test_ai_http_contract.py`, `test_inference_restart.py`, `test_native_contract.py` | Concurrent classroom load (`2..30` students), adaptive frame cadence, second-camera `PaperReview`, `Inference` container crash/restart durability, and headless `appClient` wire protocol | Docker + `examguardian-dev_deepface_cache` weights volume (+ built `appClient` for `test_native_contract.py`) |
+| **5. Edge TLS & Hardened Stack Smoke** | `test_nginx_security.py`, `test_development_routing.py`, `check_docker_stack.py` | `monitor/nginx.tls.conf` HTTPS redirects, HSTS/CSP/nosniff headers, dev/prod installer artifact isolation, and non-root (`uid 1654`) full Compose deployment | Docker daemon + Python `cryptography` |
+
+## Safety Guard Against Live Environments
+
+Destructive contract tests never connect to standard development (`:8081`, `:8000`, `:4200`, `:4321`) or production (`:80`, `:443`, `:8080`, `:5432`) ports.
+`contract_client.is_disposable_contract_env()` enforces that `EXAMGUARDIAN_TEST_URL` (default `http://127.0.0.1:55111`) and `EXAMGUARDIAN_TEST_AI_URL` (default `http://127.0.0.1:55112`) point strictly to disposable loopback ports spun up by `run-core-contracts.ps1` (configurable via `-ApiPort` and `-AiPort`).
+
+## Common Commands
+
+```powershell
+# 1. Fast offline launcher + Tier-0 AI scenario & ExamScript (.exam) checks
+python -m unittest tests/test_linux_launcher.py -v
+python -m unittest discover -s tests/ai_realism -t . -v
+
+# 2. Domain policy, roster import & PDF generation checks
+dotnet run --project tests/WorkflowChecks/WorkflowChecks.csproj --configuration Release
+
+# 3. Nginx TLS & security header verification (ephemeral nginx:alpine container)
+python -m unittest tests/test_nginx_security.py -v
+
+# 4. Full Core + PostgreSQL + JWKS production contract suite
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -InferencePython ./Inference/venv/Scripts/python.exe
+
+# 5. Multi-student Core + live Inference classroom & crash-recovery contracts
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 2 -PaperActivity
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
+
+# 6. Real neural weights + open-licensed real human webcam/audio mini-dataset
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.scripts.run_real_dataset_eval
+./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
+```
+
+For `ExamScript (.exam)` grammar, catalog overlays (`catalog_overlay.json` / `catalog_patch.json`), and operational proctoring metrics, see [`tests/ai_realism/README.md`](ai_realism/README.md).

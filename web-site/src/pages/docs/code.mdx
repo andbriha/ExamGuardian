@@ -74,8 +74,15 @@ Run tests against disposable data. The command examples assume a local checkout 
 | Client | Configure the Qt build with `-DEXAMGUARDIAN_BUILD_TESTS=ON`, build it and run `ctest --test-dir <build-directory> --output-on-failure` | Camera selection, capture lifecycle, answer sync, playback and disk queue |
 | Core | `pwsh -NoProfile -File tests/run-core-contracts.ps1` from the root with Docker running | API responses, permissions, stored answers and evidence |
 | Inference | `python -m unittest discover -s tests -p test_recording_review.py` from `Inference/` with its environment active | Desk and face policies, incomplete footage and shutdown |
+| AI Scenarios & ExamScript | `python -m unittest discover -s tests/ai_realism -t . -v` from the root (see [Realistic AI testing](/docs/ai-testing-architecture)) | Multi-student `.exam` gate retries, camera FOV optics, episode hysteresis and origin-stratified reports |
 | Monitor | `npm ci` then `npm test -- --watch=false` from `monitor/` | Component state, timeline selection and decisions |
 | Documentation | `npm ci` then `npm run check:docs` from `web-site/` | Mermaid syntax, static build and local links |
+
+### Test the Qt client against Core
+
+Build the `native_core_contract` target with Qt tests enabled. Put its absolute executable path in `EXAMGUARDIAN_NATIVE_CLIENT` and make the Qt libraries available on your path. Install the Python packages in `tests/requirements.txt` and `Inference/requirements-test.txt`. Run `pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment` from the repository root.
+
+The runner starts an isolated PostgreSQL database and API. The Qt test process trusts a short-lived test certificate for a local HTTPS listener on port 55113. The test covers consent, saved answers, refresh after an outage, expiry and approved recovery. It uses test admission tokens and runs without cameras or the interactive exam screens. Add `-NativeOnly` to run just the Qt scenarios. Unset `EXAMGUARDIAN_NATIVE_CLIENT` to run only the API contracts.
 
 ## Check cross-component changes
 

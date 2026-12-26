@@ -7,9 +7,9 @@ import PrivacyBoundaryDiagram from '../../components/PrivacyBoundaryDiagram.astr
 
 # Data and privacy overview
 
-ExamGuardian handles sensitive personal data: reference photographs, video recordings of students and their workspaces, microphone audio and exam activity logs. Because the platform is **self-hosted**, your school or university is the **Data Controller** (GDPR Art. 4(7)) and decides lawful basis, access rules and retention schedules.
+ExamGuardian handles sensitive personal data: reference photographs, video recordings of students and their workspaces, microphone audio and exam activity logs. Identify who determines the purposes and means of processing (GDPR Art. 4(7)). Document the responsible institution, lawful basis, access rules and retention schedules for your deployment.
 
-For the article-by-article legal matrix, DSAR/anonymization APIs and pre-pilot checklist, see [GDPR / DSGVO & EU AI Act compliance](/docs/gdpr-compliance).
+For the article-by-article legal matrix, export and de-identification APIs and pre-pilot checklist, see [GDPR / DSGVO & EU AI Act compliance](/docs/gdpr-compliance).
 
 <PrivacyBoundaryDiagram />
 
@@ -19,19 +19,19 @@ What is recorded depends on the rules the teacher sets for each exam. Students s
 
 | Data category | Collected when | Where it is stored | Notes |
 | --- | --- | --- | --- |
-| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. Deleted on `DELETE /api/Students/{id}`, `DELETE /api/Students/{id}/photo` or anonymization. |
+| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. Deleted on `DELETE /api/Students/{id}`, `DELETE /api/Students/{id}/photo` or account de-identification. |
 | **Face camera video and microphone audio** | Every proctored attempt | Video volume (`EXAM_VIDEO_PATH`) | Rotated MP4 clips (target 720p, 15 fps, 800 kbps). Live speech-to-text transcription is **off by default**. |
 | **Screen recording** | Only when **Record the screen** is enabled | Video volume (`screen/` subdirectory) | Optional. Disable screen capture when not needed to minimize privacy and storage footprint. |
 | **Desk camera video** | Only when **Allow paper and require a second camera** is enabled | Video volume (`desk/` subdirectory) | No second audio track. Used to verify permitted paper work. |
 | **Live analysis evidence frames** | Only when an AI observation episode is emitted | Shared image volume | Saved per event ID so the teacher can inspect what triggered an alert. Previews are overwritten in place. |
 | **Question activity log** | When **Log question activity**, paper mode or `Balanced` mode is enabled | Video/timeline storage and PostgreSQL | Logs open question transitions, edit timestamps, audio playback requests and scratchpad open/close times. **Never logs typed answer text, scratchpad contents or raw keystrokes.** |
 | **Environment check alerts** | When a pre-exam or in-exam check detects a rule issue | PostgreSQL (`Violations`) | Stores only rule-relevant events (`source="client"`). **Full lists of all running programs are not saved to disk.** |
-| **Consent & access audit records** | Attempt start and every personal-data read/export/erasure | PostgreSQL (`Sessions`, `DataAccessLogs`) | Server UTC consent timestamp + policy version; append-only access audit trail without media or answer text. |
-| **Answers, grades and review decisions** | Every exam attempt | PostgreSQL | Retained for academic records; detachable from personal identity via [Art. 17 anonymization](/docs/gdpr-compliance#privacy-and-gdpr-api-controls). |
+| **Consent & access audit records** | Agreement at attempt start and audited access or account actions | PostgreSQL (`Sessions`, `DataAccessLogs`) | Server UTC consent timestamp + policy version; append-only access audit trail without media or answer text. |
+| **Answers, grades and review decisions** | Every exam attempt | PostgreSQL | [Account de-identification](/docs/gdpr-compliance#privacy-and-gdpr-api-controls) keeps the account ID, answers, grades and review history. Free text may identify a student. |
 
 ## Who can see the data
 
-- **Teachers** can view recordings, timelines, answers and observations only for exams and groups they manage. Every media or evidence read is logged in `DataAccessLogs`.
+- **Teachers** can view recordings, timelines, answers and observations only for exams and groups they manage. Roster administrators can inspect recorded access events in `DataAccessLogs`.
 - **Students** cannot browse other students' attempts or server media storage, and can export only their own personal data (`GET /api/privacy/my-data`).
 - **Network isolation:** PostgreSQL and the Python AI service have no public ports in dev or production Compose profiles. Traffic passes through Nginx (HTTPS in production).
 - **No external cloud uploads:** AI inference (MediaPipe, DeepFace, YOLO, WebRTC VAD and the optional local phoneme model) runs on your own server. No student video, image or audio is sent to an external API.

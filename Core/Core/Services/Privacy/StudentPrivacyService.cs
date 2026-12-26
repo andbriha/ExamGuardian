@@ -15,7 +15,8 @@ public sealed class StudentPrivacyService(
     AppDbContext db,
     IWebHostEnvironment env,
     IConfiguration config,
-    DataAccessAuditService audit)
+    DataAccessAuditService audit,
+    RosterAccess roster)
 {
     private static JsonElement? ParseJsonOrNull(string? json)
     {
@@ -56,16 +57,26 @@ public sealed class StudentPrivacyService(
             .SingleOrDefaultAsync(u => u.Id == studentId && u.Role == SystemRoles.Student, ct);
         if (student is null) return null;
 
+        var callerId = SessionAccess.UserId(caller);
         var isExaminer = caller.IsInRole(SystemRoles.Examiner);
-        var sessions = await db.Sessions.AsNoTracking()
+        var isAdmin = isExaminer && await roster.IsAdmin(callerId);
+        var scopedExaminer = isExaminer && !isAdmin;
+
+        var sessionsQuery = db.Sessions.AsNoTracking()
             .Include(s => s.Exam)
             .Include(s => s.Violations)
-            .Where(s => s.StudentId == studentId)
+            .Where(s => s.StudentId == studentId);
+        if (scopedExaminer)
+            sessionsQuery = sessionsQuery.Where(s => s.Exam.CreatorId == callerId);
+        var sessions = await sessionsQuery
             .OrderByDescending(s => s.StartTime)
             .ToListAsync(ct);
 
-        var overrides = await db.EnvironmentOverrides.AsNoTracking()
-            .Where(o => o.StudentId == studentId)
+        var overridesQuery = db.EnvironmentOverrides.AsNoTracking()
+            .Where(o => o.StudentId == studentId);
+        if (scopedExaminer)
+            overridesQuery = overridesQuery.Where(o => o.Exam.CreatorId == callerId);
+        var overrides = await overridesQuery
             .OrderByDescending(o => o.GrantedAt)
             .Select(o => new
             {
@@ -78,13 +89,19 @@ public sealed class StudentPrivacyService(
             })
             .ToListAsync(ct);
 
-        var activeAuthSessions = await db.AuthSessions.AsNoTracking()
-            .Where(a => a.UserId == studentId && a.RevokedAt == null && a.ExpiresAt > DateTime.UtcNow)
-            .Select(a => new { a.Id, expiresAtUtc = a.ExpiresAt })
-            .ToListAsync(ct);
+        var activeAuthSessions = scopedExaminer
+            ? Array.Empty<object>()
+            : (await db.AuthSessions.AsNoTracking()
+                .Where(a => a.UserId == studentId && a.RevokedAt == null && a.ExpiresAt > DateTime.UtcNow)
+                .Select(a => (object)new { a.Id, expiresAtUtc = a.ExpiresAt })
+                .ToArrayAsync(ct));
 
-        var accessHistory = await db.DataAccessLogs.AsNoTracking()
-            .Where(l => l.SubjectStudentId == studentId)
+        var visibleSessionIds = sessions.Select(s => s.Id).ToHashSet();
+        var accessHistoryQuery = db.DataAccessLogs.AsNoTracking()
+            .Where(l => l.SubjectStudentId == studentId);
+        if (scopedExaminer)
+            accessHistoryQuery = accessHistoryQuery.Where(l => l.SessionId != null && visibleSessionIds.Contains(l.SessionId.Value));
+        var accessHistory = await accessHistoryQuery
             .OrderByDescending(l => l.OccurredAtUtc)
             .ThenByDescending(l => l.Id)
             .Take(200)
@@ -94,7 +111,7 @@ public sealed class StudentPrivacyService(
             caller,
             "StudentDataExported",
             subjectStudentId: studentId,
-            resource: isExaminer ? "examiner-dsar" : "student-self-dsar",
+            resource: isAdmin ? "admin-dsar" : (isExaminer ? "examiner-scoped-dsar" : "student-self-dsar"),
             ipAddress: ipAddress,
             saveChanges: true,
             ct: ct);
@@ -193,7 +210,7 @@ public sealed class StudentPrivacyService(
                     observations
                 };
             }).ToArray(),
-            dataAccessHistory = accessHistory.Select(l => (object)(isExaminer
+            dataAccessHistory = accessHistory.Select(l => (object)(isAdmin
                 ? new
                 {
                     l.Id,

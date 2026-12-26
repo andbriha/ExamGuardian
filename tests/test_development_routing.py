@@ -14,7 +14,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-@unittest.skipUnless(ORIGIN == 'http://127.0.0.1:8081', 'Requires the explicit development origin')
+def _is_explicit_dev_origin(url: str) -> bool:
+    if not url:
+        return False
+    parsed = urlsplit(url)
+    return parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost') and parsed.port is not None
+
+
+@unittest.skipUnless(_is_explicit_dev_origin(ORIGIN), 'Requires explicit loopback EXAMGUARDIAN_TEST_DEV_URL')
 class DevelopmentRouting(unittest.TestCase):
     def test_downloads_serve_published_dev_artifacts(self):
         landing = Path(__file__).resolve().parents[1] / 'Landing'

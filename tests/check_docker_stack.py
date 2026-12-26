@@ -7,6 +7,7 @@ import datetime
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
 import secrets
 import ssl
@@ -20,6 +21,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 ROOT = Path(__file__).resolve().parents[1]
+TLS_PORT = int(os.environ.get('EXAMGUARDIAN_SMOKE_TLS_PORT', '55443'))
+SUBNET_PREFIX = os.environ.get('EXAMGUARDIAN_SMOKE_SUBNET_PREFIX', '172.29.231')
 
 
 def main():
@@ -37,7 +40,7 @@ def main():
         (folder / 'fullchain.pem').write_bytes(cert.public_bytes(serialization.Encoding.PEM))
         (folder / 'privkey.pem').write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         password, api_key = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-        proxy = '172.29.231.10'
+        proxy = f'{SUBNET_PREFIX}.10'
         api_env = {
             'ASPNETCORE_ENVIRONMENT': 'Production', 'ForwardedHeaders__KnownProxies__0': proxy,
             'ConnectionStrings__DefaultConnection': 'Host=db;Database=smoke;Username=smoke;Password=' + password,
@@ -56,12 +59,12 @@ def main():
                 'JWT_JWKS_URL': 'http://api:8080/.well-known/jwks.json', 'JWT__ISSUER': 'Smoke', 'JWT__AUDIENCE': 'SmokeClient',
                 'INFERENCE_IMAGES_PATH': '/app/images'},
                 'volumes': ['images:/app/images', 'state:/app/state', 'models:/home/app/.deepface']},
-            'nginx': {'image': 'examguardian-monitor-hardening:local', 'ports': ['127.0.0.1:55443:443'],
+            'nginx': {'image': 'examguardian-monitor-hardening:local', 'ports': [f'127.0.0.1:{TLS_PORT}:443'],
                       'networks': {'default': {'ipv4_address': proxy}},
                       'volumes': [f'{ROOT / "monitor/nginx.tls.conf"}:/etc/nginx/conf.d/default.conf:ro', f'{folder}:/etc/nginx/tls:ro',
                                   f'{ROOT / "Landing"}:/usr/share/nginx/html/landing:ro']},
         }, 'volumes': {name: {} for name in ['keys', 'images', 'state', 'models']},
-            'networks': {'default': {'ipam': {'config': [{'subnet': '172.29.231.0/24'}]}}}}
+            'networks': {'default': {'ipam': {'config': [{'subnet': f'{SUBNET_PREFIX}.0/24'}]}}}}
         compose_file = folder / 'compose.json'
         compose_file.write_text(json.dumps(config), encoding='utf-8')
         command = ['docker', 'compose', '-p', project, '-f', str(compose_file)]
@@ -84,11 +87,11 @@ def main():
         context = ssl.create_default_context(cafile=str(folder / 'fullchain.pem'))
 
         def request(path, data=None, token=None, cookie=None):
-            headers = {'Origin': 'https://localhost:55443'}
+            headers = {'Origin': f'https://localhost:{TLS_PORT}'}
             if token: headers['Authorization'] = 'Bearer ' + token
             if cookie: headers['Cookie'] = cookie
             if data is not None: headers['Content-Type'] = 'application/json'
-            connection = http.client.HTTPSConnection('localhost', 55443, context=context, timeout=30)
+            connection = http.client.HTTPSConnection('localhost', TLS_PORT, context=context, timeout=30)
             connection.request('POST' if data is not None else 'GET', path, json.dumps(data) if data is not None else None, headers)
             response = connection.getresponse()
             raw = response.read()
