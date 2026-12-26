@@ -11,6 +11,11 @@ namespace Core.Controllers.Internal;
 [ApiKey]
 public class InternalController(AppDbContext db, Core.Security.AttemptTokens tokens, AttemptPolicyCache policies) : ControllerBase
 {
+    [HttpGet("diagnostics")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Diagnostics([FromServices] Core.Services.Diagnostics.ExamMetrics metrics) =>
+        Ok(metrics.Snapshot());
+
     [HttpGet("auth-sessions/{id:guid}")]
     public async Task<IActionResult> AuthSession(Guid id, Guid studentId) {
         var session = await db.AuthSessions

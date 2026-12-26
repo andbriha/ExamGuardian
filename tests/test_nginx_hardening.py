@@ -108,6 +108,8 @@ class NginxHardeningTests(unittest.TestCase):
     def test_internal_api_and_ai_violation_ingest_blocked_externally(self):
         for method, path in (
             ("GET", "/api/internal/sessions/1"),
+            ("GET", "/api/internal/diagnostics"),
+            ("GET", "/API/Internal/Diagnostics"),
             ("POST", "/api/internal/lobby/1"),
             ("POST", "/api/Violations"),
             ("POST", "/api/violations/"),

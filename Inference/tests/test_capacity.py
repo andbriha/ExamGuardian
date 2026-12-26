@@ -17,6 +17,11 @@ class Capacity(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(order, [])
         await task
         self.assertEqual(order, ['second'])
+        stats = gate.snapshot()
+        self.assertEqual(stats["admitted"], 2)
+        self.assertEqual(stats["peak_waiting"], 1)
+        self.assertGreater(stats["wait_p95_ms"], 0)
+        self.assertGreater(stats["occupied_p95_ms"], 0)
         self.assertEqual(gate.active, 0)
 
     async def test_queue_is_bounded_and_cancel_does_not_leak(self):
@@ -32,6 +37,8 @@ class Capacity(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError): await task
             self.assertEqual(gate.pending, 0)
+        self.assertEqual(gate.snapshot()["rejected"], 1)
+        self.assertEqual(gate.snapshot()["timeouts"], 0)
         await waiter()
         self.assertEqual(gate.active, 0)
 
@@ -44,3 +51,16 @@ class Capacity(unittest.IsolatedAsyncioTestCase):
             async with gate.slot(): raise ValueError('model failure')
         async with gate.slot(): self.assertEqual(gate.active, 1)
         self.assertEqual(gate.pending, 0)
+
+        self.assertEqual(gate.snapshot()["timeouts"], 1)
+        self.assertEqual(gate.snapshot()["admitted"], 3)
+
+    async def test_latency_history_has_a_fixed_size(self):
+        gate = CapacityGate("test")
+        self.assertIsNone(gate.snapshot()["wait_p95_ms"])
+        for _ in range(513):
+            async with gate.slot():
+                pass
+        self.assertEqual(gate.snapshot()["admitted"], 513)
+        self.assertEqual(len(gate.wait_ms), 512)
+        self.assertEqual(len(gate.occupied_ms), 512)

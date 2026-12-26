@@ -22,6 +22,39 @@ from exam_fixture import ExamFixture
 
 
 class CoreContracts(ExamFixture):
+    def test_internal_metrics_only_expose_aggregates(self):
+        path = "/api/internal/diagnostics"
+        _, token, login, _ = self.students[0]
+        for bearer in (None, token, self.teacher):
+            self.assertEqual(request(path, token=bearer)[0], 401)
+        self.assertEqual(request(path, extra_headers={"X-Api-Key": "wrong"})[0], 401)
+
+        def snapshot():
+            status, data = request(path, extra_headers={"X-Api-Key": AI_KEY})
+            self.assertEqual(status, 200)
+            self.assertEqual(set(data), {"uptimeSeconds", "workingSetMiB", "managedMiB", "operations"})
+            for secret in (login, token, AI_KEY):
+                self.assertNotIn(secret, json.dumps(data))
+            return data["operations"]["answers"]
+
+        before = snapshot()
+        _, session = self.start()
+        answers = {str(self.exam["questions"][0]["id"]): 0}
+        save = f"/api/ExamSessions/{session['id']}/answers"
+        self.assertEqual(request(save, "PUT", answers, token)[0], 200)
+        self.assertEqual(request(save, "PUT", answers, self.students[1][1])[0], 404)
+        after = snapshot()
+        self.assertEqual(after["completed"], before["completed"] + 2)
+        self.assertEqual(after["clientErrors"], before["clientErrors"] + 1)
+        self.assertEqual(after["active"], 0)
+        self.assertEqual(after["samples"], min(after["completed"], 512))
+        self.assertGreaterEqual(after["p95Ms"], after["p50Ms"])
+        output = subprocess.check_output([
+            "docker", "exec", os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"],
+            "dotnet", "Api.dll", "--diagnostics",
+        ], text=True, timeout=15)
+        self.assertEqual(json.loads(output)["operations"]["answers"], after)
+
     def test_report_archive_pages_and_scope(self):
         exam = self.exam["id"]
         _, token, login, _ = self.students[0]

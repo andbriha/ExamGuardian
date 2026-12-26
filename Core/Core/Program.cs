@@ -24,6 +24,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
+        if (args.Contains("--diagnostics"))
+        {
+            Environment.ExitCode = Services.Diagnostics.DiagnosticsCommand.RunAsync().GetAwaiter().GetResult();
+            return;
+        }
         if (args.Contains("--healthcheck")) {
             try { using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) }; Environment.Exit(client.GetAsync("http://127.0.0.1:8080/health/ready").GetAwaiter().GetResult().IsSuccessStatusCode ? 0 : 1); }
             catch { Environment.Exit(1); }
@@ -37,6 +42,7 @@ public class Program
         if (string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Issuer"]) || string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Audience"])) throw new InvalidOperationException("JWT issuer and audience are required.");
         if (string.IsNullOrWhiteSpace(builder.Configuration["AiService:ApiKey"]) || builder.Configuration["AiService:ApiKey"]!.Length < 32) throw new InvalidOperationException("Configure AiService__ApiKey.");
 
+        builder.Services.AddSingleton<Services.Diagnostics.ExamMetrics>();
         builder.Services.AddSingleton<DeviceReportBudget>();
         builder.Services.AddSingleton<StudentRequestBudget>();
         builder.Services.AddControllers();
@@ -232,6 +238,8 @@ public class Program
         app.UseCors("AllowAll");
         app.UseAuthentication();
         app.UseAuthorization();
+        var metrics = app.Services.GetRequiredService<Services.Diagnostics.ExamMetrics>();
+        app.Use(metrics.MeasureAsync);
         app.MapControllers();
         app.MapGet("/health/ready", async (DataAccessLayer.Data.AppDbContext db) =>
             await db.Database.CanConnectAsync() ? Results.Ok(new { ready = true }) : Results.StatusCode(503));
