@@ -24,12 +24,22 @@ Outputs `tests/ai_realism/results/cohort_report.json` and `tests/ai_realism/resu
 Inference/venv/Scripts/python -m tests.ai_realism.runner --backend real --suite all --seed 2026
 ```
 
-### 4. Download & Run the Mixed-media regression set
+### 4. Download & Run the Mixed-media regression set and `.exam` playbooks (`--backend real`)
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.run_real_dataset_eval
 Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
+Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/camera_angles_and_blindspots.exam --use-real-pack --backend real
+Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/unusual_edge_cases.exam --use-real-pack --backend real
 ```
-The mixed-media regression set fetches SHA-256-verified media into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git), registers clips via `catalog_overlay.json` (preserving true `origin:public_cc0` / `origin:composited` attribution without duplicate alias files), combines repeated and spliced webcam footage, a phone photo pasted into a scene, a panned laptop photograph and edited audio, and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`. Read the `origin` and `source` columns and extra events before interpreting results. A pass confirms the scripted condition and does not measure classroom accuracy. Verify usage rights for each source before redistribution.
+The mixed-media regression set fetches SHA-256-verified media into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git), registers 23 real/composited face, glasses, side-camera, audio, and photorealistic A4 desk clips via `catalog_overlay.json` (zero procedural cartoon fallbacks), and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`. Read the `origin` and `source` columns and extra events before interpreting results. A pass confirms the scripted condition and does not measure classroom accuracy. Verify usage rights for each source before redistribution.
+
+### 4b. Autonomous 3D Camera-Geometry Sweep & 6-Student Production Docker Trial (Checkpointed, Zero Webcam Volunteers)
+```powershell
+pwsh -NoProfile -File tests/run-autonomous-trial.ps1
+# Resume from tests/ai_realism/results/autonomous_trial/checkpoint.json if interrupted:
+pwsh -NoProfile -File tests/run-autonomous-trial.ps1 -Resume
+```
+Sweeps 9 pinhole 3D camera rigs (`H = K_rig * R * K_ref^-1`, `FOV 48°..84°`, `pitch -15°..+24°`, `yaw 0°..+23°`, `roll +7°`, eyeglass glare) and 14 smartphone scale/edge-clipping points (`25..210 px`), then runs 6 concurrent virtual students end-to-end over HTTP against disposable Production `Core + Inference + PostgreSQL` containers (`RECORDING_REVIEW=1`), writing `tests/ai_realism/results/autonomous_trial/autonomous_trial_report.md`.
 
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash

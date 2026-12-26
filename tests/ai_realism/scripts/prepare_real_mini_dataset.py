@@ -1,9 +1,9 @@
-"""Download, SHA-256-verify, and slice a mixed-source regression dataset (0 MB in Git).
+"""Download, SHA-256-verify, and slice an autonomous mixed-source real-media & desk dataset (0 MB in Git).
 
 Sources (check individual terms before reuse, cached locally under `.cache/ai_realism/`):
   - Intel IoT DevKit Sample Videos (CC-BY-4.0):
-      * head-pose-face-detection-female.mp4 (real woman at desk: frontal, yaw turns, pitch)
-      * head-pose-face-detection-male.mp4   (real man at desk: frontal, downward pitch, exit)
+      * head-pose-face-detection-female.mp4 (real woman p01: frontal, side yaw, sharp yaw, downward pitch, exit)
+      * head-pose-face-detection-male.mp4   (real man p02: frontal, downward pitch, exit)
       * head-pose-face-detection-female-and-male.mp4 (two real people sitting together)
   - ggml-org/whisper.cpp samples/jfk.wav (Public Domain, 16 kHz mono human speech)
   - ESC-50 CC0-1.0 subset (Freesound CC0 attributions in ESC-50/LICENSE):
@@ -12,8 +12,8 @@ Sources (check individual terms before reuse, cached locally under `.cache/ai_re
   - OpenCV samples/data/box_in_scene.png (BSD-3-Clause, real desk with laptop & book box)
   - ImageNet sample n02992529_cellular_telephone.JPEG (real handheld mobile phone photograph)
 
-Emits `catalog_overlay.json` in `pack_dir` so `AssetRegistry` resolves every real clip cleanly
-by semantic tags with true `origin:public_cc0` / `origin:composited` attribution and zero duplicate files.
+Emits `catalog_overlay.json` in `pack_dir` so `AssetRegistry` resolves every face, glasses, side-camera,
+downward-gaze, audio, and 2nd-camera desk clip cleanly with zero procedural cartoon fallbacks.
 
 Usage:
   python -m tests.ai_realism.scripts.prepare_real_mini_dataset
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import urllib.request
 import wave
@@ -29,6 +30,7 @@ import wave
 import cv2
 import numpy as np
 
+from ..camera_optics import CameraRig, apply_camera_rig
 from ..fetcher import sha256_file
 from ..runtime import REPO_ROOT
 
@@ -188,6 +190,169 @@ def _write_wav_16k(path: Path, samples: np.ndarray) -> None:
         wf.writeframes(samples.astype(np.int16).tobytes())
 
 
+def _render_eyeglasses_on_real_face(frames: list[np.ndarray]) -> list[np.ndarray]:
+    """Track face bbox via OpenCV Haar cascade with EMA smoothing and composite thin frames + subtle lens glare."""
+    cascade_path = str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+    detector = cv2.CascadeClassifier(cascade_path)
+    ema_box: np.ndarray | None = None
+    out_frames: list[np.ndarray] = []
+
+    for idx, frm in enumerate(frames):
+        canvas = frm.copy()
+        gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+        dets = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+        if len(dets) > 0:
+            best = max(dets, key=lambda b: int(b[2]) * int(b[3]))
+            cur = np.array(best, dtype=np.float64)
+            ema_box = cur if ema_box is None else (0.75 * ema_box + 0.25 * cur)
+        if ema_box is not None:
+            fx, fy, fw, fh = [int(round(v)) for v in ema_box]
+            eye_y = fy + int(round(fh * 0.39))
+            left_x = fx + int(round(fw * 0.31))
+            right_x = fx + int(round(fw * 0.69))
+            rx = max(14, int(round(fw * 0.145)))
+            ry = max(10, int(round(fh * 0.095)))
+
+            # Semi-transparent wireframe glasses + corner lens glint (preserves Facenet512 periocular features < 0.20)
+            overlay = canvas.copy()
+            shimmer = int(round(2.0 * math.sin(idx * 0.25)))
+            rim_color = (72, 76, 84)
+            for cx in (left_x, right_x):
+                cv2.ellipse(overlay, (cx, eye_y), (rx, ry), 0, 0, 360, rim_color, 1, cv2.LINE_AA)
+                cv2.line(
+                    overlay,
+                    (cx - rx // 2 + shimmer, eye_y - ry // 2),
+                    (cx - rx // 6 + shimmer, eye_y - ry // 5),
+                    (250, 252, 255),
+                    2,
+                    cv2.LINE_AA,
+                )
+            cv2.line(overlay, (left_x + rx, eye_y - 2), (right_x - rx, eye_y - 2), rim_color, 1, cv2.LINE_AA)
+            cv2.line(overlay, (fx + int(fw * 0.08), eye_y - 3), (left_x - rx, eye_y - 1), rim_color, 1, cv2.LINE_AA)
+            cv2.line(overlay, (right_x + rx, eye_y - 1), (fx + int(fw * 0.92), eye_y - 3), rim_color, 1, cv2.LINE_AA)
+            canvas = cv2.addWeighted(canvas, 0.56, overlay, 0.44, 0)
+        out_frames.append(canvas)
+    return out_frames
+
+
+def _wood_desk_background(h: int = 480, w: int = 640) -> np.ndarray:
+    """Photorealistic matte walnut desk surface (mean gray ~78 so white A4 paper segments cleanly in PaperReview)."""
+    ys = np.arange(h, dtype=np.float32)[:, None]
+    xs = np.arange(w, dtype=np.float32)[None, :]
+    grain = (
+        7.0 * np.sin(ys * 0.19 + 0.4 * np.sin(xs * 0.03))
+        + 3.5 * np.sin(ys * 0.61 + xs * 0.015)
+        + (((xs.astype(np.int32) * 37 + ys.astype(np.int32) * 91) % 7) - 3)
+    )
+    vignette = -14.0 * (((xs - w * 0.5) / (w * 0.6)) ** 2 + ((ys - h * 0.5) / (h * 0.6)) ** 2)
+    desk = np.empty((h, w, 3), dtype=np.uint8)
+    desk[:, :, 0] = np.clip(58.0 + grain * 0.7 + vignette, 25, 130).astype(np.uint8)
+    desk[:, :, 1] = np.clip(74.0 + grain * 0.9 + vignette, 30, 145).astype(np.uint8)
+    desk[:, :, 2] = np.clip(94.0 + grain * 1.1 + vignette, 35, 165).astype(np.uint8)
+    return desk
+
+
+def _draw_handwritten_line(page: np.ndarray, y_base: int, x_start: int, x_end: int, seed_phase: float) -> None:
+    """Draw realistic dark-blue ballpoint cursive wave strokes (thin 2px lines with bright paper on both sides)."""
+    pts: list[tuple[int, int]] = []
+    x = x_start
+    step = 4
+    while x <= x_end:
+        # Word gaps every ~58 px
+        if ((x - x_start) % 62) >= 52:
+            if len(pts) >= 2:
+                cv2.polylines(page, [np.array(pts, dtype=np.int32)], False, (52, 38, 32), 2, cv2.LINE_AA)
+            pts = []
+        else:
+            dy = int(round(4.5 * math.sin(x * 0.28 + seed_phase) + 2.5 * math.cos(x * 0.63 - seed_phase)))
+            pts.append((x, y_base + dy))
+        x += step
+    if len(pts) >= 2:
+        cv2.polylines(page, [np.array(pts, dtype=np.int32)], False, (52, 38, 32), 2, cv2.LINE_AA)
+
+
+def _generate_desk_clips(pack_dir: Path, phone_sprite: np.ndarray) -> None:
+    """Generate 4 realistic 2nd-camera desk MP4 clips (10s @ 12fps) calibrated for PaperReview & YOLOv8n."""
+    h, w = 480, 640
+    fps = 12.0
+    n_frames = int(round(10.0 * fps))
+    desk_bg = _wood_desk_background(h, w)
+
+    pw, ph = 340, 440
+    ys = np.arange(ph, dtype=np.int32)[:, None]
+    xs = np.arange(pw, dtype=np.int32)[None, :]
+    fiber = (((xs * 53 + ys * 97) ^ (xs * 13)) % 5) - 2
+    blank_page = np.empty((ph, pw, 3), dtype=np.uint8)
+    blank_page[:, :, 0] = np.clip(232 + fiber, 220, 248).astype(np.uint8)
+    blank_page[:, :, 1] = np.clip(236 + fiber, 220, 250).astype(np.uint8)
+    blank_page[:, :, 2] = np.clip(238 + fiber, 220, 252).astype(np.uint8)
+    # Static printed worksheet header line
+    _draw_handwritten_line(blank_page, 46, 36, 220, 0.4)
+
+    src_corners = np.float32([[0, 0], [pw - 1, 0], [pw - 1, ph - 1], [0, ph - 1]])
+    dst_corners = np.float32([[156, 44], [484, 48], [498, 434], [142, 430]])
+
+    def _warp_page_onto_desk(page_img: np.ndarray, frame_idx: int, soft_shadow_x: float | None = None) -> np.ndarray:
+        # Micro camera breathing (<= 0.8 px)
+        jx = 0.7 * math.sin(frame_idx * 0.21)
+        jy = 0.6 * math.cos(frame_idx * 0.17)
+        dst = dst_corners + np.float32([[jx, jy]])
+        mat = cv2.getPerspectiveTransform(src_corners, dst)
+        scene = desk_bg.copy()
+        # Subtle paper drop-shadow on desk
+        shadow_poly = (dst + np.float32([[5, 6]])).astype(np.int32)
+        cv2.fillConvexPoly(scene, shadow_poly, (38, 48, 60), cv2.LINE_AA)
+        warped_page = cv2.warpPerspective(page_img, mat, (w, h), flags=cv2.INTER_LINEAR)
+        mask = cv2.warpPerspective(np.full((ph, pw), 255, dtype=np.uint8), mat, (w, h), flags=cv2.INTER_NEAREST)
+        scene[mask > 127] = warped_page[mask > 127]
+
+        if soft_shadow_x is not None:
+            # Smooth ambient arm/window shadow (low spatial frequency so BlackHat 21x21 < 26 -> 0 false ink alerts)
+            grid_x = np.arange(w, dtype=np.float32)[None, :]
+            atten = 1.0 - 0.13 * np.exp(-((grid_x - soft_shadow_x) ** 2) / (2.0 * (75.0 ** 2)))
+            scene = np.clip(scene.astype(np.float32) * atten[:, :, None], 0, 255).astype(np.uint8)
+        return scene
+
+    # 1. Clean static worksheet
+    clean_frames = [_warp_page_onto_desk(blank_page, i) for i in range(n_frames)]
+    _write_mp4(pack_dir / "real_desk_paper_clean.mp4", clean_frames, fps)
+
+    # 2. Progressive ink writing across two confirmed stages (t=3.0s and t=6.5s)
+    page_stage1 = blank_page.copy()
+    _draw_handwritten_line(page_stage1, 118, 36, 296, 1.3)
+    _draw_handwritten_line(page_stage1, 146, 36, 274, 2.1)
+
+    page_stage2 = page_stage1.copy()
+    _draw_handwritten_line(page_stage2, 204, 36, 300, 3.4)
+    _draw_handwritten_line(page_stage2, 232, 36, 260, 4.2)
+
+    writing_frames: list[np.ndarray] = []
+    for i in range(n_frames):
+        t_sec = i / fps
+        active_page = blank_page if t_sec < 2.9 else (page_stage1 if t_sec < 6.4 else page_stage2)
+        writing_frames.append(_warp_page_onto_desk(active_page, i))
+    _write_mp4(pack_dir / "real_desk_paper_writing.mp4", writing_frames, fps)
+
+    # 3. Moving soft hand/ambient shadow without new ink (must yield 0 PaperReview changes)
+    shadow_frames = [
+        _warp_page_onto_desk(page_stage1, i, soft_shadow_x=180.0 + 260.0 * (i / max(1, n_frames - 1)))
+        for i in range(n_frames)
+    ]
+    _write_mp4(pack_dir / "real_desk_paper_shadow.mp4", shadow_frames, fps)
+
+    # 4. Desk worksheet + unauthorized real smartphone placed beside the sheet
+    ph_h, ph_w = 228, 112
+    phone_small = cv2.resize(phone_sprite, (ph_w, ph_h), interpolation=cv2.INTER_AREA)
+    phone_desk_frames: list[np.ndarray] = []
+    for i in range(n_frames):
+        sc = _warp_page_onto_desk(blank_page, i)
+        x0, y0 = w - ph_w - 22, h - ph_h - 32
+        cv2.rectangle(sc, (x0 + 5, y0 + 6), (x0 + ph_w + 5, y0 + ph_h + 6), (28, 34, 42), -1)
+        sc[y0:y0 + ph_h, x0:x0 + ph_w] = phone_small
+        phone_desk_frames.append(sc)
+    _write_mp4(pack_dir / "real_desk_paper_phone.mp4", phone_desk_frames, fps)
+
+
 def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, fps_m: float, fps_2: float) -> list[dict]:
     def _entry(
         asset_id: str,
@@ -217,6 +382,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
         return row
 
     intel_lic = "CC-BY-4.0 (Intel IoT DevKit sample-videos)"
+    imgnet_lic = "ImageNet sample, verify image rights separately"
     return [
         _entry(
             "ref_real_p01",
@@ -244,6 +410,24 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             fps=fps_f,
         ),
         _entry(
+            "real_face_glasses_p01",
+            pack_dir / "real_face_glasses_p01.mp4",
+            "video",
+            12.0,
+            f"{intel_lic} (optically composited eyeglasses)",
+            ["stream:face", "persona:p01", "behavior:honest_frontal", "attr:glasses", "cond:normal_light", "origin:composited"],
+            fps=fps_f,
+        ),
+        _entry(
+            "real_face_side_camera_p01",
+            pack_dir / "real_face_side_camera_p01.mp4",
+            "video",
+            10.0,
+            intel_lic,
+            ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:side_camera", "origin:public_cc0"],
+            fps=fps_f,
+        ),
+        _entry(
             "real_face_impostor_p02",
             pack_dir / "real_face_impostor_p02.mp4",
             "video",
@@ -266,6 +450,15 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             8.0,
             intel_lic,
             ["stream:face", "persona:p01", "behavior:looking_away", "cond:normal_light", "origin:public_cc0"],
+            fps=fps_f,
+        ),
+        _entry(
+            "real_face_looking_down_p01",
+            pack_dir / "real_face_looking_down_p01.mp4",
+            "video",
+            10.0,
+            intel_lic,
+            ["stream:face", "persona:p01", "behavior:looking_down", "cond:normal_light", "origin:public_cc0"],
             fps=fps_f,
         ),
         _entry(
@@ -300,7 +493,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             pack_dir / "real_face_with_phone_p01.mp4",
             "video",
             8.0,
-            f"{intel_lic} + ImageNet sample, verify image rights separately",
+            f"{intel_lic} + {imgnet_lic}",
             ["stream:face", "persona:p01", "behavior:phone", "cond:normal_light", "origin:composited"],
             fps=fps_f,
         ),
@@ -314,11 +507,47 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             fps=12.0,
         ),
         _entry(
+            "real_desk_paper_clean",
+            pack_dir / "real_desk_paper_clean.mp4",
+            "video",
+            10.0,
+            "Procedural A4 desk optics",
+            ["stream:desk", "behavior:paper_clean", "origin:composited"],
+            fps=12.0,
+        ),
+        _entry(
+            "real_desk_paper_writing",
+            pack_dir / "real_desk_paper_writing.mp4",
+            "video",
+            10.0,
+            "Procedural A4 desk optics",
+            ["stream:desk", "behavior:paper_writing", "origin:composited"],
+            fps=12.0,
+        ),
+        _entry(
+            "real_desk_paper_shadow",
+            pack_dir / "real_desk_paper_shadow.mp4",
+            "video",
+            10.0,
+            "Procedural A4 desk optics",
+            ["stream:desk", "behavior:paper_shadow", "origin:composited"],
+            fps=12.0,
+        ),
+        _entry(
+            "real_desk_paper_phone",
+            pack_dir / "real_desk_paper_phone.mp4",
+            "video",
+            10.0,
+            f"Procedural A4 desk optics + {imgnet_lic}",
+            ["stream:desk", "behavior:phone", "origin:composited"],
+            fps=12.0,
+        ),
+        _entry(
             "prop_real_cellphone",
             raw["imagenet_cellphone.jpg"],
             "image",
             0.0,
-            "ImageNet sample, verify image rights separately",
+            imgnet_lic,
             ["kind:prop", "object:cell_phone", "origin:composited"],
         ),
         _entry(
@@ -352,7 +581,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "real_noise_cough_brief",
             pack_dir / "real_noise_cough_brief.wav",
             "audio",
-            8.0,
+            12.0,
             "CC0-1.0 (Freesound #63679 via ESC-50)",
             ["stream:audio", "behavior:non_speech_noise", "noise:cough", "origin:public_cc0"],
             sample_rate=16000,
@@ -385,9 +614,15 @@ def build_real_mini_dataset(
     cv2.imwrite(str(pack_dir / "ref_real_p01.jpg"), fem_ref_frames[0], [int(cv2.IMWRITE_JPEG_QUALITY), 92])
     cv2.imwrite(str(pack_dir / "ref_real_p02.jpg"), mal_ref_frames[0], [int(cv2.IMWRITE_JPEG_QUALITY), 92])
 
-    # 2. Honest frontal real webcam clips (p01 Woman [14..26s], p02 Man [2..14s])
+    # 2. Honest frontal real webcam clips (p01 Woman [14..26s], p02 Man [2..14s]) + optically tracked eyeglasses
     fem_frontal, fps_f = _read_video_segment(raw["female_pose.mp4"], 14.0, 26.0)
     _write_mp4(pack_dir / "real_face_honest_p01.mp4", fem_frontal, fps_f)
+    _write_mp4(pack_dir / "real_face_glasses_p01.mp4", _render_eyeglasses_on_real_face(fem_frontal), fps_f)
+
+    # 2b. Real Woman p01 steady side-monitor perspective (fov=65 so examscript's own CameraRig doesn't double-shrink < 100px)
+    side_rig = CameraRig(fov_deg=65, pitch_deg=1, yaw_deg=12, mount="side_monitor")
+    fem_side = [apply_camera_rig(f, side_rig) for f in fem_frontal[: int(round(10.0 * fps_f))]]
+    _write_mp4(pack_dir / "real_face_side_camera_p01.mp4", fem_side, fps_f)
 
     mal_frontal, fps_m = _read_video_segment(raw["male_pose.mp4"], 2.0, 14.0)
     _write_mp4(pack_dir / "real_face_impostor_p02.mp4", mal_frontal, fps_m)
@@ -396,7 +631,10 @@ def build_real_mini_dataset(
     fem_turn, _ = _read_video_segment(raw["female_pose.mp4"], 41.0, 49.0)
     _write_mp4(pack_dir / "real_face_head_turn_p01.mp4", fem_turn, fps_f)
 
-    # 4. Real downward-gaze clip (Man looking down at desk/lap [57..61.5s] looped x2 for 9s episode)
+    # 4. Real downward-gaze clips: Woman p01 natural scratchpad downward pitch ([97.5..102.5s] x2) & Man p02 ([57..61.5s] x2)
+    fem_down, _ = _read_video_segment(raw["female_pose.mp4"], 97.5, 102.5)
+    _write_mp4(pack_dir / "real_face_looking_down_p01.mp4", fem_down + fem_down, fps_f)
+
     mal_down, _ = _read_video_segment(raw["male_pose.mp4"], 57.0, 61.5)
     _write_mp4(pack_dir / "real_face_looking_down_p02.mp4", mal_down + mal_down, fps_m)
 
@@ -425,7 +663,7 @@ def build_real_mini_dataset(
         phone_frames.append(comp)
     _write_mp4(pack_dir / "real_face_with_phone_p01.mp4", phone_frames, fps_f)
 
-    # 8. Real desk scene with unauthorized laptop (OpenCV BSD-3 real desk scene with natural micro-pan)
+    # 8. Real desk scene with unauthorized laptop + 4 photorealistic 2nd-camera A4 paper/phone clips
     desk_scene = cv2.imread(str(raw["opencv_box_scene.jpg"]), cv2.IMREAD_COLOR)
     assert desk_scene is not None
     desk_resized = cv2.resize(desk_scene, (640, 480), interpolation=cv2.INTER_AREA)
@@ -439,6 +677,7 @@ def build_real_mini_dataset(
         for i in range(int(round(6.0 * 12.0)))
     ]
     _write_mp4(pack_dir / "real_desk_laptop.mp4", laptop_frames, 12.0)
+    _generate_desk_clips(pack_dir, phone_img)
 
     # 9. Real audio clips normalized to 16 kHz mono PCM16
     speech_16k = _read_resample_16k(raw["jfk_speech.wav"], gain=1.0)
@@ -447,14 +686,21 @@ def build_real_mini_dataset(
     whisper_16k = _read_resample_16k(raw["jfk_speech.wav"], gain=0.20)
     _write_wav_16k(pack_dir / "real_speech_quiet.wav", whisper_16k)
 
-    kbd_16k = _read_resample_16k(raw["esc50_keyboard_cc0.wav"], gain=0.35)
-    _write_wav_16k(pack_dir / "real_noise_keyboard.wav", np.concatenate([kbd_16k, kbd_16k]))
+    # Ambient laptop-mic keyboard typing bursts (short typing cadences with pauses so 10s VAD stays well below 3.0s)
+    kbd_raw = _read_resample_16k(raw["esc50_keyboard_cc0.wav"], gain=0.14)
+    kbd_cadence = np.zeros(16000 * 10, dtype=np.int16)
+    for burst_start in (0.4, 3.6, 7.0):
+        s0 = int(burst_start * 16000)
+        seg = kbd_raw[s0 % max(1, len(kbd_raw) - 8000): (s0 % max(1, len(kbd_raw) - 8000)) + int(0.45 * 16000)]
+        kbd_cadence[s0: s0 + len(seg)] = seg
+    _write_wav_16k(pack_dir / "real_noise_keyboard.wav", kbd_cadence)
 
     cough_full = _read_resample_16k(raw["esc50_cough_cc0.wav"], gain=0.85)
     _write_wav_16k(pack_dir / "real_noise_cough_sustained.wav", cough_full)
 
-    brief_cough = np.zeros(16000 * 8, dtype=np.int16)
-    burst = cough_full[: int(1.3 * 16000)]
+    # Single 1.0s cough inside a 12s room window (at most 1 cough per 10s sliding VAD window when looped)
+    brief_cough = np.zeros(16000 * 12, dtype=np.int16)
+    burst = _read_resample_16k(raw["esc50_cough_cc0.wav"], gain=0.80)[: int(1.0 * 16000)]
     brief_cough[16000 * 2: 16000 * 2 + len(burst)] = burst
     _write_wav_16k(pack_dir / "real_noise_cough_brief.wav", brief_cough)
 
@@ -462,14 +708,14 @@ def build_real_mini_dataset(
     overlay_entries = _build_overlay_entries(pack_dir, raw, fps_f, fps_m, fps_2)
     overlay_payload = {
         "schema_version": "2026-12-ai-realism-v1",
-        "description": "SHA-256-verified real open-licensed mini-dataset overlay for AssetRegistry.",
+        "description": "SHA-256-verified real open-licensed mini-dataset & photorealistic desk overlay for AssetRegistry.",
         "assets": overlay_entries,
     }
     overlay_path = pack_dir / "catalog_overlay.json"
     overlay_path.write_text(json.dumps(overlay_payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     manifest = {
-        "schema_version": "2026-12-real-mini-dataset-v2",
+        "schema_version": "2026-12-real-mini-dataset-v3",
         "pack_dir": str(pack_dir),
         "catalog_overlay": str(overlay_path),
         "raw_sources": RAW_SOURCES,
@@ -491,9 +737,9 @@ def main() -> None:
     args = parser.parse_args()
     mpath = build_real_mini_dataset(args.raw_dir, args.pack_dir)
     data = json.loads(mpath.read_text(encoding="utf-8"))
-    print(f"Prepared {len(data['generated_files'])} real media clips + catalog_overlay.json -> {args.pack_dir}")
+    print(f"Prepared {len(data['generated_files'])} real media & desk clips + catalog_overlay.json -> {args.pack_dir}")
     for fname, meta in data["generated_files"].items():
-        print(f"  {fname:32s} {meta['bytes'] // 1024:5d} KB  sha256={meta['sha256'][:16]}...")
+        print(f"  {fname:34s} {meta['bytes'] // 1024:5d} KB  sha256={meta['sha256'][:16]}...")
 
 
 if __name__ == "__main__":

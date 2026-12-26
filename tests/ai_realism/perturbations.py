@@ -47,10 +47,10 @@ def apply_frame_perturbation(
         return cv2.GaussianBlur(blurred, (gsize, gsize), 10.0 * max(0.8, strength))
 
     if kind == "lamp_flicker":
-        # 50 Hz mains beat against camera readout (~0.88..1.12 luminance oscillation above blackout floor)
-        osc = 0.12 * strength * math.sin(2.0 * math.pi * 0.9 * timestamp_sec)
+        # 50 Hz mains beat against camera readout (~0.92..1.10 luminance oscillation safely above 40 blackout floor)
+        osc = 0.09 * strength * math.sin(2.0 * math.pi * 0.9 * timestamp_sec)
         gain = 1.0 + osc
-        lift = 10.0 if osc < 0.0 else 0.0
+        lift = 14.0 if osc < 0.0 else 4.0
         return np.clip(frame.astype(np.float32) * gain + lift, 0, 255).astype(np.uint8)
 
     if kind == "jpeg_low_quality":

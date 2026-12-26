@@ -150,14 +150,14 @@ def _init_verification_db(db_path: Path) -> None:
 
 
 def _unique_jpeg(base_frame: np.ndarray, salt: int) -> bytes:
-    # Smooth low-frequency sensor drift shifts 8x8 JPEG DC coefficients without adding high-frequency edges
-    # (so `too_blurry`, `too_dark`, and `too_bright` thresholds in `frame_quality.py` remain unaffected).
-    h, w = base_frame.shape[:2]
-    xs = np.linspace(0.0, 6.283, w, dtype=np.float32)[None, :]
-    ys = np.linspace(0.0, 6.283, h, dtype=np.float32)[:, None]
-    wave = 4.5 * np.sin(xs + salt * 1.61803) + 3.5 * np.cos(ys + salt * 2.23606)
-    f = np.clip(base_frame.astype(np.float32) + wave[:, :, None], 0.0, 255.0).astype(np.uint8)
-    return encode_jpeg_bytes(f, quality=85)
+    # Encode non-repeating 24-bit salt across an 8x8 top-left corner block so JPEG SHA-256 never collides
+    # across 100+ gate frames while keeping human facial skin 100% untouched for MiniFASNet anti-spoof.
+    f = base_frame.copy()
+    b0 = (salt * 17) & 0xFF
+    b1 = ((salt >> 4) * 31 + 64) & 0xFF
+    b2 = ((salt >> 8) * 43 + 128) & 0xFF
+    f[:4, :4] = np.array([b0, b1, b2], dtype=np.uint8)
+    return encode_jpeg_bytes(f, quality=88)
 
 
 def run_student_gate_story(

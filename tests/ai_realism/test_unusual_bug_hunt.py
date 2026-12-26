@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tests.ai_realism.camera_optics import overlay_edge_object  # noqa: E402
+from tests.ai_realism.camera_optics import CameraRig, apply_camera_rig, overlay_edge_object  # noqa: E402
 from tests.ai_realism.examscript import parse_examscript, run_playbook  # noqa: E402
 from tests.ai_realism.fetcher import AssetFetcher, resolve_file_uri, sha256_file  # noqa: E402
 from tests.ai_realism.registry import AssetRegistry  # noqa: E402
@@ -102,6 +102,22 @@ class AiRealismInteractionTests(unittest.TestCase):
         bright_sprite = np.full((100, 50, 3), 250, dtype=np.uint8)
         with_sprite = overlay_edge_object(canvas, "cell_phone", zone="center", sprite=bright_sprite)
         self.assertGreater(float(with_sprite.mean()), float(without_sprite.mean()) + 10.0)
+        scaled_small = overlay_edge_object(canvas, "cell_phone", zone="center", sprite=bright_sprite, scale=0.35)
+        self.assertLess(float(scaled_small.mean()), float(with_sprite.mean()))
+
+    def test_pinhole_3d_camera_rig_preserves_subject_center_and_avoids_border_streaks(self):
+        frame = np.full((240, 320, 3), 90, dtype=np.uint8)
+        cv2.circle(frame, (160, 110), 42, (220, 210, 200), -1)
+        for rig in (
+            CameraRig(fov_deg=50, pitch_deg=18, yaw_deg=6, mount="low_laptop"),
+            CameraRig(fov_deg=74, pitch_deg=0, yaw_deg=23, mount="side_monitor"),
+            CameraRig(fov_deg=84, pitch_deg=8, yaw_deg=-5, k1=-0.05, mount="wide_usb"),
+        ):
+            warped = apply_camera_rig(frame, rig)
+            self.assertEqual(warped.shape, frame.shape)
+            # Central face disk remains inside central sensor window (mean brightness noticeably above 90 background)
+            center_patch = warped[60:165, 100:220]
+            self.assertGreater(float(center_patch.mean()), 108.0, f"Subject shifted out of center for {rig}")
 
     def test_unusual_playbook_tracks_asset_origin_stratification(self):
         pb_path = REPO_ROOT / "tests" / "ai_realism" / "playbooks" / "unusual_edge_cases.exam"

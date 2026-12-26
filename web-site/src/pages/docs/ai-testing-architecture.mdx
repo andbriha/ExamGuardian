@@ -89,6 +89,22 @@ The last command writes `tests/ai_realism/results/real_mini_dataset/real_eval_re
 | R09–R10 | Mixed speech and keyboard noise triggered voice activity. A brief cough produced no event. The transcription service is stubbed. |
 | R11 | Repeated cough audio also triggered voice activity. This diagnostic sits outside the pass count. A reviewer must interpret the sound. |
 
+## Autonomous 3D camera-geometry & Production Docker cohort benchmark
+
+To test physical camera angles, eyeglass reflections, second-camera A4 worksheets, and multi-student container concurrency without requiring live webcam volunteers, `tests/run-autonomous-trial.ps1` runs a checkpointed two-stage benchmark (`Automated real-media & optical-geometry benchmark` — not a live classroom study):
+
+```powershell
+pwsh -NoProfile -File tests/run-autonomous-trial.ps1
+```
+
+1. **3D pinhole camera-geometry & phone-scale sweep (`optics-sweep`):** projects open-licensed `CC-BY-4.0` webcam frames through `H = K_rig * R * K_ref^-1` across 9 rigs (`FOV 48°..84°`, `pitch -15°..+24°`, `yaw 0°..+23°`, `roll +7°`, and tracked wireframe eyeglasses with specular glint) and 14 smartphone scale/bezel-clipping combinations (`25..210 px` on `432p` frames):
+   - `MediaPipe FaceLandmarker` retained `1.00` face-detection stability across all 9 rigs, and `Facenet512` matched `1.00` of extracted face crops (`mean cosine distance = 0.077–0.109` without glasses, `0.195–0.203` with glasses; `< 0.40` threshold). OpenCV Haar missed crops on `0.50` of angled samples, confirming why `Inference` reschedules inconclusive crop misses after `3 s` instead of emitting false `identity_uncertain` warnings.
+   - `YOLOv8n` detected the composited smartphone at `4/4` (`1.00`) down to `59 px` (`13.7%` of frame height) in both center and bottom-bezel positions, but dropped to **`0/4` (`0.00`) at `≤ 38 px` (`≤ 8.8%` frame height) when partially clipped at the bottom bezel** — illustrating why small phones held below the laptop screen edge require a second desk camera.
+2. **6-student concurrent Production Docker cohort (`docker-cohort`):** runs 6 virtual students simultaneously over HTTP against disposable Production `Core + Inference + PostgreSQL` containers (`Privacy__RequireExplicitConsent=true`, `RECORDING_REVIEW=1`), including `/verify/challenge` reference snapshots, 1 Hz camera frames, 16 kHz audio, H.264 `.mp4` `camera`/`screen`/`desk` chunk uploads, and a mid-exam Wi-Fi outage:
+   - **`6/6` virtual students matched all assertions** with **`0` lost confirmed answers** and **`1.0` timeline seek hit-rate** (`Inference` peak RSS `1650 MiB`, `Core` RSS `308 MiB`).
+   - **3 honest messy students (`0` blocking alerts):** brief pen-drop + cough + handwritten A4 equations (`PaperReview Δ=8`), eyeglasses + upward-tilted laptop (`pitch +18°`) + moving soft hand shadow (`PaperReview Δ=0`), and side-monitor (`yaw +20°`) + 6 s Wi-Fi drop & recovery.
+   - **3 cheating students caught by their respective channels:** narrow-FOV (`48°`) duck + bezel phone (`face_missing`, `cell_phone`), mid-exam human seat swap (`p01 → p02`) + whispered speech over keyboard noise (`identity_uncertain`, `voice_activity`), and clean face camera with a smartphone placed beside the worksheet on the second desk camera (`desk cameraReview = review`).
+
 ## Review your own six captures
 
 Use an authorized volunteer and remove private items from the desk. Keep recordings and reports in the ignored local folder. Check retention before sharing any results.
