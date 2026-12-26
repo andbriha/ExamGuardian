@@ -5,8 +5,38 @@
 #include <QJsonArray>
 #include <QNetworkReply>
 #include <QSaveFile>
+#include <QRandomGenerator>
 
-QVariantMap AnswerSync::begin(int sessionId, const QString &path, const QJsonObject &serverAnswers) {
+AnswerSync::AnswerSync() {
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, [this] {
+        if (m_sessionId > 0 && !m_inFlight) sendLatest();
+    });
+}
+
+qint64 AnswerSync::prepareSubmission(const QJsonObject &answers) {
+    // A submit can beat the written-answer debounce. Never retry an older draft after it.
+    m_latest = answers;
+    if (m_sessionId > 0 && m_latest != m_serverAnswers && m_onDisk != m_latest && !writeDraft())
+        emit saved(false);
+    return revisionFor(answers);
+}
+
+qint64 AnswerSync::revisionFor(const QJsonObject &answers) {
+    if (m_revision < 0) return -1; // Older server.
+    if (m_revisionAnswers != answers) {
+        m_revisionAnswers = answers;
+        ++m_revision;
+    }
+    return m_revision;
+}
+
+QVariantMap AnswerSync::begin(int sessionId, const QString &path, const QJsonObject &serverAnswers,
+                              qint64 serverRevision) {
+    m_retry.stop();
+    m_failures = 0;
+    m_revision = serverRevision;
+    m_revisionAnswers.reset();
     m_sessionId = sessionId;
     m_request = QNetworkRequest();
     m_path = path;
@@ -103,29 +133,42 @@ void AnswerSync::save(const QVariantMap &answers, QNetworkAccessManager &network
     }
     m_network = &network;
     m_request = request;
-    if (!m_inFlight) sendLatest();
+    if (!m_inFlight && !m_retry.isActive()) sendLatest();
 }
 
 void AnswerSync::sendLatest() {
     // A lost response can mean the server committed the request. Even an
     // edit back to the previous value must then be explicitly confirmed.
     m_serverKnown = false;
+    const auto revision = revisionFor(m_latest);
+    if (revision >= 0) m_request.setRawHeader("X-Answer-Revision", QByteArray::number(revision));
+    m_request.setTransferTimeout(10000);
     auto *reply = m_network->put(m_request, QJsonDocument(m_latest).toJson(QJsonDocument::Compact));
     m_inFlight = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, sent = m_latest] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, revision, sent = m_latest] {
         reply->deleteLater();
-        if (reply == m_inFlight) handleReply(reply, sent);
+        if (reply == m_inFlight) handleReply(reply, sent, revision);
     });
 }
 
-void AnswerSync::handleReply(QNetworkReply *reply, const QJsonObject &sent) {
+void AnswerSync::handleReply(QNetworkReply *reply, const QJsonObject &sent, qint64 revision) {
     m_inFlight = nullptr;
     const auto receipt = QJsonDocument::fromJson(reply->readAll()).object();
-    if (reply->error() != QNetworkReply::NoError || receipt["id"].toInt() != m_sessionId ||
+    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 0 || status == 408 || status == 429 || status >= 500) {
+        // Keep accepting local edits while offline. Send only the newest draft on retry.
+        const int window = 1000 << qMin(m_failures, 3);
+        ++m_failures;
+        const int retryAfter = qBound(0, reply->rawHeader("Retry-After").toInt(), 30);
+        m_retry.start(qMax(retryAfter * 1000, window / 2) + QRandomGenerator::global()->bounded(window));
+    }
+    if ((revision >= 0 && receipt["answerRevision"].toInteger(-1) != revision) ||
+        reply->error() != QNetworkReply::NoError || receipt["id"].toInt() != m_sessionId ||
         !receipt["savedAnswers"].isObject() || receipt["savedAnswers"].toObject() != sent) {
         emit saved(false);
-        return; // The existing five-second timer retries the latest draft.
+        return;
     }
+    m_failures = 0;
     m_serverAnswers = sent;
     m_serverKnown = true;
     if (sent != m_latest) {
@@ -143,10 +186,15 @@ void AnswerSync::handleReply(QNetworkReply *reply, const QJsonObject &sent) {
     emit saved(true);
 }
 
-void AnswerSync::finish(const QJsonObject &acceptedAnswers) {
+void AnswerSync::stop() {
+    m_retry.stop();
     m_sessionId = 0;
     m_inFlight = nullptr;
+    m_request = QNetworkRequest();
+}
+
+void AnswerSync::finish(const QJsonObject &acceptedAnswers) {
+    stop();
     // After the deadline Core may grade an earlier snapshot.
     if (m_conflicts.isEmpty() && m_onDisk == acceptedAnswers) QFile::remove(m_path);
-    m_request = QNetworkRequest();
 }

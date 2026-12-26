@@ -41,6 +41,8 @@ pwsh -NoProfile -File tests/run-autonomous-trial.ps1 -Resume
 ```
 Sweeps 9 pinhole 3D camera rigs (`H = K_rig * R * K_ref^-1`, `FOV 48°..84°`, `pitch -15°..+24°`, `yaw 0°..+23°`, `roll +7°`, eyeglass glare) and 14 smartphone scale/edge-clipping points (`25..210 px`), then runs 6 concurrent virtual students end-to-end over HTTP against disposable Production `Core + Inference + PostgreSQL` containers (`RECORDING_REVIEW=1`), writing `tests/ai_realism/results/autonomous_trial/autonomous_trial_report.md`.
 
+Use `-SkipOpticsSweep` to rerun the cohort only. Choose an even `-ExamSeconds` between 44 and 120. The six-second simulated outage straddles the first clip boundary. The affected HTTP client queues three streams, an answer change and a journal row. Each student's revision 2 must be visible before submission. The report counts missing timed events as misses. A timestamp match does not test the browser player. Admission is fixture-issued after the reference challenge.
+
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.record_my_webcam --persona p01

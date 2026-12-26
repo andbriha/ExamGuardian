@@ -49,6 +49,7 @@ public class ExamSessionDto
     public string? ConsentPolicyVersion { get; set; }
     public string? ConsentSummaryJson { get; set; }
     public string[] EnvironmentOverrides { get; set; } = [];
+    public long? AnswerRevision { get; set; }
     public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 
 }

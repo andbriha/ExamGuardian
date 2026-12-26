@@ -2,7 +2,7 @@ param(
     [switch]$Resume,
     [switch]$SkipOpticsSweep,
     [switch]$KeepEnvironment,
-    [ValidateRange(16,120)][int]$ExamSeconds = 44,
+    [ValidateRange(44,120)][ValidateScript({ $_ % 2 -eq 0 })][int]$ExamSeconds = 44,
     [ValidateRange(1024,65535)][int]$ApiPort = 56411,
     [ValidateRange(1024,65535)][int]$AiPort = 56412,
     [string]$PythonExecutable = "",
@@ -26,7 +26,7 @@ function Check-Exit([string]$operation) {
     if ($LASTEXITCODE -ne 0) { throw "$operation failed (exit $LASTEXITCODE)." }
 }
 
-$resumeArgs = if ($Resume) { @('--resume') } else { @() }
+[string[]]$resumeArgs = if ($Resume) { @('--resume') } else { @() }
 
 if (!$SkipOpticsSweep) {
     Write-Output "=== [Stage 1/2] 3D Pinhole Camera-Geometry & Phone-Scale Neural Sweep ==="
@@ -141,7 +141,8 @@ try {
     $env:EXAMGUARDIAN_TEST_API_CONTAINER = $api
     $env:EXAMGUARDIAN_TEST_AI_CONTAINER = $ai
 
-    & $PythonExecutable -m tests.ai_realism.scripts.run_autonomous_trial --stage docker-cohort --resume --exam-seconds $ExamSeconds
+    [string[]]$cohortArgs = if ($Resume -or !$SkipOpticsSweep) { @('--resume') } else { @() }
+    & $PythonExecutable -m tests.ai_realism.scripts.run_autonomous_trial --stage docker-cohort @cohortArgs --exam-seconds $ExamSeconds
     Check-Exit 'Stage 2 docker-cohort'
 
     Write-Output "Report saved to tests/ai_realism/results/autonomous_trial/autonomous_trial_report.md"

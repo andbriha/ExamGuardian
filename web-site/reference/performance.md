@@ -159,6 +159,12 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 10 -Cohorts 3 -Ques
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
 ```
 
+### Confirmed answers after a restart
+
+The [Core recovery test](../../tests/test_core_restart.py) runs two attempts through Nginx with no AI container. It discards the HTTP receipt for a committed save and forcibly restarts Core, then PostgreSQL. The test reads both snapshots, checks the original journal timestamps, compares downloaded video bytes and submits both attempts twice. Delayed or conflicting revisions must return HTTP 409. It uses a temporary database volume and issued test admission tokens. This models process failures while storage remains intact.
+
+In a separate [HTTPS run](../../tests/test_native_contract.py), **50 headless Qt processes** saved two answers each. The runner stopped Core, waited for all processes to report a failed edit and started it again. All 50 ended with their own revision 3 and expected grade. This exercises concurrent recovery of small answer maps. It excludes desktop rendering, camera capture and model inference. See the [reproduction instructions](../../tests/README.md#recovery-tests).
+
 The [Qt upload queue tests](../../Client/tests/upload_queue_test.cpp) also switch accounts during an unacknowledged upload. They verify that the second student starts with a separate queue and the first student's file remains available for retry.
 
 Another Qt test breaks a local TCP connection partway through a 4 MiB synthetic upload. It checks that the file stays on disk, the client resends the complete payload without restarting, and cleanup happens only after a matching acknowledgement.

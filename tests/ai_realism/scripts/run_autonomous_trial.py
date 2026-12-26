@@ -245,6 +245,8 @@ def run_docker_cohort_trial(
     import contract_client as core
     from exam_fixture import ExamFixture
 
+    if not 44 <= exam_seconds <= 120 or exam_seconds % 2:
+        raise ValueError("Use an even duration between 44 and 120 seconds for two equal clips.")
     if not core.is_disposable_ai_contract_env():
         raise RuntimeError(
             "run_docker_cohort_trial requires disposable EXAMGUARDIAN_TEST_URL and EXAMGUARDIAN_TEST_AI_URL "
@@ -308,7 +310,7 @@ def run_docker_cohort_trial(
             "role": "honest",
             "rig": CameraRig(fov_deg=74, pitch_deg=0, yaw_deg=20, mount="side_monitor"),
             "desk_clip": desk_clean_path,
-            "wifi_drop_window": (10, 16),
+            "wifi_drop_window": (exam_seconds // 2 - 3, exam_seconds // 2 + 3),
             "expect_blocking": [],
             "expect_zero_blocking": True,
             "expect_desk_status": "clear",
@@ -466,14 +468,16 @@ def run_docker_cohort_trial(
         "api_mib": _container_rss_mib(api_container),
     }
     peak_ai_rss = rss_before["ai_mib"] or 0.0
+    peak_api_rss = rss_before["api_mib"] or 0.0
     stop_monitor = threading.Event()
 
     def _rss_sampler() -> None:
-        nonlocal peak_ai_rss
+        nonlocal peak_ai_rss, peak_api_rss
         while not stop_monitor.is_set():
             cur = _container_rss_mib(ai_container)
             if cur is not None and cur > peak_ai_rss:
                 peak_ai_rss = cur
+            peak_api_rss = max(peak_api_rss, _container_rss_mib(api_container) or 0.0)
             stop_monitor.wait(0.75)
 
     mon_thread = threading.Thread(target=_rss_sampler, daemon=True)
@@ -507,7 +511,7 @@ def run_docker_cohort_trial(
                     ch_conn.close()
             assert challenge_id is not None
             adm = fixture.admission(i, jti=challenge_id)
-            st_code, att = fixture.start(i, admissionToken=adm, deskCameraReady=True)
+            st_code, att = fixture.start(i, admissionToken=adm, deskCameraReady=True, supportsAnswerRevisions=True)
             return st_code, att, time.monotonic()
 
         starts = list(pool.map(_start_timed, range(count)))
@@ -531,6 +535,10 @@ def run_docker_cohort_trial(
             drop_win = spec.get("wifi_drop_window")
             conn = HTTPConnection(ai_parsed.hostname, ai_parsed.port, timeout=45)
             delayed_uploads: list[tuple[str, int]] = []
+            recovered_uploads = 0
+            final = expected_answers[idx]
+            draft = {**final, question_ids[0]: 1 - final[question_ids[0]]}
+            pending_event = None
             frames_sent = 0
             frames_429 = 0
 
@@ -558,6 +566,11 @@ def run_docker_cohort_trial(
                     in_outage = drop_win is not None and drop_win[0] <= tick < drop_win[1]
 
                     if tick == chunk_seconds:
+                        # This edit occurs inside the outage for student 3. Keep the original action time.
+                        draft = final.copy()
+                        pending_event = dict(eventId=str(uuid4()), rows=[dict(
+                            time=tick, question=1, activity="answer", state="activity",
+                            aspect=1, promptTop=0, promptBottom=0, scroll=0, calibration=0)])
                         for stream in ("camera", "screen", "desk"):
                             if in_outage:
                                 delayed_uploads.append((stream, 1))
@@ -582,21 +595,29 @@ def run_docker_cohort_trial(
                                 raise RuntimeError(f"Recovery upload failed stu={idx}: {up_code} {up_ack}")
                             with lat_lock:
                                 upload_latencies_ms.append((time.monotonic() - t_up) * 1000.0)
+                        recovered_uploads += len(delayed_uploads)
                         delayed_uploads.clear()
 
                     if in_outage:
                         continue
 
-                    # Save answers mid-exam (and again post-outage)
-                    if tick in (3, 20):
+                    if tick == 3 or pending_event:
+                        revision = 1 if tick == 3 else 2
                         t_sv = time.monotonic()
                         sv_code, sv_body = core.request(
-                            f"/api/ExamSessions/{sid}/answers", "PUT", expected_answers[idx], jwt_tok
+                            f"/api/ExamSessions/{sid}/answers", "PUT", draft, jwt_tok,
+                            extra_headers={"X-Answer-Revision": str(revision)}
                         )
-                        if sv_code != 200:
-                            raise RuntimeError(f"Save answers failed stu={idx}: {sv_code} {sv_body}")
+                        if (sv_code != 200 or sv_body.get("savedAnswers") != draft
+                                or sv_body.get("answerRevision") != revision):
+                            raise RuntimeError(f"Save receipt mismatch for student {idx}: {sv_code}")
                         with lat_lock:
                             save_latencies_ms.append((time.monotonic() - t_sv) * 1000.0)
+                        if pending_event:
+                            status, _ = core.request(f"/api/video/{sid}/timeline", "POST", pending_event, jwt_tok)
+                            if status != 200:
+                                raise RuntimeError(f"Journal upload failed for student {idx}: {status}")
+                            pending_event = None
 
                     # Send 2s audio chunk on even ticks
                     if tick % 2 == 0:
@@ -646,10 +667,14 @@ def run_docker_cohort_trial(
                     with lat_lock:
                         upload_latencies_ms.append((time.monotonic() - t_up) * 1000.0)
 
+                # Submission must not repair a lost autosave and hide the failure.
+                status, before = core.request(f"/api/ExamSessions/{sid}", token=fixture.teacher)
+                if status != 200 or before.get("savedAnswers") != final or before.get("answerRevision") != 2:
+                    raise RuntimeError(f"Student {idx}: examiner snapshot missing before submit")
                 sub_code, sub_res = core.request(
                     f"/api/Exams/{fixture.exam['id']}/submit",
                     "POST",
-                    {"sessionId": sid, "answers": expected_answers[idx]},
+                    {"sessionId": sid, "answers": final, "answerRevision": 2},
                     jwt_tok,
                 )
                 if sub_code != 200:
@@ -664,7 +689,7 @@ def run_docker_cohort_trial(
                 if fin_code != 200 or fin_res.get("status") != "Delivered":
                     raise RuntimeError(f"Finalize failed stu={idx}: {fin_code} {fin_res}")
 
-                return {"frames_sent": frames_sent, "frames_429": frames_429}
+                return {"frames_sent": frames_sent, "frames_429": frames_429, "recovered_uploads": recovered_uploads}
             finally:
                 conn.close()
 
@@ -677,9 +702,11 @@ def run_docker_cohort_trial(
             conn_health.request("GET", "/health/ready")
             r = conn_health.getresponse()
             h_data = json.loads(r.read())
-            if h_data.get("delivery", {}).get("pending", 0) == 0:
+            if h_data.get("delivery") == {"pending": 0, "failed": 0}:
                 break
             time.sleep(0.25)
+        else:
+            raise RuntimeError("Inference event delivery did not finish")
     finally:
         conn_health.close()
 
@@ -689,9 +716,11 @@ def run_docker_cohort_trial(
         for stream in ("camera", "desk"):
             while time.monotonic() < deadline:
                 st_c, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=fixture.teacher)
-                if st_c == 200 and all(c.get("cameraReview", {}).get("status") != "pending" for c in chunks):
+                if st_c == 200 and len(chunks) == 2 and all(c.get("cameraReview", {}).get("status") in ("clear", "review") for c in chunks):
                     break
                 time.sleep(0.5)
+            else:
+                raise RuntimeError(f"Incomplete {stream} review for session {sid}")
 
     stop_monitor.set()
     mon_thread.join(timeout=2.0)
@@ -701,9 +730,10 @@ def run_docker_cohort_trial(
         "ai_mib": _container_rss_mib(ai_container),
         "api_mib": _container_rss_mib(api_container),
         "ai_peak_mib": round(peak_ai_rss, 1),
+        "api_peak_mib": round(peak_api_rss, 1),
     }
 
-    # Evaluate examiner-side outcomes, answer preservation, clip reviews, and timeline seek hit-rate
+    # Evaluate examiner-side outcomes independently of browser playback.
     student_reports: list[dict] = []
     lost_confirmed_answers = 0
     seek_hits = 0
@@ -731,6 +761,22 @@ def run_docker_cohort_trial(
         overall_desk = "review" if "review" in desk_statuses else ("clear" if all(s == "clear" for s in desk_statuses) else str(desk_statuses))
 
         failures: list[str] = []
+        recovered = transport_stats[idx]["recovered_uploads"]
+        if recovered != (3 if "wifi_drop_window" in spec else 0):
+            failures.append("unexpected_recovery_count")
+        status, journal = core.request(f"/api/video/{sid}/timeline/questions", token=fixture.teacher)
+        expected_event = dict(question=1, time=chunk_seconds, activity="answer")
+        if status != 200 or journal.get("events") != [expected_event]:
+            failures.append("missing_or_duplicate_journal_event")
+        for stream in ("camera", "desk", "screen"):
+            status, chunks = core.request(f"/api/video/{sid}/chunks?stream={stream}", token=fixture.teacher)
+            if status != 200 or len(chunks) != 2:
+                failures.append(f"incomplete_{stream}")
+                continue
+            for number, chunk in enumerate(chunks, 1):
+                status, content = core.request(chunk["url"], token=fixture.teacher)
+                if status != 200 or content != prepared_mp4[idx, stream, number]:
+                    failures.append(f"mismatched_{stream}_{number}")
         if sess.get("savedAnswers") != expected_answers[idx]:
             failures.append("saved_answers_mismatch")
         if sess.get("evidenceStatus") != "Delivered":
@@ -749,8 +795,8 @@ def run_docker_cohort_trial(
 
         for vtype, onset in spec.get("truth_onsets", {}).items():
             matching = [v for v in violations if v["violationType"] == vtype]
+            seek_total += 1
             if matching:
-                seek_total += 1
                 earliest = min(float(v["relativeTimestampSeconds"]) for v in matching)
                 if onset - 2.0 <= earliest <= onset + 8.0:
                     seek_hits += 1
@@ -760,6 +806,7 @@ def run_docker_cohort_trial(
             "role": spec["role"],
             "camera_rig": f"FOV {spec['rig'].fov_deg}°, pitch {spec['rig'].pitch_deg:+}°, yaw {spec['rig'].yaw_deg:+}°",
             "session_id": sid,
+            "recovered_uploads": recovered,
             "frames_analyzed": transport_stats[idx]["frames_sent"],
             "frames_throttled_429": transport_stats[idx]["frames_429"],
             "answers_preserved": sess.get("savedAnswers") == expected_answers[idx],
@@ -784,7 +831,7 @@ def run_docker_cohort_trial(
         "wall_clock_sec": cohort_wall_sec,
         "lost_confirmed_answers": lost_confirmed_answers,
         "honest_clean_pass_rate": round(honest_clean / max(1, len(honest_rows)), 3),
-        "evidence_seek_hit_rate": round(seek_hits / seek_total, 3) if seek_total else None,
+        "event_timestamp_hit_rate": round(seek_hits / seek_total, 3) if seek_total else None,
         "latencies_ms": {
             "frame_analyze": {"count": len(frame_latencies_ms), "p50": _pct_ms(frame_latencies_ms, 0.50), "p95": _pct_ms(frame_latencies_ms, 0.95)},
             "audio_analyze": {"count": len(audio_latencies_ms), "p50": _pct_ms(audio_latencies_ms, 0.50), "p95": _pct_ms(audio_latencies_ms, 0.95)},
@@ -825,7 +872,7 @@ def render_autonomous_trial_markdown(checkpoint: dict) -> str:
 
         lines.extend([
             "",
-            "## 2. Smartphone Physical Scale & Bezel-Clipping Detection Boundary (`YOLOv8n`)",
+            "## 2. Composited phone size and edge clipping (`YOLOv8n`)",
             "",
             "| Scale Factor | Phone Height (`px` / `% frame H`) | Frame Zone | Detected (`of 4`) | Recall | Mean Confidence |",
             "| --- | --- | --- | --- | --- | --- |",
@@ -845,14 +892,17 @@ def render_autonomous_trial_markdown(checkpoint: dict) -> str:
             "## 3. End-to-End 6-Student Production Docker Cohort (`Core + Inference + PostgreSQL`)",
             "",
             f"- **Cohort outcome:** **`{cohort['students_passed']}/{cohort['students_total']}`** virtual students matched all assertions (`wall_clock = {cohort['wall_clock_sec']} s`)",
+            "The fixture issues admission after a reference challenge. These are HTTP clients with scripted media.",
+            "The examiner snapshot is checked before submission. Journal rows and all three video streams are checked after submission.",
+            f"- **Deferred clips delivered:** {sum(s['recovered_uploads'] for s in cohort['students'])}",
             f"- **Lost confirmed answers:** **`{cohort['lost_confirmed_answers']}`** (including mid-exam Wi-Fi drop & recovery)",
             f"- **Honest messy student clean-pass rate:** **`{cohort['honest_clean_pass_rate'] * 100:.1f}%`** (`0` blocking alerts on pen-drop, cough, glasses, tilted laptop, side monitor, paper writing, and hand shadow)",
-            f"- **Timeline evidence seek hit-rate (`[-2s, +8s]`):** **`{cohort['evidence_seek_hit_rate']}`**",
+            f"- **Event timestamp hit-rate (`[-2s, +8s]`):** **`{cohort['event_timestamp_hit_rate']}`**",
             f"- **HTTP latencies (`p50 / p95`):** frame `{lat['frame_analyze']['p50']} / {lat['frame_analyze']['p95']} ms` · "
             f"audio `{lat['audio_analyze']['p50']} / {lat['audio_analyze']['p95']} ms` · "
             f"answer save `{lat['answer_save']['p50']} / {lat['answer_save']['p95']} ms` · "
             f"MP4 chunk upload `{lat['chunk_upload']['p50']} / {lat['chunk_upload']['p95']} ms`",
-            f"- **Container RSS memory:** `Inference` peak `{mem['after']['ai_peak_mib']} MiB` (after `{mem['after']['ai_mib']} MiB`) · `Core API` `{mem['after']['api_mib']} MiB`",
+            f"- **Sampled process RSS:** `Inference` peak `{mem['after']['ai_peak_mib']} MiB` (after `{mem['after']['ai_mib']} MiB`) · `Core API` peak `{mem['after']['api_peak_mib']} MiB` (after `{mem['after']['api_mib']} MiB`)",
             "",
             "| Virtual Student | Role | Camera Geometry | Answers Saved | Blocking Alerts | Context Notices | 2nd Desk Camera (`Paper Δ`) | Result |",
             "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -883,6 +933,12 @@ def main() -> None:
         "completed_stages": [],
     }
 
+    # A cached report from an earlier script must not count as a fresh recovery check.
+    fingerprint = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    if cp.get("runner_sha256") != fingerprint:
+        cp = {"schema_version": "2026-12-autonomous-trial-v2", "completed_stages": [],
+              "runner_sha256": fingerprint}
+
     if args.stage in ("optics-sweep", "all"):
         if not (args.resume and "optics-sweep" in cp.get("completed_stages", [])):
             cp["optics_sweep"] = run_optics_and_scale_sweep()
@@ -893,7 +949,10 @@ def main() -> None:
         print(f"[OpticsSweep] evaluated {len(s_rows)} 3D camera rigs & {len(cp['optics_sweep']['phone_scale_boundary_matrix'])} phone-scale points")
 
     if args.stage in ("docker-cohort", "all"):
-        if not (args.resume and "docker-cohort" in cp.get("completed_stages", [])):
+        previous = cp.get("docker_cohort", {})
+        if not (args.resume and "docker-cohort" in cp.get("completed_stages", [])
+                and previous.get("exam_duration_sec") == args.exam_seconds
+                and previous.get("students_passed") == len(previous.get("students", [])) == 6):
             cp["docker_cohort"] = run_docker_cohort_trial(exam_seconds=args.exam_seconds)
             if "docker-cohort" not in cp["completed_stages"]:
                 cp["completed_stages"].append("docker-cohort")

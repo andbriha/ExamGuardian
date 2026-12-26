@@ -39,6 +39,8 @@ The screen recorder requests 5 frames per second. The desk recorder requests 128
 | Listening clip | Current question in memory | Downloaded with attempt authorization. Switching questions clears playback. |
 | Recording queue | Files and delivery state scoped to the profile, server and user | Finalized chunks and receipts, then a per-attempt manifest |
 
+Qt keeps the latest draft on disk while waiting for a receipt. On a network error, HTTP 408, 429 or a server error, it retries with a growing delay and a random offset. A full classroom reconnecting at once will spread requests over time. New edits replace the pending draft. The attempt ID, answer map and negotiated revision must match the response before Qt clears the draft.
+
 If the server copy and a local draft both changed, review the conflict before submitting. A successful local save cannot extend the server deadline. At timeout, Core uses the answers it already received. A lost network connection also prevents downloading a new listening clip.
 
 ## Follow the implementation

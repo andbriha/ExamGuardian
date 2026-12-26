@@ -61,6 +61,7 @@ internal static class SessionMapping
         ConsentAcceptedAtUtc = s.ConsentAcceptedAtUtc,
         ConsentPolicyVersion = s.ConsentPolicyVersion,
         ConsentSummaryJson = s.ConsentSummaryJson,
+        AnswerRevision = s.AnswerRevision,
         SavedAnswers = ReceiptAnswers(s, includeWritten)
     };
 }

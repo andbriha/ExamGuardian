@@ -8,6 +8,7 @@ public class SubmitAnswersDto
     public bool RequestExtraTime { get; set; }
     public int SessionId { get; set; }
     public Dictionary<int, double>? EditTimes { get; set; }
+    public long? AnswerRevision { get; set; }
     public Guid SubmissionId { get; set; }
     public Dictionary<int, JsonElement> Answers { get; set; } = new();
 }

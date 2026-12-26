@@ -36,7 +36,8 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Infer
 
 # 5. Multi-student Core + live Inference classroom & crash-recovery contracts
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 2 -PaperActivity
-pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -RestartInference
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -RestartCore
 
 # 6. Real neural weights + open-licensed real human webcam/audio mini-dataset & all 3 .exam playbooks
 ./Inference/venv/Scripts/python.exe -m tests.ai_realism.scripts.run_real_dataset_eval
@@ -47,3 +48,17 @@ pwsh -NoProfile -File tests/run-autonomous-trial.ps1
 ```
 
 For `ExamScript (.exam)` grammar, catalog overlays (`catalog_overlay.json` / `catalog_patch.json`), and operational proctoring metrics, see [`tests/ai_realism/README.md`](ai_realism/README.md).
+
+## Recovery tests
+
+Use only the disposable runner. `-RestartCore` creates a fresh PostgreSQL volume, runs Nginx without AI and kills the isolated Core and database containers in turn. It discards a committed save receipt and tests identical retries, delayed saves, conflicting submission, video bytes and journal entries. The runner removes its volume on exit unless you pass `-KeepEnvironment`. The AI restart test separately needs the local Inference image and model cache.
+
+For the Qt HTTPS test, build `native_core_contract` with `EXAMGUARDIAN_BUILD_TESTS=ON`. Put Qt and the compiler runtime on PATH and install the test Python dependencies. The example uses the Windows single-configuration build. Adjust the build directory or executable suffix as needed.
+
+```powershell
+$env:EXAMGUARDIAN_NATIVE_CLIENT = (Resolve-Path Client/build-ci/native_core_contract.exe).Path
+$env:EXAMGUARDIAN_TEST_RECONNECT_STUDENTS = '6'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -NativeOnly
+```
+
+The shared outage test starts 2–100 independent headless Qt processes (six by default). Each saves an answer, encounters a failed edit while Core is down and reverts the edit before reconnecting. The examiner API must show revision 3 and the expected score for every attempt. No webcams, UI automation or AI admission checks run in this test. Use a dedicated host for larger runs.
