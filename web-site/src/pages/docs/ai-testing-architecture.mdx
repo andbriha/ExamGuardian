@@ -75,7 +75,7 @@ python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realis
 python -m tests.ai_realism.scripts.run_real_dataset_eval
 ```
 
-The second command loads the public sample pack. Examine `resolved_media` in `tests/ai_realism/results/cohort_report.json` for the actual file names, sources and SHA-256 hashes. Missing catalog items may use a procedural fallback. Check `object_overlays` for synthetic objects. A file hash establishes which file ran. Verify each source’s license and intended use before redistribution.
+The second command loads the public sample pack registered via `catalog_overlay.json`. Examine `resolved_media`, `object_overlays`, and `by_asset_origin` in `tests/ai_realism/results/cohort_report.json` for the actual file names, sources, asset-origin separation, synthetic props and SHA-256 hashes. Missing catalog items may use a procedural fallback. A file hash establishes which file ran. Verify each source’s license and intended use before redistribution.
 
 ## Mixed-media regression results
 

@@ -7,9 +7,9 @@ import subprocess
 import unittest
 import urllib.request
 from uuid import uuid4
-from contract_client import request, URL, KEY, jwt_token
+from contract_client import AI_KEY, is_disposable_contract_env, request, URL, KEY, jwt_token
 
-@unittest.skipUnless(URL == 'http://127.0.0.1:55111' and KEY, 'Disposable test API required')
+@unittest.skipUnless(is_disposable_contract_env(), 'Disposable test API required')
 class SecurityWorkflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -134,7 +134,7 @@ class SecurityWorkflow(unittest.TestCase):
                 "relativeTimestampSeconds": 10,
                 "eventId": str(uuid4()),
             },
-            extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"},
+            extra_headers={"X-Api-Key": AI_KEY},
         )
         self.assertEqual(status, 201, obs)
         self.assertEqual(
@@ -142,7 +142,7 @@ class SecurityWorkflow(unittest.TestCase):
                 f"/api/internal/sessions/{sid}/observed",
                 "POST",
                 {"studentId": student_id, "channel": "camera", "identityVerified": True, "identityChecks": 1},
-                extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"},
+                extra_headers={"X-Api-Key": AI_KEY},
             )[0],
             204,
         )

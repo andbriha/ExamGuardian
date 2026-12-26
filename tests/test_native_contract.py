@@ -7,7 +7,7 @@ from uuid import uuid4
 from exam_fixture import ExamFixture
 import contract_client as contracts
 
-@unittest.skipUnless(os.environ.get('EXAMGUARDIAN_NATIVE_CLIENT') and os.environ.get('EXAMGUARDIAN_TEST_URL')=='http://127.0.0.1:55111','Requires explicit native test runner and disposable API')
+@unittest.skipUnless(os.environ.get('EXAMGUARDIAN_NATIVE_CLIENT') and contracts.is_disposable_contract_env(),'Requires explicit native test runner and disposable API')
 class NativeWireContract(unittest.TestCase):
     def setUp(self):
         ExamFixture.setUpClass()
@@ -18,7 +18,9 @@ class NativeWireContract(unittest.TestCase):
         _, _, login, password = fixture.students[0]
         env=os.environ.copy()
         if os.environ.get("EXAMGUARDIAN_TEST_CA"):
-            env["EXAMGUARDIAN_TEST_URL"] = "https://127.0.0.1:55113"
+            port = os.environ["EXAMGUARDIAN_TEST_TLS_PORT"]
+            self.assertTrue(contracts.is_disposable_loopback_url(f"http://127.0.0.1:{port}"))
+            env["EXAMGUARDIAN_TEST_URL"] = f"https://127.0.0.1:{port}"
         env.update(EXAMGUARDIAN_URL=env["EXAMGUARDIAN_TEST_URL"],QT_QPA_PLATFORM='offscreen',QT_QUICK_BACKEND='software',
             EXAMGUARDIAN_TEST_STUDENT_LOGIN=login,EXAMGUARDIAN_TEST_STUDENT_PASSWORD=password,
             EXAMGUARDIAN_TEST_EXAM_ID=str(fixture.exam['id']),EXAMGUARDIAN_TEST_ADMISSION=fixture.admission(),

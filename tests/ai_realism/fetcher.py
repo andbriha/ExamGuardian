@@ -8,13 +8,14 @@ from pathlib import Path
 import re
 import shutil
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .procedural import generate_procedural_asset
 from .registry import MediaAsset
+from .runtime import REPO_ROOT
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = REPO_ROOT / ".cache" / "ai_realism"
 
 
@@ -41,6 +42,16 @@ def _expand_env_template(uri: str) -> str | None:
 
     expanded = re.sub(r"\$\{([A-Za-z0-9_]+)\}", repl, uri)
     return None if missing else expanded
+
+
+def resolve_file_uri(uri: str) -> Path:
+    """Convert `file:///C:/...`, `file://C:\\...`, or `file:///path` cleanly across Windows and POSIX."""
+    if not uri.startswith("file://"):
+        raise ValueError(f"Not a file:// URI: {uri}")
+    raw_local = urllib.parse.unquote(uri[len("file://"):])
+    if os.name == "nt" and len(raw_local) >= 3 and raw_local[0] == "/" and raw_local[2] == ":":
+        raw_local = raw_local[1:]
+    return Path(raw_local)
 
 
 def resolve_hf_url(uri: str) -> str:
@@ -157,7 +168,7 @@ class AssetFetcher:
                 return path, "procedural"
 
             if uri.startswith("file://"):
-                local_path = Path(uri[len("file://"):])
+                local_path = resolve_file_uri(uri)
                 if local_path.is_file():
                     try:
                         self._verify_hash(local_path, asset.sha256)

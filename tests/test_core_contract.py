@@ -17,7 +17,7 @@ import time
 import unittest
 from uuid import uuid4
 
-from contract_client import CAPABILITIES, jwt_token, request, upload_video
+from contract_client import AI_KEY, CAPABILITIES, jwt_token, request, upload_video
 from exam_fixture import ExamFixture
 
 
@@ -412,7 +412,7 @@ class CoreContracts(ExamFixture):
         path = f"/api/internal/sessions/{attempt['id']}/observed"
         def receipt(channel, index=0):
             return request(path, "POST", {"studentId": self.students[index][0], "channel": channel},
-                           extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"})[0]
+                           extra_headers={"X-Api-Key": AI_KEY})[0]
         self.assertEqual(receipt("camera", 1), 404)
         self.assertEqual(receipt("other"), 400)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -457,7 +457,7 @@ class CoreContracts(ExamFixture):
 
     def test_stale_observation_review_is_rejected(self):
         status,session=self.start(); self.assertEqual(status,200)
-        status,event=request('/api/Violations','POST',{'eventId':str(uuid4()),'examSessionId':session['id'],'violationType':'cell_phone','confidence':0.9,'relativeTimestampSeconds':2},extra_headers={'X-Api-Key':'examguardian-integration-test-ai-key'})
+        status,event=request('/api/Violations','POST',{'eventId':str(uuid4()),'examSessionId':session['id'],'violationType':'cell_phone','confidence':0.9,'relativeTimestampSeconds':2},extra_headers={'X-Api-Key':AI_KEY})
         self.assertEqual(status,201,event)
         path=f"/api/Violations/{event['id']}/review"
         version=event['reviewVersion']
@@ -1025,7 +1025,7 @@ class CoreContracts(ExamFixture):
 
     def test_ai_episode_updates_keep_one_card_and_reopen_review(self):
         _, session = self.start()
-        headers={'X-Api-Key':'examguardian-integration-test-ai-key'}
+        headers={'X-Api-Key':AI_KEY}
         event={'examSessionId':session['id'],'eventId':str(uuid4()),'violationType':'cell_phone',
                'confidence':.8,'relativeTimestampSeconds':2,'metadata':json.dumps({'episode':{'revision':1,'start':2,'last_observed':4}})}
         status, first=request('/api/Violations','POST',event,extra_headers=headers)
@@ -1429,7 +1429,7 @@ class CoreContracts(ExamFixture):
     def test_finalized_verdicts_and_reviewed_episodes_are_protected(self):
         _, session = self.start()
         sid, token = session["id"], self.students[0][1]
-        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        headers = {'X-Api-Key': AI_KEY}
         # Client observation must be untrusted (confidence 0, source client).
         client_evt = {"examSessionId": sid, "eventId": str(uuid4()), "violationType": "app_switched", "confidence": 1, "relativeTimestampSeconds": 0}
         status, client_obs = request("/api/Violations/report", "POST", client_evt, token)
@@ -1525,7 +1525,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual(upload_video(sid, 1, token, offset=600)[0], 400)
 
     def test_contextual_observations_do_not_block_acceptance_or_export(self):
-        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        headers = {'X-Api-Key': AI_KEY}
         _, s0 = self.start(0)
         sid0, tok0 = s0["id"], self.students[0][1]
         st, ai_ctx = request("/api/Violations", "POST", {
@@ -1591,7 +1591,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual((status, accepted1["integrityVerdict"]), (200, "Accepted"))
 
     def test_students_cannot_read_raw_observations_and_identity_coverage_updates(self):
-        headers = {'X-Api-Key': 'examguardian-integration-test-ai-key'}
+        headers = {'X-Api-Key': AI_KEY}
         _, session = self.start(0)
         sid, student_id, tok = session["id"], self.students[0][0], self.students[0][1]
         evt_id = str(uuid4())

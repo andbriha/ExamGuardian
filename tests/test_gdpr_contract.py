@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from uuid import uuid4
 
-from contract_client import request, upload_video
+from contract_client import AI_KEY, request, upload_video
 from exam_fixture import ExamFixture
 
 API = os.environ.get("EXAMGUARDIAN_TEST_API_CONTAINER", "")
@@ -122,7 +122,7 @@ class GdprContract(ExamFixture):
                 "eventId": event_id,
                 "metadata": json.dumps({"source": "ai", "detail": "internal"}),
             },
-            extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"},
+            extra_headers={"X-Api-Key": AI_KEY},
         )
         self.assertEqual(status, 201, violation)
 

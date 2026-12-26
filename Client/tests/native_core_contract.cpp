@@ -1,5 +1,6 @@
 #include <QGuiApplication>
 #include <QDebug>
+#include <QSet>
 #include <QSslConfiguration>
 #include <QSslCertificate>
 #include <QStandardPaths>
@@ -7,6 +8,7 @@
 #include <QJsonObject>
 #include <QTimer>
 #include <QTextStream>
+#include <QUrl>
 #include <QUuid>
 #include <cstdlib>
 #include "exam_viewmodel.h"
@@ -23,14 +25,22 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     const auto url=qEnvironmentVariable("EXAMGUARDIAN_TEST_URL");
     if (clientServerUrl() != url) return 2;
-    if (url == "https://127.0.0.1:55113") {
+    const QSet<int> protectedPorts{80, 443, 4200, 4321, 5000, 5432, 8000, 8080, 8081};
+    const int tlsPort = qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_TLS_PORT");
+    const QUrl parsed(url);
+    if (tlsPort >= 1024 && tlsPort <= 65535 && !protectedPorts.contains(tlsPort)
+        && url == QString("https://127.0.0.1:%1").arg(tlsPort)) {
         // Trust the disposable test CA only inside this harness process.
         const auto ca = QSslCertificate::fromPath(qEnvironmentVariable("EXAMGUARDIAN_TEST_CA"));
         if (ca.size() != 1) return 2;
         auto tls = QSslConfiguration::defaultConfiguration();
         tls.setCaCertificates(ca);
         QSslConfiguration::setDefaultConfiguration(tls);
-    } else if (url != "http://127.0.0.1:55111" && url != "http://host.docker.internal:55111") {
+    } else if (!(parsed.scheme() == "http"
+                 && (parsed.host() == "127.0.0.1" || parsed.host() == "host.docker.internal")
+                 && parsed.port() >= 1024 && parsed.port() <= 65535
+                 && !protectedPorts.contains(parsed.port())
+                 && parsed.path().isEmpty() && !parsed.hasQuery() && !parsed.hasFragment())) {
         return 2;
     }
     const auto login=qEnvironmentVariable("EXAMGUARDIAN_TEST_STUDENT_LOGIN");

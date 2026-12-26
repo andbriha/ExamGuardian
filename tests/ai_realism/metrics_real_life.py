@@ -199,8 +199,8 @@ def render_cohort_markdown(report: dict) -> str:
         "",
         "## Per-Student Story Breakdown",
         "",
-        "| Student | Role | Camera Rig | Gate (`Admitted / Tries / Time`) | Blocking / Context Alerts | Status |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Student | Role | Origins | Camera Rig | Gate (`Admitted / Tries / Time`) | Blocking / Context Alerts | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for s in report["students"]:
         rig = s["camera_rig"]
@@ -208,9 +208,10 @@ def render_cohort_markdown(report: dict) -> str:
         gt = s["gate"]
         gate_txt = f"{'Yes' if gt['admitted'] else 'Blocked'} / {gt['attempts_used']} / {gt['time_spent_sec']}s"
         al_types = ", ".join(sorted({c["type"] for c in s["emitted_cards"]})) or "none"
+        origins_txt = "+".join(s.get("origins_used") or ["procedural"])
         st = "PASS" if s["passed"] else f"FAIL ({'; '.join(s['failures'])})"
         lines.append(
-            f"| `{s['name']}` | `{s['role']}` | {rig_txt} | {gate_txt} | "
+            f"| `{s['name']}` | `{s['role']}` | `{origins_txt}` | {rig_txt} | {gate_txt} | "
             f"`{s['blocking_alert_count']}` / `{s['contextual_alert_count']}` (`{al_types}`) | **{st}** |"
         )
     lines.extend(["", "## Resolved input files", ""])
@@ -218,4 +219,17 @@ def render_cohort_markdown(report: dict) -> str:
         lines.append(f"- `{asset}` ({data['source']}) — `{data['file']}` — SHA-256 `{data['sha256']}`")
     if report.get("object_overlays"):
         lines.append("Scripted object overlays (synthetic) — " + ", ".join(report["object_overlays"]))
+    if report.get("by_asset_origin"):
+        lines.extend([
+            "",
+            "## Stratified by Asset Origin (Scientific Separation)",
+            "",
+            "| Origin Combination | Exam Duration (s) | Incident Recall | Emitted Cards |",
+            "| --- | --- | --- | --- |",
+        ])
+        for origin_key, block in report["by_asset_origin"].items():
+            ov = block["overall"]
+            lines.append(
+                f"| `{origin_key}` | `{block['total_duration_seconds']}` | `{ov['episode_recall']}` | `{ov['emitted_cards']}` |"
+            )
     return "\n".join(lines) + "\n"

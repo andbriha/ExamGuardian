@@ -4,12 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import tempfile
 import threading
-from unittest.mock import patch
 
 from .record_my_webcam import DEFAULT_OUT, SHOT_LIST
 
@@ -32,40 +29,51 @@ def verified_shots(folder: Path, persona: str) -> list[dict]:
 def evaluate(folder: Path, persona: str) -> dict:
     shots = verified_shots(folder, persona)
     # Import the model runtime only after validating all six recordings.
-    from .run_real_dataset_eval import _sample_video_1hz, _emitted_types_for_session
-    from ..runner import BenchmarkModels
+    from .run_real_dataset_eval import _sample_video_1hz
+    from ..runtime import BenchmarkModels, inference_sandbox, read_outbox_episodes
     from ..perturbations import encode_jpeg_bytes
-    from core import outbox
     from core.recording_review import inspect_clip
     from core.video.pipeline import process_frame
 
-    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, INFERENCE_IMAGES_PATH=tmp), \
-            patch.object(outbox, "STATE_PATH", Path(tmp) / "observations.sqlite3"):
-        refs = Path(tmp) / "references"
-        refs.mkdir()
-        (refs / "webcam_reference.jpg").write_bytes((folder / shots[0]["file"]).read_bytes())
-        models = BenchmarkModels(backend="real")
-        try:
-            # Maintain one continuous timeline so short actions retain the neutral baseline.
-            context = dict(referenceId="webcam_reference", flagHeadMovement=True, allowedObjects=[])
-            ts = 0
-            for shot in shots[1:-1]:
-                frames = _sample_video_1hz(folder / shot["file"])
-                if len(frames) != int(shot["seconds"]):
-                    raise ValueError(f"Unexpected duration for {shot['file']}")
-                shot["start"] = ts
-                for frame in frames:
-                    process_frame(encode_jpeg_bytes(frame, quality=88), context, 9101, ts,
-                                  models.liveness, models.detector, models.identity, models.faces_pool,
-                                  sample_interval=1, virtual_now=9_000_000.0 + ts)
-                    ts += 1
-            desk = shots[-1]
-            review = inspect_clip(folder / desk["file"], desk["seconds"], models.liveness,
-                                  threading.Event(), desk_detector=models.detector)
-            return dict(source="guided_webcam", shots=shots, face_events=_emitted_types_for_session(9101),
-                        desk_review=review, sampling_hz=1)
-        finally:
-            models.close()
+    with inference_sandbox() as sandbox, BenchmarkModels(backend="real") as models:
+        (sandbox.references_dir / "webcam_reference.jpg").write_bytes((folder / shots[0]["file"]).read_bytes())
+        # Maintain one continuous timeline so short actions retain the neutral baseline.
+        context = dict(referenceId="webcam_reference", flagHeadMovement=True, allowedObjects=[])
+        ts = 0
+        for shot in shots[1:-1]:
+            frames = _sample_video_1hz(folder / shot["file"])
+            if len(frames) != int(shot["seconds"]):
+                raise ValueError(f"Unexpected duration for {shot['file']}")
+            shot["start"] = ts
+            for frame in frames:
+                process_frame(
+                    encode_jpeg_bytes(frame, quality=88),
+                    context,
+                    9101,
+                    ts,
+                    models.liveness,
+                    models.detector,
+                    models.identity,
+                    models.faces_pool,
+                    sample_interval=1,
+                    virtual_now=9_000_000.0 + ts,
+                )
+                ts += 1
+        desk = shots[-1]
+        review = inspect_clip(
+            folder / desk["file"],
+            desk["seconds"],
+            models.liveness,
+            threading.Event(),
+            desk_detector=models.detector,
+        )
+        return dict(
+            source="guided_webcam",
+            shots=shots,
+            face_events=read_outbox_episodes(9101),
+            desk_review=review,
+            sampling_hz=1,
+        )
 
 
 def main() -> None:

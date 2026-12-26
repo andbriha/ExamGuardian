@@ -4,15 +4,15 @@ from pathlib import Path
 import sys
 import unittest
 from uuid import uuid4
-from contract_client import URL, KEY, request
+from contract_client import AI_KEY, JWT_AUDIENCE, JWT_ISSUER, URL, is_disposable_contract_env, request
 
-if URL != 'http://127.0.0.1:55111' or not KEY:
+if not is_disposable_contract_env():
     raise RuntimeError('Only the disposable contract API is supported')
 os.environ.update(
     CORE_API_URL=URL + '/api/violations',
     JWT_JWKS_URL=URL + '/.well-known/jwks.json',
-    JWT__ISSUER='ExamGuardianTest', JWT__AUDIENCE='ExamGuardianTestClient',
-    AI_API_KEY='examguardian-integration-test-ai-key',
+    JWT__ISSUER=JWT_ISSUER, JWT__AUDIENCE=JWT_AUDIENCE,
+    AI_API_KEY=AI_KEY,
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Inference'))
 from api.auth import get_current_user

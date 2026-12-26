@@ -29,7 +29,7 @@ Inference/venv/Scripts/python -m tests.ai_realism.runner --backend real --suite 
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.run_real_dataset_eval
 Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
 ```
-The regression set combines repeated webcam footage, spliced video, a phone photo pasted into a scene, a panned laptop photograph and edited audio. Read the source column and extra events in `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`. A pass confirms the scripted condition. It does not measure classroom accuracy. Verify usage rights for each source before redistribution.
+The mixed-media regression set fetches SHA-256-verified media into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git), registers clips via `catalog_overlay.json` (preserving true `origin:public_cc0` / `origin:composited` attribution without duplicate alias files), combines repeated and spliced webcam footage, a phone photo pasted into a scene, a panned laptop photograph and edited audio, and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`. Read the `origin` and `source` columns and extra events before interpreting results. A pass confirms the scripted condition and does not measure classroom accuracy. Verify usage rights for each source before redistribution.
 
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash

@@ -86,8 +86,7 @@ def process_memory(container):
         "threads": fields["Threads"]}
 
 
-@unittest.skipUnless(core.URL == "http://127.0.0.1:55111" and core.KEY and
-                     AI == "http://127.0.0.1:55112", "Requires disposable API and AI")
+@unittest.skipUnless(core.is_disposable_ai_contract_env(), "Requires disposable API and AI")
 class ConcurrentStudents(unittest.TestCase):
     def test_parallel_attempts(self):
         cohorts = int(os.environ.get("EXAMGUARDIAN_TEST_COHORTS", "1"))
