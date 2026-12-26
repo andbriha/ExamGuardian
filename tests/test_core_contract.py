@@ -1232,6 +1232,30 @@ class CoreContracts(ExamFixture):
             journal = request(f"/api/video/{sid}/timeline/questions", token=self.teacher)[1]
             self.assertEqual(journal["lateAnswers"], [])
 
+    def test_stale_submit_does_not_consume_late_review(self):
+        status, self.exam = request("/api/Exams", "POST", dict(
+            title="Ordered late answers", durationMinutes=10, recordQuestionActivity=True,
+            questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)]), self.teacher)
+        self.assertEqual(status, 201)
+        qid = str(self.exam["questions"][0]["id"])
+        token = self.students[0][1]
+        status, session = self.start(supportsRecordingOptions=True, supportsAnswerRevisions=True)
+        self.assertEqual(status, 200, session)
+        sid = session["id"]
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {qid: 0}, token,
+                                 extra_headers={"X-Answer-Revision": "2"})[0], 200)
+        self.execute_fixture_sql(f'UPDATE "Sessions" SET "DeadlineUtc"=NOW() WHERE "Id"={int(sid)}')
+        post = f"/api/Exams/{self.exam['id']}/submit"
+        journal = f"/api/video/{sid}/timeline/questions"
+        for revision in (1, 2, None, 3):
+            body = dict(sessionId=sid, answers={qid: 1}, editTimes={qid: 0}, answerRevision=revision)
+            status, result = request(post, "POST", body, token)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["score"], 100)
+            self.assertEqual(result["session"]["answerRevision"], 2)
+            self.assertEqual(len(request(journal, token=self.teacher)[1]["lateAnswers"]),
+                             1 if revision == 3 else 0)
+
     def test_late_answer_requires_a_single_teacher_decision(self):
         body = dict(title="Late answer", durationMinutes=10, recordQuestionActivity=True,
                     questions=[dict(text="Pick A", options=["A", "B"], correctIndex=0)])

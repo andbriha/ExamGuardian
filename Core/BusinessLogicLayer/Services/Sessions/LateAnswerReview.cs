@@ -33,6 +33,12 @@ public static class LateAnswerReview
         var receivedAt = DateTime.UtcNow;
         if (receivedAt < s.EndTime.Value || receivedAt - s.EndTime.Value > ReviewWindow) return;
 
+        // An older in-flight submit cannot consume the review window for a newer offline edit.
+        // Never advance the graded revision or infer an edit time from this counter.
+        if (s.AnswerRevision is long current &&
+            (dto.AnswerRevision is null or <= 0 or > 9007199254740991L || dto.AnswerRevision < current ||
+             (dto.AnswerRevision == current && !AnswerOrdering.MatchesSnapshot(s, dto.Answers)))) return;
+
         // Seal even an unchanged first submission before returning the score.
         // An automatic deadline sweep must never consume this opportunity.
         s.LateAnswersJson = "[]";

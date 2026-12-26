@@ -122,6 +122,10 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             }
         }
         session.LastSeenAt = now;
+        // Once negotiated, a resumed client must keep ordering its writes.
+        if (dto.SupportsAnswerRevisions) session.AnswerRevision ??= 0;
+        else if (session.AnswerRevision.HasValue)
+            throw new InvalidOperationException("Update the student app to resume this attempt.");
         session.ActiveClientId = Guid.NewGuid().ToString("N");
         session.EvidenceClientId ??= Guid.NewGuid().ToString("N");
         // Once bypassed, a resumed attempt remains marked even after a normal verification.
@@ -176,7 +180,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         return session;
     }
 
-    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, JsonElement> answers, string clientId)
+    public async Task<ExamSessionDto> SaveAnswersAsync(Guid studentId, int sessionId, Dictionary<int, JsonElement> answers, string clientId, long? revision)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{sessionId})");
@@ -185,6 +189,8 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (s.IsFinished || DateTime.UtcNow >= (s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes)))
             throw new InvalidOperationException("The session no longer accepts answers.");
         SessionGrading.ValidateAnswers(SessionSnapshot.Questions(s.ExamSnapshotJson), answers);
+        if (!AnswerOrdering.Advance(s, revision, answers))
+            return s.ToDto(includeWritten: true, forExaminer: false);
         QuestionJournal.SaveAnswers(s, answers);
         var now = DateTime.UtcNow;
         ExtraTime.RecordContact(s, now);
@@ -242,6 +248,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             await tx.CommitAsync();
             return s.ToDto(includeWritten: true, forExaminer: false);
         }
+        if (!timedOut) AnswerOrdering.Advance(s, dto.AnswerRevision, dto.Answers);
         SessionGrading.Grade(s, dto.Answers, timedOut);
         s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
         s.EndTime = timedOut ? deadline : DateTime.UtcNow;

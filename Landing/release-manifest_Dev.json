@@ -3,11 +3,11 @@
     "workingTreeModified":  true,
     "files":  [
                   {
-                      "sha256":  "EA2BA79CCBC310B9E257829F31148CE5B7C12E05B7B498509E360BBD58E4AC3A",
+                      "sha256":  "5BF6350967347F51BD7ADB26B731670C016BE39AC8125CB29C252FA037040D6F",
                       "path":  "ExamGuardian_Client_Dev.zip"
                   },
                   {
-                      "sha256":  "4973353AAE7CA709B499E8EBE41200F6C8D83442C0AABC4D426EEADBA1F37025",
+                      "sha256":  "A8D09162FF2EFD183140BB6223452421C981E7751EF53B141AD730DF809A9EF2",
                       "path":  "ExamGuardian_Setup_Dev.exe"
                   },
                   {
@@ -39,7 +39,7 @@
                       "path":  "client\\libwinpthread-1.dll"
                   },
                   {
-                      "sha256":  "0BC4E334C4C0CFE0E97AAFD6C9BB8F1068AA2E95110C80CACC3693633D7D8F69",
+                      "sha256":  "EDFF88C8F61AF1C0960C81252E18E275D0B94D97A43B83E1A1BEE2B1F15774BF",
                       "path":  "client\\Online_Proctoring_System_Client.exe"
                   },
                   {
@@ -5803,8 +5803,8 @@
                       "path":  "client\\translations\\qt_zh_TW.qm"
                   }
               ],
-    "builtUtc":  "2026-12-26T09:19:53.7429194Z",
-    "commit":  "16a8fda3a2b8d31c3db15cd47557a3be8f669b4d",
+    "builtUtc":  "2026-12-26T15:20:25.4105319Z",
+    "commit":  "ce6b53827b7ea4581193aa14936df2043dd070c1",
     "protocol":  4,
     "sources":  {
                     "src/media/frame_encoder.cpp":  "1C41D8B19200061D97C17AEE3BD12DC66F8127B40CAD617A4CD99E7CBEC26731",
@@ -5828,7 +5828,7 @@
                     "src/system/environment_detector.h":  "AABFB12C1B94988AC77A489E1E8CCFEB92C8782D233F68E1E5240682B1410A43",
                     "src/media/local_onnx_model.h":  "6240302CBA72BFD94858EAE32A0B186B9242E68C4CDDB877C33A56C2EBDC42AD",
                     "src/system/vm_windows.h":  "1FA7F8B84DF4EB0D0330C717E2C05033AAAA30DBB0EB6D2BBB1AA42C848B2AE8",
-                    "src/network/answer_sync.h":  "7161798BB84DC42228846CCD525C771EBB0CA73E75CFC892F3BE8AD05ED29EF3",
+                    "src/network/answer_sync.h":  "4BF2AE935A1DD2EB627E20596108A4BEBE952FD6548771D33DF424750BFE15DA",
                     "qml/screens/GazeCalibration.qml":  "A5A1EE5F81651965309010E5D6085AE1297C7FD808653049DF0FFF9F8896ED13",
                     "src/network/recordings/recording_recovery.cpp":  "F2F2003F6FE9D9BC098C8ED807CCAC58D39889BEBB3BAC541074D576C65D5F15",
                     "src/viewmodels/process_viewmodel.h":  "D83F1B3586484A5CC6268126D54E4C3C5B43A60AA7C6A28E01A3F87E991A701A",
@@ -5845,8 +5845,8 @@
                     "src/network/inference/inference_transport.h":  "C83E1F9578990DFBB6E3C6A93426986D5A8CC0545D08BFF6F5757C964094A0B3",
                     "src/media/exam_audio_session.h":  "CD5C1AE41C1C96A50129B7C527B095ADEC1B742DD09C6A152C6A2787C921ED46",
                     "qml/Main.qml":  "6135D4DDBDD714CBF1AEF58BB1610D8C727BA5D3045ABAF4AA21384105F7F946",
-                    "src/viewmodels/exam_viewmodel.cpp":  "4EBE22CE84EF99D8AF6E2A696F5EF7D024BFD8F2EB1AFB1B91EF923D907C8381",
-                    "src/network/answer_sync.cpp":  "06DD341BEDCEE88768056FAAF714D45B9E08662F934B23BC786A0022093CFBCB",
+                    "src/viewmodels/exam_viewmodel.cpp":  "00D05371D8671E6C122E44C442D318DA23C2B40BD024CCFCFF32335C7587B77E",
+                    "src/network/answer_sync.cpp":  "FF722717C1BDB184D0D2F372BF8AE9A0572D6CD8EA585CFD789971139D1A4413",
                     "src/network/server_connection_policy.h":  "C5779C3A31B6D736B6F4A59E1192142234A79C596ED31E2C29972DB133938408",
                     "qml/screens/CameraPreview.qml":  "69004585612B693DFEABFBBA7D8EF8F5BCE7E5FFFB3076871E717F4B53D20FAC",
                     "src/network/client_config.h":  "6645BC2A040B3BAAFF15F4B9FDF1E5D535F24CC05CDF116AB0836E27E8634E91",

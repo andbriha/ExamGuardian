@@ -72,6 +72,9 @@ jobs:
       - name: Isolated PostgreSQL/API contracts
         shell: pwsh
         run: ./tests/run-core-contracts.ps1 -ProductionEnvironment -InferencePython python
+      - name: Core and PostgreSQL crash recovery through Nginx without AI
+        shell: pwsh
+        run: ./tests/run-core-contracts.ps1 -ProductionEnvironment -RestartCore
   monitor:
     runs-on: ubuntu-latest
     defaults:

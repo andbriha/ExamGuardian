@@ -41,6 +41,7 @@ public class ExamSession
     public DateTime? LastOutageStartedAt { get; set; }
     public int LastOutageSeconds { get; set; }
     public string Status { get; set; } = "InProgress";
+    public long? AnswerRevision { get; set; }
     public string SavedAnswersJson { get; set; } = "{}";
     public string? LateAnswersJson { get; set; }
     public string? AnswerReceiptsJson { get; set; }

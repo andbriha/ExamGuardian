@@ -9,6 +9,7 @@
 #include <QCryptographicHash>
 #include "exam_viewmodel.h"
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QNetworkReply>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -34,7 +35,7 @@ ExamViewModel::ExamViewModel(QObject *parent)
     m_refreshTimer.setSingleShot(true);
     connect(&m_refreshTimer, &QTimer::timeout, this, &ExamViewModel::refreshAuthorization);
     connect(&m_auth, &AuthService::refreshDeferred, this, [this] {
-        if (!m_token.isEmpty()) m_refreshTimer.start(10000);
+        if (!m_token.isEmpty()) m_refreshTimer.start(8000 + QRandomGenerator::global()->bounded(4001));
     });
     connect(&m_auth, &AuthService::loginSucceeded,
             this, [this](const UserCredentials &creds) {
@@ -134,7 +135,7 @@ void ExamViewModel::loadExam() {
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"supportsAnswerRevisions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     if (m_consentAccepted) {
         body["consentAccepted"] = true;
         body["consentPolicyVersion"] = m_consentPolicyVersion;
@@ -172,7 +173,7 @@ void ExamViewModel::loadExam() {
         const auto path = directory + QString("/answers_%1.json").arg(m_sessionId);
         const auto answers = session["savedAnswers"].toObject();
         const int activeSession = m_durationSeconds > 0 ? m_sessionId : 0;
-        m_savedAnswers = m_answerSync.begin(activeSession, path, answers);
+        m_savedAnswers = m_answerSync.begin(activeSession, path, answers, session["answerRevision"].toInteger(-1));
         emit sessionIdChanged(m_sessionId);
         emit attemptReady(m_sessionId,m_attemptToken,m_evidenceToken);
         QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
@@ -221,6 +222,7 @@ void ExamViewModel::heartbeat() {
         const bool finished = status == 200 && body["isFinished"].toBool();
         if (!m_submitted && attempt == m_attemptToken && (finished || status == 403 || status == 409)) {
             m_submitted = true;
+            m_answerSync.stop();
             emit sessionTerminated();
         }
         reply->deleteLater();
@@ -245,6 +247,8 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     QJsonObject body;
     body["sessionId"] = m_sessionId;
     body["answers"] = answersJson;
+    const auto revision = m_answerSync.prepareSubmission(answersJson);
+    if (revision >= 0) body["answerRevision"] = revision;
     if (m_disconnectPolicy == "Lenient" && !m_extended && durationSeconds() <= 0)
         body["requestExtraTime"] = true;
     if (m_disconnectPolicy == "Balanced" && m_recordQuestionActivity && !m_editTimes.isEmpty())
@@ -309,6 +313,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
         } else {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403) {
                 m_submitted = true;
+                m_answerSync.stop();
                 emit sessionTerminated();
             } else {
                 const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

@@ -1,4 +1,4 @@
-param([switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
+param([switch]$RestartCore, [switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
       [switch]$TwoStudents, [ValidateRange(2,30)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
@@ -9,6 +9,9 @@ param([switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, 
 $ErrorActionPreference='Stop'
 if ($NativeOnly -and (!$env:EXAMGUARDIAN_NATIVE_CLIENT -or $Students -or $TwoStudents -or $PaperActivity -or $RestartInference)) {
     throw 'Use -NativeOnly with EXAMGUARDIAN_NATIVE_CLIENT and without cohort options.'
+}
+if ($RestartCore -and (!$ProductionEnvironment -or $DevelopmentTools -or $NativeOnly -or $Students -or $TwoStudents -or $RestartInference -or $PaperActivity)) {
+    throw 'Run -RestartCore separately with -ProductionEnvironment.'
 }
 $protectedPorts=@(4200,4321,5000,5432,8000,8080,8081)
 if (($protectedPorts -contains $ApiPort) -or ($protectedPorts -contains $AiPort) -or ($ApiPort -eq $AiPort)) {
@@ -56,6 +59,8 @@ $api="examguardian-contract-api-$suffix"
 $ai="examguardian-contract-ai-$suffix"
 $images="examguardian-contract-images-$suffix"
 $recordings="examguardian-contract-recordings-$suffix"
+$pgData = "examguardian-contract-pgdata-$suffix"
+$dbStorage = if ($RestartCore) { @('-v', "${pgData}:/var/lib/postgresql/data") } else { @('--tmpfs', '/var/lib/postgresql/data') }
 $media=Join-Path ([IO.Path]::GetTempPath()) "examguardian-contract-$suffix"
 New-Item -ItemType Directory -Path $media | Out-Null
 function Check-Exit([string]$operation) { if ($LASTEXITCODE -ne 0) { throw "$operation failed." } }
@@ -63,7 +68,7 @@ try {
     $devFlag=if($DevelopmentTools){'true'}else{'false'}
     docker build --build-arg "EnableDevelopmentTools=$devFlag" -t examguardian-core-contract:local (Join-Path $root 'Core'); Check-Exit 'API build'
     docker network create $network | Out-Null; Check-Exit 'Test network'
-    docker run -d --name $db --network $network --network-alias db --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=tester -e POSTGRES_PASSWORD=examguardian-test-only -e POSTGRES_DB=examguardian_test postgres:16-alpine | Out-Null; Check-Exit 'Test database'
+    docker run -d --name $db --network $network --network-alias db @dbStorage -e POSTGRES_USER=tester -e POSTGRES_PASSWORD=examguardian-test-only -e POSTGRES_DB=examguardian_test postgres:16-alpine | Out-Null; Check-Exit 'Test database'
     $ready=$false
     for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
     if (!$ready) {throw 'Test database not ready.'}
@@ -116,6 +121,11 @@ try {
     $env:EXAMGUARDIAN_TEST_DB_CONTAINER=$db
     $env:EXAMGUARDIAN_TEST_API_CONTAINER=$api
     $env:EXAMGUARDIAN_TEST_VIDEO=Join-Path $media 'contract.mp4'
+    if ($RestartCore) {
+        & $PythonExecutable (Join-Path $PSScriptRoot 'test_core_restart.py')
+        Check-Exit 'Core and PostgreSQL recovery without AI'
+        return
+    }
     if ($TwoStudents) {
         $source = Join-Path $root 'Inference'
         $mounts = @('-v', "${recordings}:/app/recordings:ro", '-e', 'RECORDING_REVIEW_PATH=/app/recordings')
@@ -180,6 +190,7 @@ try {
     if (!$KeepEnvironment) {
         if ($TwoStudents) { docker rm --force $ai 2>$null | Out-Null }
         docker rm --force $api $db 2>$null | Out-Null
+        if ($RestartCore) { docker volume rm $pgData 2>$null | Out-Null }
         if ($TwoStudents) { docker volume rm $images $recordings 2>$null | Out-Null }
         docker network rm $network 2>$null | Out-Null
         if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
