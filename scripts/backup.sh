@@ -105,7 +105,9 @@ if [ -e "$TARGET" ]; then
   echo "Choose a new empty backup directory: $TARGET" >&2
   exit 1
 fi
+umask 077
 mkdir -p "$TARGET"
+chmod 700 "$TARGET"
 
 COMPOSE_ARGS=()
 if [ -n "$PROJECT_NAME" ]; then

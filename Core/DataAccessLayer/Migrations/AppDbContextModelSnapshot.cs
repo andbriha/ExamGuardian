@@ -51,6 +51,28 @@ namespace DataAccessLayer.Migrations
                     b.ToTable("AuthSessions");
                 });
 
+            modelBuilder.Entity("DataAccessLayer.Entities.ConsumedAdmission", b =>
+                {
+                    b.Property<string>("AdmissionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ExamId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AdmissionId");
+
+                    b.HasIndex("StudentId", "ExamId");
+
+                    b.ToTable("ConsumedAdmissions");
+                });
+
             modelBuilder.Entity("DataAccessLayer.Entities.DataAccessLog", b =>
                 {
                     b.Property<long>("Id")

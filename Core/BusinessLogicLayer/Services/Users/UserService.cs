@@ -33,8 +33,8 @@ public class UserService : IUserService
 
     public async Task<UserDto> CreateAsync(CreateUserDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.FullName) || dto.FullName.Length > 150 || string.IsNullOrWhiteSpace(dto.Login) || !System.Text.RegularExpressions.Regex.IsMatch(dto.Login ?? "", @"^[a-zA-Z0-9._-]{3,100}$") || string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 12)
-            throw new InvalidOperationException("Name, a safe login and password of at least 12 characters are required.");
+        if (string.IsNullOrWhiteSpace(dto.FullName) || dto.FullName.Length > 150 || string.IsNullOrWhiteSpace(dto.Login) || !System.Text.RegularExpressions.Regex.IsMatch(dto.Login ?? "", @"^[a-zA-Z0-9._-]{3,100}$") || string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 12 || System.Text.Encoding.UTF8.GetByteCount(dto.Password) > 72)
+            throw new InvalidOperationException("Name, a safe login and password of 12–72 bytes are required.");
         var existing = await _users.GetByLoginAsync(dto.Login!);
         if (existing is not null)
             throw new InvalidOperationException(

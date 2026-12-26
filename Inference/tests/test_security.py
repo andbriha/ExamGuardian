@@ -84,7 +84,7 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         # These tests exercise the security/state protocol independently of model accuracy.
         deps = types.ModuleType("api.deps")
-        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "analysis_slot", "verification_slot", "audio_slot"]:
+        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "live_busy"]:
             setattr(deps,name,lambda: None)
         sys.modules["api.deps"] = deps
         cls.routes = importlib.import_module("api.routes.verify_session")
@@ -432,5 +432,27 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         with closing(sqlite3.connect(os.environ["VERIFICATION_STATE_PATH"])) as db:
             rows = db.execute("SELECT id FROM challenges WHERE student=? AND used=0", (user["id"],)).fetchall()
         self.assertEqual([r[0] for r in rows], [second["challenge_id"]])
+
+    async def test_request_challenge_rate_limit_blocks_flood_and_cleans_targeted_frames(self):
+        user = {"id": str(uuid4()), "sid": str(uuid4()), "login": "flood_test"}
+        async def _open_window(_exam_id, _student_id):
+            return {"open": True, "start": 0}
+
+        with patch.object(self.routes, "check_window", side_effect=_open_window), \
+             patch.object(self.routes, "get_phoneme_analyzer", return_value=types.SimpleNamespace(available=False)), \
+             patch.dict(os.environ, {"VERIFICATION_CHALLENGE_LIMIT": "3", "VERIFICATION_CHALLENGE_WINDOW_SECONDS": "10"}):
+            self.routes._challenge_history.pop(user["id"], None)
+            for _ in range(3):
+                issued = await self.routes.request_challenge(exam_id=9, user_info=user, client_protocol=4)
+                self.assertIn("challenge_id", issued)
+            with self.assertRaises(HTTPException) as throttled:
+                await self.routes.request_challenge(exam_id=9, user_info=user, client_protocol=4)
+            self.assertEqual(throttled.exception.status_code, 429)
+
+    def test_openapi_docs_disabled_by_default(self):
+        import api.main as api_main
+        self.assertIsNone(api_main.app.docs_url)
+        self.assertIsNone(api_main.app.redoc_url)
+        self.assertIsNone(api_main.app.openapi_url)
 
 if __name__ == "__main__": unittest.main(verbosity=2)

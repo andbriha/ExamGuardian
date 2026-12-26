@@ -39,6 +39,7 @@ with state_connection(STATE_PATH, timeout=5) as db:
     db.execute(
         "CREATE TABLE IF NOT EXISTS challenge_frames (challenge TEXT, hash TEXT, PRIMARY KEY(challenge, hash))"
     )
+    db.execute("CREATE INDEX IF NOT EXISTS idx_challenge_frames_challenge ON challenge_frames(challenge)")
 
 
 def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_session=None):
@@ -54,12 +55,13 @@ def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_sessio
         expired = db.execute("SELECT id FROM challenges WHERE expires < ?", (time.time() - 300,)).fetchall()
         for (old_id,) in expired:
             (references / (old_id + ".jpg")).unlink(missing_ok=True)
+            db.execute("DELETE FROM challenge_frames WHERE challenge=?", (old_id,))
         db.execute("DELETE FROM challenges WHERE expires < ?", (time.time() - 300,))
         prior = db.execute("SELECT id FROM challenges WHERE student=? AND used=0", (student_id,)).fetchall()
         for (old_id,) in prior:
             (references / (old_id + ".jpg")).unlink(missing_ok=True)
+            db.execute("DELETE FROM challenge_frames WHERE challenge=?", (old_id,))
         db.execute("DELETE FROM challenges WHERE student=? AND used=0", (student_id,))
-        db.execute("DELETE FROM challenge_frames WHERE challenge NOT IN (SELECT id FROM challenges)")
         db.execute(
             "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase,lobby_start,login_session) VALUES (?,?,?,?,?,?,?,?,?)",
             (challenge_id, student_id, exam_id, task, expires, json.dumps(sequence), phrase, lobby_start, login_session),

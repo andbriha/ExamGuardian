@@ -53,6 +53,8 @@ def validate(settings, flavor):
             raise ValueError(f'Configure {key} in .env.{flavor}.')
     if len(settings['JWT__KEY']) < 32:
         raise ValueError('JWT__KEY must contain at least 32 characters.')
+    if len(settings['AiService__ApiKey']) < 32:
+        raise ValueError('AiService__ApiKey must contain at least 32 characters.')
     if flavor == 'production':
         origin = urlparse(settings.get('PUBLIC_ORIGIN', ''))
         if origin.scheme != 'https' or not origin.hostname or origin.hostname == 'exam.example.org':

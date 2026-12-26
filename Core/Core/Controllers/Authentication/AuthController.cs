@@ -82,10 +82,18 @@ public class AuthController : ControllerBase
         return NoContent();
     }
     private bool SameOriginRequest() {
-        if (Request.Headers["Sec-Fetch-Site"] == "cross-site") return false;
+        var fetchSite = Request.Headers["Sec-Fetch-Site"].ToString();
+        if (!string.IsNullOrEmpty(fetchSite) && fetchSite is not ("same-origin" or "none"))
+            return false;
         var origin = Request.Headers.Origin.ToString();
-        return origin.Length == 0 || (Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
-            uri.Authority.Equals(Request.Host.Value, StringComparison.OrdinalIgnoreCase) && uri.Scheme == Request.Scheme);
+        if (origin.Length > 0)
+            return Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                uri.Authority.Equals(Request.Host.Value, StringComparison.OrdinalIgnoreCase) && uri.Scheme == Request.Scheme;
+        var referer = Request.Headers.Referer.ToString();
+        if (referer.Length > 0)
+            return Uri.TryCreate(referer, UriKind.Absolute, out var refUri) &&
+                refUri.Authority.Equals(Request.Host.Value, StringComparison.OrdinalIgnoreCase) && refUri.Scheme == Request.Scheme;
+        return true;
     }
 
     private void SetRefreshTokenCookie(string refreshToken)

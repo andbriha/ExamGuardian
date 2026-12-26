@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Core.Controllers.Reports;
 
 [ApiController, Authorize(Roles = SystemRoles.Examiner)]
-public class GradeExportsController(SessionAccess access, GradeExportService exports) : ControllerBase
+public class GradeExportsController(SessionAccess access, RosterAccess roster, GradeExportService exports) : ControllerBase
 {
     [HttpGet("api/grade-exports")]
     public async Task<IActionResult> Catalog()
@@ -20,6 +20,7 @@ public class GradeExportsController(SessionAccess access, GradeExportService exp
         if (!await access.OwnsExamAsync(User, examId)) return NotFound();
         if (!Request.Query.ContainsKey("group")) return BadRequest(new { message = "Select a group to export." });
         group ??= "";
+        if (!await roster.CanGroup(SessionAccess.UserId(User), group)) return NotFound();
         var latest = (await exports.Latest(User, examId)).Where(r => r.Group == group).ToList();
         var rows = latest.Where(r => GradeExportService.BlockReason(r) is null).ToList();
         if (rows.Count == 0) return Conflict(new { message = latest.Count == 0 ? "No one in this group has attempted this exam." :

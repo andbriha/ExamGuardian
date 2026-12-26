@@ -814,7 +814,9 @@ class CoreContracts(ExamFixture):
         self.assertEqual(status, 200, session)
         sid = session["id"]
         self.assertEqual(session["environmentOverrides"], ["displays", "vm"])
-        history = json.loads(session["integrityHistoryJson"] or "[]")
+        self.assertIsNone(session["integrityHistoryJson"])
+        _, teacher_session = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        history = json.loads(teacher_session["integrityHistoryJson"] or "[]")
         self.assertTrue(any(e.get("verdict") == "EnvironmentOverrideActive" for e in history))
 
         self.assertEqual(request(f"{base}/{student_id}", "DELETE", token=self.teacher)[0], 204)
