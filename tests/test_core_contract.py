@@ -619,7 +619,8 @@ class CoreContracts(ExamFixture):
         status, auth = request("/api/Auth/login", "POST", {"login":login, "password":password})
         self.assertEqual(status, 200)
         second = auth["response"]["accessToken"]
-        body = {"examId":self.exam["id"], "admissionToken":self.admission()}
+        body = {"examId": self.exam["id"], "admissionToken": self.admission(),
+                "consentAccepted": True, "consentPolicyVersion": "2026-12-v2"}
         def start(token):
             return request("/api/ExamSessions/start", "POST", body, token, capabilities=False)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -640,10 +641,15 @@ class CoreContracts(ExamFixture):
         _, appeal = request(path+"/interruption",token=self.teacher)
         decision = {"allow":True,"notes":"Device checked","at":appeal["at"]}
         self.assertEqual(request(path+"/interruption/decision","POST",decision,self.teacher)[0], 200)
+        # Approval never revives an already consumed identity verification.
+        self.assertEqual(start(waiting)[0], 409)
+        body["admissionToken"] = self.admission()
         self.assertEqual(start(active)[0], 409)
+        body["admissionToken"] = self.admission()
         status, resumed = start(waiting)
         self.assertEqual(status, 200)
         self.assertEqual(resumed["id"], session["id"])
+        body["admissionToken"] = self.admission()
         self.assertEqual(start(waiting)[0], 409)
         self.assertEqual(heartbeat(active), 403)
 

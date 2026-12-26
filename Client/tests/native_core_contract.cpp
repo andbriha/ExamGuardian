@@ -1,5 +1,7 @@
 #include <QGuiApplication>
 #include <QDebug>
+#include <QSslConfiguration>
+#include <QSslCertificate>
 #include <QStandardPaths>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,7 +22,17 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationName("NativeContract-" + run.toString(QUuid::WithoutBraces));
     QStandardPaths::setTestModeEnabled(true);
     const auto url=qEnvironmentVariable("EXAMGUARDIAN_TEST_URL");
-    if ((url!="http://127.0.0.1:55111" && url!="http://host.docker.internal:55111") || clientServerUrl()!=url) return 2;
+    if (clientServerUrl() != url) return 2;
+    if (url == "https://127.0.0.1:55113") {
+        // Trust the disposable test CA only inside this harness process.
+        const auto ca = QSslCertificate::fromPath(qEnvironmentVariable("EXAMGUARDIAN_TEST_CA"));
+        if (ca.size() != 1) return 2;
+        auto tls = QSslConfiguration::defaultConfiguration();
+        tls.setCaCertificates(ca);
+        QSslConfiguration::setDefaultConfiguration(tls);
+    } else if (url != "http://127.0.0.1:55111" && url != "http://host.docker.internal:55111") {
+        return 2;
+    }
     const auto login=qEnvironmentVariable("EXAMGUARDIAN_TEST_STUDENT_LOGIN");
     if (!login.startsWith("test_")) return 2;
     const auto answers=QJsonDocument::fromJson(qgetenv("EXAMGUARDIAN_TEST_ANSWERS")).object().toVariantMap();
@@ -29,10 +41,11 @@ int main(int argc, char **argv) {
     if (answers.isEmpty() || expectedDuration<=0) return 2;
     ExamViewModel vm;
     int score=-1;
-    QObject::connect(&vm,&ExamViewModel::loginFailed,&app,[&](const QString &message) { qWarning().noquote()<<message; app.exit(1); });
-    QObject::connect(&vm,&ExamViewModel::examLoadFailed,&app,[&](const QString &message) { qWarning().noquote()<<message; app.exit(1); });
+    QObject::connect(&vm,&ExamViewModel::loginFailed,&app,[&](const QString &message) { QTextStream(stderr) << message << Qt::endl; app.exit(1); });
+    QObject::connect(&vm,&ExamViewModel::examLoadFailed,&app,[&](const QString &message) { QTextStream(stderr) << message << Qt::endl; app.exit(1); });
     QObject::connect(&vm,&ExamViewModel::loginSucceeded,&app,[&] {
         vm.selectExam(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_EXAM_ID"));
+        vm.acceptConsent(QStringLiteral("2026-12-v2"));
         vm.setAdmissionToken(qEnvironmentVariable("EXAMGUARDIAN_TEST_ADMISSION"));
         if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "resume") {
             vm.requestResume(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_SESSION"), "Power outage", QUrl());

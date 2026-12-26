@@ -1,6 +1,6 @@
-"""Download, SHA-256-verify, and slice an open-licensed real-world mini-dataset (0 MB in Git).
+"""Download, SHA-256-verify, and slice a mixed-source regression dataset (0 MB in Git).
 
-Sources (all permissive open licenses, cached locally under `.cache/ai_realism/`):
+Sources (check individual terms before reuse, cached locally under `.cache/ai_realism/`):
   - Intel IoT DevKit Sample Videos (CC-BY-4.0):
       * head-pose-face-detection-female.mp4 (real woman at desk: frontal, yaw turns, pitch)
       * head-pose-face-detection-male.mp4   (real man at desk: frontal, downward pitch, exit)
@@ -78,7 +78,7 @@ RAW_SOURCES: list[dict[str, str]] = [
         "filename": "imagenet_cellphone.jpg",
         "url": "https://raw.githubusercontent.com/EliSchwartz/imagenet-sample-images/master/n02992529_cellular_telephone.JPEG",
         "sha256": "279970ed850f3936d0fe553b380adc4637a7caafbd7821b146cecaf0be404be6",
-        "license": "MIT / ImageNet sample curation",
+        "license": "ImageNet sample, verify image rights separately",
     },
 ]
 
@@ -275,7 +275,7 @@ def build_real_mini_dataset(
         "real_face_honest_p01.mp4": "face_honest_frontal_p01.mp4",
         "real_face_impostor_p02.mp4": "face_impostor_p02.mp4",
         "real_face_head_turn_p01.mp4": "face_looking_away_p01.mp4",
-        "real_face_looking_down_p02.mp4": "face_looking_down_p01.mp4",
+        "real_face_looking_down_p02.mp4": "face_looking_down_p02.mp4",
         "real_face_missing.mp4": "face_missing_empty_chair.mp4",
         "real_two_people.mp4": "face_second_person_p01.mp4",
         "real_face_with_phone_p01.mp4": "face_phone_peek_p01.mp4",

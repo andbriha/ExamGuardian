@@ -101,7 +101,7 @@ Core divides earned points by total possible points, multiplies by 100 and round
 | Record an integrity verdict | `POST /api/ExamSessions/{id}/review` |
 | Export student personal data (DSAR) | `GET /api/Students/{id}/personal-data-export` |
 | Remove student reference photo | `DELETE /api/Students/{id}/photo` |
-| Anonymize student and purge media (admin) | `POST /api/Students/{id}/anonymize` |
+| De-identify account and delete media (roster administrator) | `POST /api/Students/{id}/anonymize` |
 | Query personal-data access audit log (admin) | `GET /api/privacy/audit` |
 
 See [GDPR / DSGVO & EU AI Act](/docs/gdpr-compliance) for the legal compliance matrix, [delivery and recovery](/docs/08-runtime-view) for timing and coverage rules and [Run an exam](/guide) for grade export and QTI import.

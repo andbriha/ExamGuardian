@@ -34,6 +34,7 @@ class NginxHardeningTests(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix="examguardian-nginx-harden-")
         root = pathlib.Path(cls.directory.name)
+        cls.addClassCleanup(cls.directory.cleanup)
         cls.root = root
         cls.name = "examguardian-nginx-harden-" + uuid4().hex[:8]
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -76,7 +77,6 @@ class NginxHardeningTests(unittest.TestCase):
         cls.addClassCleanup(
             lambda: subprocess.run(["docker", "rm", "--force", cls.name], stdout=subprocess.DEVNULL, check=False)
         )
-        cls.addClassCleanup(cls.directory.cleanup)
         for _ in range(30):
             try:
                 conn = http.client.HTTPConnection("localhost", HTTP_PORT, timeout=1)

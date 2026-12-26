@@ -77,6 +77,12 @@ Run tests against disposable data. The command examples assume a local checkout 
 | Monitor | `npm ci` then `npm test -- --watch=false` from `monitor/` | Component state, timeline selection and decisions |
 | Documentation | `npm ci` then `npm run check:docs` from `web-site/` | Mermaid syntax, static build and local links |
 
+### Test the Qt client against Core
+
+Build the `native_core_contract` target with Qt tests enabled. Put its absolute executable path in `EXAMGUARDIAN_NATIVE_CLIENT` and make the Qt libraries available on your path. Install the Python packages in `tests/requirements.txt` and `Inference/requirements-test.txt`. Run `pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment` from the repository root.
+
+The runner starts an isolated PostgreSQL database and API. The Qt test process trusts a short-lived test certificate for a local HTTPS listener on port 55113. The test covers consent, saved answers, refresh after an outage, expiry and approved recovery. It uses test admission tokens and runs without cameras or the interactive exam screens. Add `-NativeOnly` to run just the Qt scenarios. Unset `EXAMGUARDIAN_NATIVE_CLIENT` to run only the API contracts.
+
 ## Check cross-component changes
 
 A new field may need updates to the exam builder, Core validation, the frozen attempt snapshot, Qt display and the teacher report. Compare the field in an existing attempt and a new one. Verify behavior with an older client or a missing field before relying on a new default.

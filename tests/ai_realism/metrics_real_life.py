@@ -10,6 +10,12 @@ CONTEXTUAL_TYPES = frozenset({
     "looking_away_left",
     "looking_away_right",
     "looking_down",
+    "looking_away",
+    "app_switched",
+    "environment_restored",
+    "recording_resumed",
+    "spoofed_process",
+    "background_noise",
 })
 
 
@@ -174,6 +180,9 @@ def render_cohort_markdown(report: dict) -> str:
         "",
         "## Real-Life Operational Proctoring Metrics",
         "",
+        "Simulation only. Gate outcomes use controlled pose and identity responses even with real model weights. "
+        "Review time is an estimate. Each student story runs sequentially.",
+        "",
         "| Operational Dimension | Metric | Measured Value | Target / Interpretation |",
         "| --- | --- | --- | --- |",
         f"| **Gate Check-In Friction** | Attempts-to-Admit (`p50 / p95 / max`) | `{g['attempts_to_admit']['p50']} / {g['attempts_to_admit']['p95']} / {g['attempts_to_admit']['max']}` | Captures 1..10 retry struggles under bad lighting/angles |",
@@ -204,4 +213,9 @@ def render_cohort_markdown(report: dict) -> str:
             f"| `{s['name']}` | `{s['role']}` | {rig_txt} | {gate_txt} | "
             f"`{s['blocking_alert_count']}` / `{s['contextual_alert_count']}` (`{al_types}`) | **{st}** |"
         )
+    lines.extend(["", "## Resolved input files", ""])
+    for asset, data in sorted(report.get("resolved_media", {}).items()):
+        lines.append(f"- `{asset}` ({data['source']}) — `{data['file']}` — SHA-256 `{data['sha256']}`")
+    if report.get("object_overlays"):
+        lines.append("Scripted object overlays (synthetic) — " + ", ".join(report["object_overlays"]))
     return "\n".join(lines) + "\n"

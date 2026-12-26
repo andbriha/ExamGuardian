@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic as Basic
 
 Page {
     id: agreementPage
-    readonly property string policyVersion: "2026-12-v1"
+    readonly property string policyVersion: "2026-12-v2"
     signal accepted(string policyVersion)
     palette.windowText: "#233f59"
 
@@ -66,7 +66,7 @@ Page {
                 }
                 Label {
                     visible: ExamVM.selectedExam.requireDeskCamera === true
-                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. The server checks recorded samples for phones and possible new marks on paper. Question numbers and timed actions such as answer edits are logged for comparison, even without gaze tracking. This log excludes answer and note text.")
+                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. If recording analysis is enabled, the server checks samples for phones and possible new marks on paper. Question numbers and timed actions such as answer edits are logged for comparison, even without gaze tracking. This log excludes answer and note text.")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -98,7 +98,7 @@ Page {
                           "<b>4. Review</b><br>" +
                           "Your teacher reviews automated observations in context. Your answers are scored separately. Automated checks never fail or grade you automatically.<br><br>" +
                           "<b>5. Data protection (GDPR / DSGVO · policy " + agreementPage.policyVersion + ")</b><br>" +
-                          "All recordings and analysis stay on your institution’s self-hosted server and are never uploaded to external cloud AI APIs. When you proceed, the server records your consent timestamp and this policy version. You may request an export of your personal data or ask your examiner about a non-proctored alternative before starting."
+                          "The app temporarily stores pending uploads on this device. Recordings go to your institution’s server for review. Some checks run on this device. When your attempt starts, the server records your agreement and this policy version. You may request an export of your personal data or ask your examiner about a non-proctored alternative before starting."
                 }
             }
         }

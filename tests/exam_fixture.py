@@ -92,7 +92,8 @@ class ExamFixture(unittest.TestCase):
         return jwt_token(claims)
 
     def start(self, student=0, **overrides):
-        body = {"examId": self.exam["id"], "admissionToken": self.admission(student), "questionFormatVersion": 1}
+        body = {"examId": self.exam["id"], "admissionToken": self.admission(student), "questionFormatVersion": 1,
+                "consentAccepted": True, "consentPolicyVersion": "2026-12-v2"}
         body.update(overrides)
         status, result = request(
             "/api/ExamSessions/start", "POST", body, self.students[student][1]

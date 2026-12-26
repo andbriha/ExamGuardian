@@ -54,10 +54,11 @@ Compress-Archive -Path (Join-Path $deploy '*') -DestinationPath $portable -Compr
 & (Join-Path $source 'test-portable.ps1') -ArchivePath $portable -Flavor $Flavor
 $commit = git -C $source rev-parse HEAD
 $dirty = [bool](git -C $source status --porcelain)
+. (Join-Path $source 'release-inputs.ps1')
 $sourceHashes = @{}
-foreach ($relative in (git -C $source ls-files --cached --others --exclude-standard -- .)) {
+foreach ($relative in (git -C $source ls-files --cached --others --exclude-standard -- $releaseInputs)) {
     $file=Join-Path $source $relative
-    if (Test-Path -LiteralPath $file -PathType Leaf) { $sourceHashes[$relative]=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
+    if (Test-Path -LiteralPath $file -PathType Leaf) { $sourceHashes[$relative]=Get-ReleaseInputHash $file }
 }
 $files = Get-ChildItem -LiteralPath $output -File -Recurse | ForEach-Object { @{ path=$_.FullName.Substring($output.TrimEnd([IO.Path]::DirectorySeparatorChar).Length+1); sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } }
 @{flavor=$Flavor;commit=$commit; workingTreeModified=$dirty; builtUtc=[DateTime]::UtcNow.ToString('O'); protocol=4; qt=$QtRoot; sources=$sourceHashes; files=@($files)} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'release-manifest.json') -Encoding utf8

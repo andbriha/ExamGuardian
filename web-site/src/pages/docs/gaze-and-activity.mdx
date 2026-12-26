@@ -26,4 +26,4 @@ When `EstimateGaze` is enabled for an exam:
 
 - `POST /api/video/{sessionId}/timeline` accepts bounded activity/gaze batches with the session `X-Evidence-Token`. Without `EstimateGaze`, Core rejects any coordinate payload.
 - `GET /api/video/{sessionId}/timeline/questions` (examiner-only, audited in `DataAccessLogs`) returns prompts, save receipt times, late-answer review state and activity events while omitting answer keys and gaze coordinates.
-- Media retention and Art. 17 anonymization delete timeline JSON files and save receipt timestamps while preserving final academic grades; see [GDPR / DSGVO compliance](/docs/gdpr-compliance).
+- Media retention and account de-identification delete timeline JSON files and save receipt timestamps while preserving final academic grades; see [GDPR / DSGVO compliance](/docs/gdpr-compliance).

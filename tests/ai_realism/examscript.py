@@ -2,7 +2,7 @@
 
 Inspired by UC Berkeley's Scenic language for CV scenario specification, tailored specifically
 for online exam proctoring: models camera FOV/tilt geometry, 1..10 check-in gate struggles,
-human accidents (dropping a pen and ducking), audio SNR distractors, and simultaneous student cohorts.
+human accidents (dropping a pen and ducking), audio SNR distractors, and sequential student stories.
 """
 from __future__ import annotations
 
@@ -583,6 +583,10 @@ def run_playbook(
         "exam_title": playbook.title,
         "playbook": playbook.source_path,
         "backend": backend,
+        "gate_mode": "scripted_pose_and_identity",
+        "resolved_media": fetcher.resolved_media,
+        "object_overlays": [a.params.get("kind", "cell_phone") for s in playbook.students
+                            for a in s.actions if a.verb == "PEEK_OBJECT"],
         "students_total": len(student_outcomes),
         "students_passed": passed_cnt,
         "students_failed": len(student_outcomes) - passed_cnt,
@@ -622,6 +626,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     local_dir: Path | None = None
+    if args.use_real_pack and args.force_synthetic:
+        parser.error("--use-real-pack conflicts with --force-synthetic")
     if args.use_real_pack:
         from .scripts.prepare_real_mini_dataset import DEFAULT_PACK_DIR, build_real_mini_dataset
 

@@ -30,6 +30,11 @@ def upload_photo(student_id, token, content=MINIMAL_JPEG):
 
 class GdprContract(ExamFixture):
     def test_consent_recorded_and_explicit_refusal_rejected(self):
+        if os.environ.get("EXAMGUARDIAN_TEST_REQUIRE_CONSENT") == "1":
+            legacy = {"examId": self.exam["id"], "admissionToken": self.admission(), "questionFormatVersion": 1}
+            status, denied = request("/api/ExamSessions/start", "POST", legacy, self.students[0][1])
+            self.assertEqual(status, 400, denied)
+            self.assertIn("consent", denied["message"])
         status, denied = self.start(0, consentAccepted=False)
         self.assertEqual(status, 400, denied)
 

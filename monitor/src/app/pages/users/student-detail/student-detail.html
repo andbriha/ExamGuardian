@@ -5,7 +5,7 @@
   @if (statusMessage) { <p role="status">{{ statusMessage }}</p> }
   @if (student; as s) {
     <h2>{{ s.fullName }}</h2>
-    <p>{{ s.anonymizedAt ? 'Anonymized' : (s.group || 'Ungrouped') }} · {{ s.role || 'Student' }}</p>
+    <p>{{ s.anonymizedAt ? 'De-identified' : (s.group || 'Ungrouped') }} · {{ s.role || 'Student' }}</p>
     <div class="form-columns">
       <section class="surface">
         <h3>Account details</h3>
@@ -13,7 +13,7 @@
           <dt>Username</dt><dd>{{ s.login }}</dd>
           <dt>Student ID</dt><dd>{{ s.id }}</dd>
           @if (s.anonymizedAt) {
-            <dt>GDPR anonymization</dt><dd>{{ s.anonymizedAt | date:'medium' }}</dd>
+            <dt>De-identified on</dt><dd>{{ s.anonymizedAt | date:'medium' }}</dd>
           }
           @if (s.isActive != null) { <dt>Account status</dt><dd>{{ s.isActive ? 'Active' : 'Blocked' }}</dd> }
         </dl>
@@ -31,19 +31,19 @@
                 <button class="stop-attempt" (click)="deleteStudent()" [disabled]="busy">Confirm deletion</button>
               </div>
             } @else if (confirmAnonymize) {
-              <p>Irreversibly erase personal identifiers, reference photo, credentials and recorded exam media? Anonymized exam scores and verdicts remain intact.</p>
+              <p>Disable this account, replace the name and login, and delete the reference photo and exam media? This cannot be undone. The account ID, answers, scores, review notes and audit records remain and may identify the student.</p>
               <label class="reason-field">
                 Reason (optional)
                 <input type="text" [(ngModel)]="anonymizeReason" maxlength="500" placeholder="e.g. GDPR Art. 17 erasure request" [disabled]="busy" />
               </label>
               <div class="tools">
                 <button class="secondary" (click)="confirmAnonymize = false" [disabled]="busy">Cancel</button>
-                <button class="stop-attempt" (click)="anonymizeStudent()" [disabled]="busy">Confirm anonymization</button>
+                <button class="stop-attempt" (click)="anonymizeStudent()" [disabled]="busy">Confirm removal</button>
               </div>
             } @else {
               <div class="tools">
                 <button class="stop-attempt" (click)="confirmDelete = true" [disabled]="busy">Delete profile</button>
-                <button class="secondary" (click)="confirmAnonymize = true" [disabled]="busy">Anonymize (GDPR Art. 17)</button>
+                <button class="secondary" (click)="confirmAnonymize = true" [disabled]="busy">De-identify account and delete media</button>
               </div>
             }
           }

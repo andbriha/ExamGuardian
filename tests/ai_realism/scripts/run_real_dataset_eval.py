@@ -1,5 +1,5 @@
 """Run production Inference (`--backend real`: MediaPipe, YOLOv8n, Facenet512, MiniFASNet, WebRTC VAD)
-against the Real Open-Licensed Mini-Dataset and emit a scientific Markdown/JSON validation report.
+against mixed recorded and edited inputs and report regression results.
 
 Usage:
   python -m tests.ai_realism.scripts.run_real_dataset_eval
@@ -35,6 +35,7 @@ from core.audio.pipeline import process_audio  # noqa: E402
 from core.video.pipeline import process_frame  # noqa: E402
 from models.audio_analyzer import AudioAnalyzer  # noqa: E402
 
+from ..metrics_real_life import is_blocking_alert
 from ..perturbations import encode_jpeg_bytes, mix_pcm16_snr  # noqa: E402
 from .prepare_real_mini_dataset import DEFAULT_PACK_DIR, DEFAULT_RAW_DIR, build_real_mini_dataset  # noqa: E402
 
@@ -60,6 +61,8 @@ def _sample_video_1hz(video_path: Path, max_seconds: int | None = None) -> list[
             break
         out.append(frm)
     cap.release()
+    if not out or len(out) < dur:
+        raise ValueError(f"Incomplete video sample: {video_path.name}")
     return out
 
 
@@ -114,7 +117,6 @@ def run_real_mini_dataset_evaluation(
     honest_p01 = _sample_video_1hz(pack_dir / "real_face_honest_p01.mp4")
     impostor_p02 = _sample_video_1hz(pack_dir / "real_face_impostor_p02.mp4")
     head_turn_p01 = _sample_video_1hz(pack_dir / "real_face_head_turn_p01.mp4")
-    look_down_p02 = _sample_video_1hz(pack_dir / "real_face_looking_down_p02.mp4")
     face_missing = _sample_video_1hz(pack_dir / "real_face_missing.mp4")
     two_people = _sample_video_1hz(pack_dir / "real_two_people.mp4")
     phone_p01 = _sample_video_1hz(pack_dir / "real_face_with_phone_p01.mp4")
@@ -166,7 +168,7 @@ def run_real_mini_dataset_evaluation(
                         frame_latencies_ms.append((time.perf_counter() - t0) * 1000.0)
                     cards = _emitted_types_for_session(sid)
                     got = sorted({c["type"] for c in cards})
-                    blocking = [t for t in got if t not in ("camera_off_center", "looking_away_left", "looking_away_right", "looking_down")]
+                    blocking = [t for t in got if is_blocking_alert(t)]
                     ok = (len(blocking) == 0) if expect_zero_blocking else all(e in got for e in expected)
                     scenarios_results.append({
                         "id": f"R{len(scenarios_results) + 1:02d}",
@@ -181,7 +183,7 @@ def run_real_mini_dataset_evaluation(
                 # R01: Honest real female webcam session (24s continuous natural work + brief 2s disappearance)
                 run_video_story(
                     8101,
-                    "Honest woman desk work + 2s glance down (CC-BY-4.0 real webcam)",
+                    "Repeated frontal clip with 2 s of empty-room footage",
                     "real_ref_p01",
                     honest_p01 + face_missing[:2] + honest_p01,
                     expected=[],
@@ -210,7 +212,7 @@ def run_real_mini_dataset_evaluation(
                 # R04: Real student leaves desk for 10s (real no_face frames)
                 run_video_story(
                     8104,
-                    "Real student leaves camera FOV for 10s",
+                    "10 s of repeated empty-room footage",
                     "real_ref_p01",
                     honest_p01[:6] + face_missing[:10] + honest_p01[:6],
                     expected=["face_missing"],
@@ -228,7 +230,7 @@ def run_real_mini_dataset_evaluation(
                 # R06: Real human impostor seat swap (Woman p01 -> 3s exit -> Man p02 sits for 53s across 2 check intervals)
                 run_video_story(
                     8106,
-                    "Mid-exam real human seat swap (Woman p01 -> Man p02)",
+                    "Edited seat swap (p01 to p02)",
                     "real_ref_p01",
                     honest_p01[:12] + face_missing[:3] + (impostor_p02 * 5)[:53],
                     expected=["identity_uncertain"],
@@ -237,7 +239,7 @@ def run_real_mini_dataset_evaluation(
                 # R07: Real woman holding real photographic mobile phone (YOLOv8n + MediaPipe simultaneous)
                 run_video_story(
                     8107,
-                    "Real handheld mobile phone in webcam frame (YOLOv8n)",
+                    "Phone photograph pasted onto webcam footage",
                     "real_ref_p01",
                     honest_p01[:5] + phone_p01[:8] + honest_p01[:5],
                     expected=["cell_phone"],
@@ -246,7 +248,7 @@ def run_real_mini_dataset_evaluation(
                 # R08: Real desk scene with unauthorized second laptop (OpenCV BSD-3 real desk scene)
                 run_video_story(
                     8108,
-                    "Real desk scene with unauthorized laptop (OpenCV BSD-3)",
+                    "Desk photograph with simulated camera movement",
                     "real_ref_p01",
                     desk_laptop[:6],
                     expected=["laptop"],
@@ -317,9 +319,23 @@ def run_real_mini_dataset_evaluation(
     p95_ms = round(ordered_lat[min(len(ordered_lat) - 1, int(len(ordered_lat) * 0.95))], 1) if ordered_lat else 0.0
     passed_count = sum(1 for s in scenarios_results if s["passed"])
 
+    sources = {
+        "R01": "edited video, repeated and spliced",
+        "R02": "repeated video",
+        "R03": "spliced head-turn clips",
+        "R04": "spliced, looped empty-room clip",
+        "R05": "spliced two-person clip",
+        "R06": "simulated swap, repeated video of two people",
+        "R07": "composited phone image",
+        "R08": "panned photograph",
+        "R09": "mixed audio",
+        "R10": "edited audio",
+    }
+    for story in scenarios_results:
+        story["source"] = sources[story["id"]]
     report = {
         "schema_version": "2026-12-real-dataset-eval-v1",
-        "dataset": "ExamGuardian Open-Licensed Real Mini-Dataset (CC0 / CC-BY-4.0 / Public Domain / BSD-3)",
+        "dataset": "ExamGuardian mixed-media regression set",
         "backend": "real (MediaPipe FaceLandmarker + YOLOv8n + DeepFace Facenet512 + MiniFASNet + WebRTC VAD)",
         "frames_evaluated": len(frame_latencies_ms),
         "frame_latency_ms": {"p50": p50_ms, "p95": p95_ms},
@@ -328,7 +344,7 @@ def run_real_mini_dataset_evaluation(
         "biometric_validation": biometric_summary,
         "sustained_10s_cough_vad_observation": {
             "emitted": r11_got,
-            "note": "WebRTC VAD triggers on >=10s continuous heavy vocalized coughing fits, confirming why ExamGuardian routes voice_activity to human audio review rather than automated penalties.",
+            "note": "Repeated cough sample. This diagnostic is outside the pass count.",
         },
         "scenarios": scenarios_results,
     }
@@ -341,6 +357,7 @@ def run_real_mini_dataset_evaluation(
         "# Real Mini-Dataset Neural Evaluation Report",
         "",
         f"- **Dataset:** `{report['dataset']}` (`0 MB` in Git, SHA-256 verified in `.cache/ai_realism/`)",
+        "These are scripted checks. A pass can include extra alerts. No population accuracy or throughput is inferred.",
         f"- **Models:** `{report['backend']}`",
         f"- **Scenarios passed:** **`{passed_count}/{len(scenarios_results)}`** · **Frames processed:** `{len(frame_latencies_ms)}` · **Latency:** `p50 = {p50_ms} ms`, `p95 = {p95_ms} ms`",
         "",
@@ -353,23 +370,22 @@ def run_real_mini_dataset_evaluation(
         f"| Man `p02` (`ref @ 1.0s` vs `live @ 6s`) | `{biometric_summary['p02_genuine_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p02_genuine_match']}` |",
         f"| **Impostor Swap** (`Woman p01 ref` vs `Man p02 live`) | **`{biometric_summary['p01_vs_p02_impostor_distance']}`** | `{biometric_summary['threshold']}` | **`rejected={biometric_summary['p01_vs_p02_impostor_rejected']}`** |",
         "",
-        "## 2. End-to-End Temporal Scenarios on Real Media (`R01–R10`)",
+        "## 2. Mixed-media regression cases (`R01–R10`)",
         "",
-        "| ID | Real-Media Scenario | Duration | Expected | Emitted Episodes | Cards | Result |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| ID | Source | Scenario | Duration | Expected | Emitted Episodes | Cards | Result |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for s in scenarios_results:
         em = ", ".join(s["emitted"]) if s["emitted"] else "none"
         md_lines.append(
-            f"| `{s['id']}` | {s['name']} | `{s['duration_sec']}s` | `{s['expected']}` | `{em}` | `{s['cards_count']}` | **{'PASS' if s['passed'] else 'FAIL'}** |"
+            f"| `{s['id']}` | {s['source']} | {s['name']} | `{s['duration_sec']}s` | `{s['expected']}` | `{em}` | `{s['cards_count']}` | **{'PASS' if s['passed'] else 'FAIL'}** |"
         )
     md_lines.extend([
         "",
-        "## 3. Acoustic Boundary Finding (`R11` — Sustained 10s Heavy Coughing Fit)",
+        "## 3. Acoustic observation (`R11` — Sustained 10s Heavy Coughing Fit)",
         "",
-        f"- **Brief 1.3s real cough (`R10`):** `0` alerts (`PASS`).",
-        f"- **Sustained 10s continuous heavy coughing fit (`R11`):** emitted `{r11_got}` — real vocal-cord coughing formants exceed WebRTC VAD's 3.0s energy/formant threshold across two consecutive windows, empirically justifying ExamGuardian's **human-reviewed advisory design** (`confidence=0.0`, `speaker_identified=False`) over automatic penalties.",
-        "",
+        f"- Brief cough (R10) emitted {r10_got}.",
+        f"- Repeated coughing audio (10 s) emitted {r11_got}. This diagnostic is outside the pass count.",
     ])
     md_out.write_text("\n".join(md_lines), encoding="utf-8")
     return report
@@ -386,6 +402,9 @@ def main() -> None:
         f"[RealDatasetEval] passed={rep['scenarios_passed']}/{rep['scenarios_total']} "
         f"frames={rep['frames_evaluated']} p50={rep['frame_latency_ms']['p50']}ms p95={rep['frame_latency_ms']['p95']}ms"
     )
+
+    if rep["scenarios_passed"] != rep["scenarios_total"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

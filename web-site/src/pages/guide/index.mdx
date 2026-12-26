@@ -69,10 +69,10 @@ Choose how the server handles a connection drop near the deadline **before** the
 | Policy | What happens at the deadline | When to choose it |
 | --- | --- | --- |
 | **Strict** (default) | Only answers saved on the server before the deadline count. | High-stakes exams where server-verified timing is mandatory. |
-| **Balanced** | If the app stayed open, it can submit offline changes within 5 minutes after the deadline. The teacher sees both versions with an **Unverified edit time** warning and accepts or keeps the original with a written reason. | Standard university and school exams where you want fair review without auto-trusting device clocks. |
-| **Lenient** | After a server-measured gap of at least 10 seconds (or server outage ≥ 15 s), the running client can request one extra-time extension (1–15 minutes) within 5 minutes of the deadline. Answers lock while waiting for teacher approval. | Classes on unstable Wi-Fi, when a teacher is actively watching **Live monitoring** to respond within 5 minutes. |
+| **Balanced** | If the app stayed open, it can submit offline changes within 5 minutes after the deadline. The five-minute limit applies to delivery. The teacher can compare both versions later and record a reason for accepting or declining each proposed edit. The offline edit time is unverified. | Standard university and school exams where you want fair review without auto-trusting device clocks. |
+| **Lenient** | After a server-measured gap of at least 10 seconds (or an earlier recorded contact gap ≥ 15 s), the running client can request one extra-time extension (1–15 minutes) within 5 minutes of the deadline. Answers lock while waiting for teacher approval. | Classes on unstable Wi-Fi, when a teacher is actively watching **Live monitoring** to respond within 5 minutes. |
 
-**If you are unsure:** use **Balanced** for routine graded exams, **Strict** for certification or high-stakes tests, and **Lenient** only when a teacher will actively monitor the final five minutes. See the full [deadline and late-answer review walkthrough](/docs/review-evidence#choose-what-happens-at-the-deadline).
+**If you are unsure:** use **Balanced** for routine graded exams, **Strict** for certification or high-stakes tests, and **Lenient** only when a teacher can respond around the deadline and for five minutes afterwards. See the full [deadline and late-answer review walkthrough](/docs/review-evidence#choose-what-happens-at-the-deadline).
 
 If you allow the scratchpad, ask students to check their exam listing for the notice before the exam. They can select **Notes** during the exam, hide the panel and reopen it while switching questions. The panel holds up to 8,000 characters. Students must enter their answers separately.
 
@@ -228,12 +228,11 @@ Check these three outcomes independently.
 
 Confirm or dismiss observations after reviewing context. Choose a decision that the evidence supports.
 
-- **Accepted** requires completed grading, full delivery and resolution of every observation as a detection error or permitted behavior. Check flagged recordings and approved interruptions when prompted. A DEV bypass attempt cannot be accepted.
-- **Accepted with documented gap** (`Accepted` verdict with `acceptedWithGap: true`) lets the teacher accept a graded attempt when a technical failure left an unrecoverable recording gap, after inspecting the remaining evidence and recording an explicit justification.
+- **Accepted** requires completed grading and identity verification. Clear each warning and intervention as a detection error or permitted behavior. Pending context such as a downward glance can remain. A confirmed observation blocks acceptance. DEV attempts that skipped identity verification cannot be accepted.
+- **Missing recording**. Check the remaining evidence before deciding. For a documented gap you can explicitly accept incomplete evidence and explain why. Core records `acceptedWithGap`. This option cannot recover expired evidence or bypass a pending warning.
 - **Rejected** requires a confirmed observation.
-- **Inconclusive** records that the available evidence cannot support a decision.
-- **Retake** authorizes a fresh attempt when technical problems made fair review impossible.
-- **Close access** prevents the student from continuing or using remaining attempts for this exam. Check that you are reviewing the latest attempt.
+- **Inconclusive** leaves the attempt open for review when the evidence is insufficient.
+- **Fail attempt and close access** is final. The student loses access to this exam, including unused attempts. The API stores this as `Retake`. To arrange a separate sitting, schedule another exam. To let someone resume the current attempt, use the interruption request during the exam instead.
 
 **Recordings delivered** in Live monitoring and **Fully delivered** in Reports describe file and time coverage. Check picture quality separately. While an attempt is still open (`UnderReview` or `Inconclusive`), late recordings or observations appear for inspection. Once you record a **finalized verdict** (`Accepted`, `Rejected` or `Retake`), late media or delayed alerts are logged in the review history as `LateEvidenceReceived` instead of silently reopening the grade or status.
 
@@ -272,7 +271,7 @@ Compare the matched row count with the eligible count. Check for unmatched accou
 
 ### Why a grade may be missing
 
-Only the latest attempt counts. A newer pending or rejected attempt prevents an older approved grade from appearing. The latest attempt must be finished, scored and **Accepted**, with identity verification enabled, no unresolved observations and evidence marked **Delivered** or **Expired** under the retention policy. Blank usernames, control characters and logins starting with `=`, `+`, `-` or `@` after leading whitespace also prevent export. Check the exclusion reason, resolve it and refresh the list before downloading again.
+Only the latest attempt counts. A newer pending or rejected attempt prevents an older approved grade from appearing. The latest attempt must be finished, scored and **Accepted**, with identity verification completed and no blocking observations. Evidence must be **Delivered**, **Expired** after review, or explicitly accepted with a documented gap. Blank usernames, control characters and logins starting with `=`, `+`, `-` or `@` after leading whitespace also prevent export. Check the exclusion reason, resolve it and refresh the list before downloading again.
 
 ## 7. Import existing QTI questions
 

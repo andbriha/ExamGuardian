@@ -17,7 +17,9 @@ class NativeWireContract(unittest.TestCase):
         self.fixture = fixture
         _, _, login, password = fixture.students[0]
         env=os.environ.copy()
-        env.update(EXAMGUARDIAN_URL=contracts.URL,QT_QPA_PLATFORM='offscreen',QT_QUICK_BACKEND='software',
+        if os.environ.get("EXAMGUARDIAN_TEST_CA"):
+            env["EXAMGUARDIAN_TEST_URL"] = "https://127.0.0.1:55113"
+        env.update(EXAMGUARDIAN_URL=env["EXAMGUARDIAN_TEST_URL"],QT_QPA_PLATFORM='offscreen',QT_QUICK_BACKEND='software',
             EXAMGUARDIAN_TEST_STUDENT_LOGIN=login,EXAMGUARDIAN_TEST_STUDENT_PASSWORD=password,
             EXAMGUARDIAN_TEST_EXAM_ID=str(fixture.exam['id']),EXAMGUARDIAN_TEST_ADMISSION=fixture.admission(),
             EXAMGUARDIAN_TEST_DURATION='3600',EXAMGUARDIAN_TEST_SCORE='100')
@@ -43,6 +45,8 @@ class NativeWireContract(unittest.TestCase):
         session = self.session()
         self.assertTrue(session["isFinished"])
         self.assertEqual(session["score"], 100)
+        self.assertEqual(session["consentPolicyVersion"], "2026-12-v2")
+        self.assertIsNotNone(session["consentAcceptedAtUtc"])
 
     def test_refresh_retries_after_outage_without_reopening_attempt(self):
         self.run_client("refresh", self.answers)

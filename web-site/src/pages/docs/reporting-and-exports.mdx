@@ -10,7 +10,7 @@ This module specifies roster onboarding, credential distribution, archive querie
 ## Student onboarding and printable credentials
 
 - **Two-phase roster import:** Examiner-only `POST /api/students/import/preview` and `/commit` parse CSV/TSV/TXT or pasted rows (`fullName` + optional `login`, up to 200 rows). Previews bind to the examiner for 15 minutes; commits run in a serializable transaction and safely retry without rotating existing passwords.
-- **Credential sheets:** `GET /api/groups/credentials?group=...&format=csv|pdf` exports institution-issued logins without mutation; `POST` rotates passwords for a confirmed active roster (excluding anonymized accounts). Recoverable institution passwords use ASP.NET Data Protection bound to user ID inside the `credential_keys` volume alongside BCrypt login hashes.
+- **Credential sheets:** `GET /api/groups/credentials?group=...&format=csv|pdf` exports institution-issued logins without mutation; `POST` rotates passwords for a confirmed active roster (excluding de-identified accounts). Recoverable institution passwords use ASP.NET Data Protection bound to user ID inside the `credential_keys` volume alongside BCrypt login hashes.
 
 ## Report archive and group PDF results
 

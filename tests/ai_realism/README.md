@@ -1,8 +1,8 @@
 # ExamGuardian AI Realism & ExamScript Benchmark (`tests/ai_realism`)
 
-Tag-driven, multi-tier evaluation suite and **ExamScript (`.exam`) DSL** exercising ExamGuardian's full temporal AI lifecycle: pre-exam gate liveness/retry struggles (`visual.check_frame`), camera FOV/tilt optics (`camera_optics.py`), live continuous video & audio (`process_frame`, `process_audio`, `episodes`, `outbox`), post-exam clip review (`inspect_clip`, `PaperReview`), and **8 real-life operational proctoring metrics** (`metrics_real_life.py`).
+Tag-driven, multi-tier evaluation suite and **ExamScript (`.exam`) DSL** exercising ExamGuardian's full temporal AI lifecycle: pre-exam gate liveness/retry struggles (`visual.check_frame`), camera FOV/tilt optics (`camera_optics.py`), live continuous video & audio (`process_frame`, `process_audio`, `episodes`, `outbox`), post-exam clip review (`inspect_clip`, `PaperReview`), and **simulated operational metrics** (`metrics_real_life.py`).
 
-## Quick start ($0 cost)
+## Quick start
 
 ### 1. Tier 0 — Fast CI Suite (runs `.exam` playbooks + 23 scenarios offline)
 ```bash
@@ -24,17 +24,20 @@ Outputs `tests/ai_realism/results/cohort_report.json` and `tests/ai_realism/resu
 Inference/venv/Scripts/python -m tests.ai_realism.runner --backend real --suite all --seed 2026
 ```
 
-### 4. Download & Run the Real Open-Licensed Mini-Dataset (`--backend real`, ~35 s)
+### 4. Download & Run the Mixed-media regression set
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.run_real_dataset_eval
 Inference/venv/Scripts/python -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
 ```
-Fetches SHA-256-verified real human webcam videos (`CC-BY-4.0`), real human speech (`Public Domain`), real `CC0` keyboard/cough audio (`ESC-50`), and real phone/laptop photos into `.cache/ai_realism/real_mini_dataset/` (`0 MB` in Git) and writes `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`.
+The regression set combines repeated webcam footage, spliced video, a phone photo pasted into a scene, a panned laptop photograph and edited audio. Read the source column and extra events in `tests/ai_realism/results/real_mini_dataset/real_eval_report.md`. A pass confirms the scripted condition. It does not measure classroom accuracy. Verify usage rights for each source before redistribution.
 
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.record_my_webcam --persona p01
+Inference/venv/Scripts/python -m tests.ai_realism.scripts.evaluate_webcam --persona p01
 ```
+
+The guided evaluator requires all six original files and checks their hashes before loading the models. It writes `review_p01.json` next to the recordings. ExamScript's `--use-real-pack` selects a different public dataset. Check `resolved_media` for actual file names and hashes, and `object_overlays` for synthetic props. Gate pose and identity are scripted even with real weights.
 
 ### 6. Register external Hugging Face Dataset or Google Drive clips
 ```bash

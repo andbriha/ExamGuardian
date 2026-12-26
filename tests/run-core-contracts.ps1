@@ -1,10 +1,13 @@
-param([switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
+param([switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
       [switch]$TwoStudents, [ValidateRange(2,30)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
       [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity)
 $ErrorActionPreference='Stop'
+if ($NativeOnly -and (!$env:EXAMGUARDIAN_NATIVE_CLIENT -or $Students -or $TwoStudents -or $PaperActivity -or $RestartInference)) {
+    throw 'Use -NativeOnly with EXAMGUARDIAN_NATIVE_CLIENT and without cohort options.'
+}
 if ($PaperActivity) {
     if ($Students -and $Students -ne 2) { throw 'Use -PaperActivity with two students.' }
     $Students = 2
@@ -53,6 +56,7 @@ try {
     $runtimeEnvironment=if($ProductionEnvironment){'Production'}else{'Development'}
     $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', 'Jwt__Key=examguardian-integration-test-signing-key-2026', '-e', 'Jwt__Issuer=ExamGuardianTest', '-e', 'Jwt__Audience=ExamGuardianTestClient', '-e', 'AiService__ApiKey=examguardian-integration-test-ai-key', '-e', 'Bootstrap__ExaminerLogin=admin', '-e', 'Bootstrap__ExaminerPassword=Contract-Bootstrap-Password-2026!', '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
     if ($ProductionEnvironment) {
+        $apiSettings += @('-e', 'Privacy__RequireExplicitConsent=true')
         $prevPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         $before = docker run --rm --network $network @apiSettings examguardian-core-contract:local 2>&1
         $beforeExit = $LASTEXITCODE
@@ -67,6 +71,17 @@ try {
         $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
         $apiSettings += @('-v', "${recordings}:/app/ExamVideos", '-e', 'RECORDING_REVIEW=1')
     }
+    if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+        # Production refresh cookies require TLS. Keep test trust local to the Qt process.
+        & $PythonExecutable (Join-Path $PSScriptRoot 'native_test_tls.py') $media
+        Check-Exit 'Create temporary native client TLS certificate'
+        $env:EXAMGUARDIAN_TEST_CA = Join-Path $media 'ca.pem'
+        $apiSettings += @('-p', '127.0.0.1:55113:8443',
+            '--mount', "type=bind,source=$media,target=/test-tls,readonly",
+            '-e', 'ASPNETCORE_URLS=http://+:8080;https://+:8443',
+            '-e', 'Kestrel__Certificates__Default__Path=/test-tls/server.pem',
+            '-e', 'Kestrel__Certificates__Default__KeyPath=/test-tls/server.key')
+    }
     docker run -d --name $api --network $network --network-alias api -p 127.0.0.1:55111:8080 @apiSettings examguardian-core-contract:local | Out-Null; Check-Exit 'Test API'
     $ready=$false
     for ($i=0;$i -lt 45;$i++) { try { $response=Invoke-WebRequest http://127.0.0.1:55111/health/ready -UseBasicParsing -TimeoutSec 1; if ($response.StatusCode -eq 200) {$ready=$true;break} } catch {}; Start-Sleep -Seconds 1 }
@@ -75,6 +90,7 @@ try {
     $fixtureUser=@()
     if ($IsLinux -or $IsMacOS) { $fixtureUser=@('--user', "$(id -u):$(id -g)") }
     docker run --rm @fixtureUser --entrypoint ffmpeg --mount "type=bind,source=$media,target=/test" examguardian-core-contract:local -loglevel error -f lavfi -i color=c=gray:s=160x120:d=1 -an -c:v libx264 -pix_fmt yuv420p -y /test/contract.mp4; Check-Exit 'Test video generation'
+    $env:EXAMGUARDIAN_TEST_REQUIRE_CONSENT = if ($ProductionEnvironment) { '1' } else { '0' }
     $env:EXAMGUARDIAN_TEST_DEVELOPMENT=$devFlag
     $env:EXAMGUARDIAN_TEST_URL='http://127.0.0.1:55111'
     $env:EXAMGUARDIAN_TEST_KEY='examguardian-integration-test-signing-key-2026'
@@ -130,6 +146,11 @@ try {
         Check-Exit 'Concurrent students'
         return
     }
+    if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+        & $PythonExecutable (Join-Path $PSScriptRoot 'test_native_contract.py')
+        Check-Exit 'Native Qt login, consent and recovery contracts'
+        if ($NativeOnly) { return }
+    }
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_core_contract.py'); Check-Exit 'Core contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_group_workflow.py'); Check-Exit 'Group workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_security_workflow.py'); Check-Exit 'Security workflow contracts'
@@ -143,5 +164,10 @@ try {
         docker rm --force $api $db 2>$null | Out-Null
         if ($TwoStudents) { docker volume rm $images $recordings 2>$null | Out-Null }
         docker network rm $network 2>$null | Out-Null
+        if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+            foreach ($file in 'ca.pem', 'server.pem', 'server.key') {
+                Remove-Item -LiteralPath (Join-Path $media $file) -ErrorAction SilentlyContinue
+            }
+        }
     } else { Write-Output "Retained test resources: $network $db $api $ai $images" }
 }

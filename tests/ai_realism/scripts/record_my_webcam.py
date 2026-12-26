@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import time
+import re
 
 import cv2
 
@@ -32,6 +33,8 @@ SHOT_LIST: list[tuple[str, float, str]] = [
 
 
 def record_guided_pack(output_dir: Path, camera_index: int = 0, persona: str = "p01", hf_repo: str = "local/my-webcam-pack") -> None:
+    if not re.fullmatch(r"p[0-9]+", persona):
+        raise ValueError("Use an anonymous persona such as p01.")
     output_dir.mkdir(parents=True, exist_ok=True)
     backend = cv2.CAP_DSHOW if hasattr(cv2, "CAP_DSHOW") else cv2.CAP_ANY
     cap = cv2.VideoCapture(camera_index, backend)
@@ -62,7 +65,8 @@ def record_guided_pack(output_dir: Path, camera_index: int = 0, persona: str = "
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     raise RuntimeError("Failed to read webcam frame")
-                cv2.imwrite(str(dst), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                if not cv2.imwrite(str(dst), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92]):
+                    raise RuntimeError("Could not write reference image")
                 print(f"  Saved {dst.name}")
             else:
                 ok, first = cap.read()
@@ -70,13 +74,16 @@ def record_guided_pack(output_dir: Path, camera_index: int = 0, persona: str = "
                     raise RuntimeError("Failed to read webcam frame")
                 h, w = first.shape[:2]
                 writer = cv2.VideoWriter(str(dst), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+                if not writer.isOpened():
+                    raise RuntimeError("Could not create webcam recording")
                 total_frames = int(round(dur * fps))
                 print(f"  RECORDING {dur:.0f}s...")
                 t0 = time.perf_counter()
                 for n in range(total_frames):
                     ok, frm = cap.read()
                     if not ok or frm is None:
-                        break
+                        writer.release()
+                        raise RuntimeError("Camera stopped before the shot ended")
                     writer.write(frm)
                     target_dt = (n + 1) / fps
                     rem = target_dt - (time.perf_counter() - t0)

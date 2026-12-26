@@ -86,7 +86,14 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         deps = types.ModuleType("api.deps")
         for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "live_busy"]:
             setattr(deps,name,lambda: None)
-        sys.modules["api.deps"] = deps
+        route_modules = {"api.deps": deps}
+        # The route annotations reference these two model classes at import time.
+        # Load the real routes without installing model runtimes in contract CI.
+        for module, name in [("liveness_analyzer", "LivenessAnalyzer"), ("object_detector", "ObjectDetector")]:
+            stub = types.ModuleType("models." + module)
+            setattr(stub, name, type(name, (), {}))
+            route_modules[stub.__name__] = stub
+        cls.enterClassContext(patch.dict(sys.modules, route_modules))
         cls.routes = importlib.import_module("api.routes.verify_session")
         from core.config import settings
         cls.settings = settings
@@ -450,7 +457,8 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(throttled.exception.status_code, 429)
 
     def test_openapi_docs_disabled_by_default(self):
-        import api.main as api_main
+        with patch.dict(os.environ, {"INFERENCE_ENABLE_DOCS": ""}):
+            import api.main as api_main
         self.assertIsNone(api_main.app.docs_url)
         self.assertIsNone(api_main.app.redoc_url)
         self.assertIsNone(api_main.app.openapi_url)
