@@ -146,6 +146,11 @@ class Tier0AiRealismTests(unittest.TestCase):
                     output_md=out_md,
                 )
                 self.assertEqual(rep["students_failed"], 0, json.dumps(rep["students"], indent=2))
+                self.assertEqual(rep["gate_mode"], "scripted_pose_and_identity")
+                self.assertTrue(rep["resolved_media"])
+                for media in rep["resolved_media"].values():
+                    self.assertEqual(media["source"], "procedural")
+                    self.assertEqual(len(media["sha256"]), 64)
                 metrics = rep["real_life_metrics"]
                 self.assertEqual(metrics["gate_ux"]["false_gate_lockout_rate"], 0.0)
                 self.assertEqual(metrics["teacher_workload"]["honest_messy_clean_pass_rate"], 1.0)
@@ -156,7 +161,9 @@ class Tier0AiRealismTests(unittest.TestCase):
                     self.assertEqual(metrics["gate_ux"]["attempts_to_admit"]["max"], 10.0)
                     self.assertEqual(metrics["gate_ux"]["spoof_gate_block_rate"], 1.0)
                     self.assertEqual(metrics["gate_ux"]["guidance_actionability_rate"], 1.0)
-                self.assertIn("Real-Life Operational Proctoring Metrics", out_md.read_text(encoding="utf-8"))
+                md_text = out_md.read_text(encoding="utf-8")
+                self.assertIn("Real-Life Operational Proctoring Metrics", md_text)
+                self.assertIn("Stratified by Asset Origin", md_text)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,13 @@
+using System.IO.Compression;
+using Core.Importing.Qti;
 using Core.Importing.Students;
 using Core.Documents;
 using Core.Exports;
 using Core.Security;
+using DataAccessLayer.Data;
 using DataAccessLayer.Entities;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("NoViolation"), "Real but innocent events permit acceptance");
@@ -42,4 +46,30 @@ var output = Path.GetFullPath(args.FirstOrDefault() ?? "output/pdf");Directory.C
 var names = Enumerable.Range(1,42).Select(i=>i%3==0 ? $"Ковальчук-Стефаненко Олександра Володимирівна {i:00}" : $"Student Example {i:00}").ToArray();
 File.WriteAllBytes(Path.Combine(output,"sample-group-credentials.pdf"),writer.Credentials("DEMO - КН-21",names.Select((n,i)=>new CredentialLine(n,$"student-{i:000}",i==41?null:"DEMO-NOT-A-LOGIN")).ToArray()));
 File.WriteAllBytes(Path.Combine(output,"sample-group-results.pdf"),writer.Results(new("DEMO - КН-21","Демонстрація групової відомості",123,names.Select((n,i)=>new StudentResult(n,i%4==0?"На перевірці":"Підтверджено",i%4==0?null:80,i%4==0?[]:[new("Аудіювання (демонстраційна категорія)",5,5),new("Відповідність (демонстраційна категорія)",3,5)],i)).ToArray())));
+
+// Verify EF Core 10 model snapshot matches AppDbContext in-memory (guards against PendingModelChangesWarning in production --migrate).
+using (var checkDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=localhost;Database=model_check").Options))
+{
+    Check(!checkDb.Database.HasPendingModelChanges(), "EF Core model snapshot must match AppDbContext (no PendingModelChangesWarning)");
+}
+
+// Verify QTI ZIP reader rejects duplicate manifest href references (XML amplification defense).
+using (var dupZipStream = new MemoryStream())
+{
+    using (var archive = new ZipArchive(dupZipStream, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        var manifest = archive.CreateEntry("imsmanifest.xml");
+        using (var w = new StreamWriter(manifest.Open()))
+            w.Write("""<manifest xmlns="http://www.imsglobal.org/xsd/imscp_v1p1"><resources><resource type="imsqti_item_xmlv2p1" href="item.xml"/><resource type="imsqti_item_xmlv2p1" href="item.xml"/></resources></manifest>""");
+        var item = archive.CreateEntry("item.xml");
+        using (var w = new StreamWriter(item.Open()))
+            w.Write("<assessmentItem/>");
+    }
+    var qtiReader = new QtiPackageReader([new ChoiceItemParser()]);
+    var rejectedDup = false;
+    try { qtiReader.Read(dupZipStream, "dup.zip"); }
+    catch (InvalidDataException) { rejectedDup = true; }
+    Check(rejectedDup, "QTI package reader must reject duplicate manifest href references");
+}
+
 Console.WriteLine("Workflow checks passed; multi-page PDF fixtures generated.");

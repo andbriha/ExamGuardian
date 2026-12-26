@@ -1,189 +1,164 @@
-"""Unusual & adversarial edge-case scenarios that hunt real state-machine bugs in Inference."""
+"""Scenario-framework & catalog-overlay interaction tests for `tests/ai_realism`.
+
+Pure Inference unit regressions live in `Inference/tests/test_adversarial_regressions.py`.
+This suite validates end-to-end interaction across `AssetRegistry` overlays, cross-platform `file://`
+resolution, hermetic `camera_optics` prop injection, and adversarial `.exam` scenario execution.
+"""
 from __future__ import annotations
 
-import concurrent.futures
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-INFERENCE_DIR = REPO_ROOT / "Inference"
-if str(INFERENCE_DIR) not in sys.path:
-    sys.path.insert(0, str(INFERENCE_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from core import outbox  # noqa: E402
-from core.audio.pipeline import process_audio  # noqa: E402
-from core.pose_coordinates import evaluate_baseline_pose, update_pose_baseline  # noqa: E402
-from core.recording_review import sample_reason  # noqa: E402
-from core.video.pipeline import process_frame  # noqa: E402
-from models.audio_analyzer import AudioAnalyzer  # noqa: E402
+from tests.ai_realism.camera_optics import overlay_edge_object  # noqa: E402
+from tests.ai_realism.examscript import parse_examscript, run_playbook  # noqa: E402
+from tests.ai_realism.fetcher import AssetFetcher, resolve_file_uri, sha256_file  # noqa: E402
+from tests.ai_realism.registry import AssetRegistry  # noqa: E402
+from tests.ai_realism.scripts.build_eval_pack import inspect_media_file  # noqa: E402
 
 
-def _sharp_test_jpeg() -> bytes:
-    img = np.full((240, 320, 3), 148, dtype=np.uint8)
-    cv2.rectangle(img, (40, 30), (280, 210), (95, 110, 125), 2)
-    cv2.circle(img, (160, 110), 45, (165, 185, 215), -1)
-    cv2.circle(img, (145, 100), 5, (30, 35, 40), -1)
-    cv2.circle(img, (175, 100), 5, (30, 35, 40), -1)
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-    assert ok
-    return buf.tobytes()
-
-
-class _ScriptedPoseLiveness:
-    def __init__(self, fn):
-        self._fn = fn
-
-    def analyze_continuous(self, _decoded):
-        return self._fn()
-
-
-class _EmptyDetector:
-    def detect(self, _decoded):
-        return {"violations": [], "person_count": 1}
-
-
-class _SpeechStub:
-    available = False
-
-
-def _voiced_pcm_chunk(duration_sec: float, rate: int = 16000) -> bytes:
-    """Deterministic harmonic voice signal accepted as speech by WebRTC VAD (mode 2)."""
-    n = int(round(duration_sec * rate))
-    t = np.arange(n, dtype=np.float64) / rate
-    sig = (
-        0.38 * np.sin(2 * np.pi * 175.0 * t)
-        + 0.26 * np.sin(2 * np.pi * 350.0 * t)
-        + 0.16 * np.sin(2 * np.pi * 525.0 * t)
-        + 0.09 * np.sin(2 * np.pi * 880.0 * t)
-    )
-    env = 0.72 + 0.28 * np.sin(2 * np.pi * 4.2 * t)
-    pcm = np.clip(sig * env * 15000.0, -32000, 32000).astype(np.int16)
-    return pcm.tobytes()
-
-
-class UnusualScenarioBugHuntTests(unittest.TestCase):
-    def test_u01_lap_phone_downward_pitch_calibration_poisoning(self):
-        """Cheater stares straight down into lap (pitch=+0.34) from t=0..90s right after Gate.
-        Must NOT silently calibrate pitch0=+0.34 and emit zero alerts!
-        """
-        state = {}
-        emitted_types: set[str] = set()
-        for t in range(90):
-            state = update_pose_baseline(state, yaw=0.01, pitch=0.34, capture_time=t)
-            for v in evaluate_baseline_pose(0.01, 0.34, state):
-                emitted_types.add(v["type"])
-        self.assertTrue(
-            "looking_down" in emitted_types or "camera_off_center" in emitted_types,
-            f"Blind spot! Downward lap stare from t=0 poisoned baseline without any alert: {state}",
-        )
-
-    def test_u02_head_sway_warmup_mad_threshold_inflation_attack(self):
-        """Cheater sways head ±0.18 during first 60s (under 0.19 threshold) to inflate MAD,
-        then turns sharply sideways (yaw=+0.36) to read a second screen. Must still flag looking_away_right!
-        """
-        state = {}
-        for t in range(60):
-            yaw = -0.18 if (t % 3 == 0) else (0.18 if (t % 3 == 1) else 0.0)
-            state = update_pose_baseline(state, yaw=yaw, pitch=0.0, capture_time=t)
-        later = evaluate_baseline_pose(yaw=0.36, pitch=0.0, summary=state)
-        self.assertIn(
-            "looking_away_right",
-            [v["type"] for v in later],
-            f"MAD threshold inflation let yaw=0.36 slip through! Frozen baseline: {state}",
-        )
-
-    def test_u03_non_frontal_deadzone_impostor_starvation(self):
-        """Impostor swaps in at t=20s and keeps head at yaw=0.175 (dead-zone: >=0.16 skips frontal_relative,
-        <0.19 avoids looking_away) and chews gum (mouth=0.45) for 130s. Must NOT starve Facenet512 forever!
-        """
-        jpg = _sharp_test_jpeg()
-        cur_ts = [0]
-        is_impostor = [False]
-
-        def pose_fn():
-            if not is_impostor[0]:
-                return {"has_face": True, "quality_reason": None, "yaw": 0.0, "pitch": 0.0, "mouth": 0.05, "eyes_closed": 0.05, "violations": []}
-            # Dead-zone yaw=0.175 + gum chewing mouth=0.45
-            return {"has_face": True, "quality_reason": None, "yaw": 0.175, "pitch": 0.02, "mouth": 0.45, "eyes_closed": 0.05, "violations": []}
-
-        class _IdentityStub:
-            def compare(self, _ref, _cur, check_spoof=False):
-                if is_impostor[0]:
-                    return {"match": False, "distance": 0.68, "reason": "face_mismatch"}
-                return {"match": True, "distance": 0.09, "reason": None}
-
+class AiRealismInteractionTests(unittest.TestCase):
+    def test_file_uri_resolver_handles_rfc8089_and_raw_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            ref_dir = tmp_path / "references"
-            ref_dir.mkdir(parents=True, exist_ok=True)
-            (ref_dir / "ref_u03.jpg").write_bytes(jpg)
-            prev_img = os.environ.get("INFERENCE_IMAGES_PATH")
-            os.environ["INFERENCE_IMAGES_PATH"] = str(tmp_path)
-            try:
-                with patch.object(outbox, "STATE_PATH", tmp_path / "obs.sqlite3"), \
-                     concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    liveness = _ScriptedPoseLiveness(pose_fn)
-                    detector = _EmptyDetector()
-                    identity = _IdentityStub()
-                    session_ctx = {"flagHeadMovement": True, "allowedObjects": [], "referenceId": "ref_u03"}
+            sample = Path(tmp) / "sub folder" / "ref_p01.jpg"
+            sample.parent.mkdir(parents=True, exist_ok=True)
+            img = np.full((64, 64, 3), 128, dtype=np.uint8)
+            cv2.imwrite(str(sample), img)
 
-                    for ts in range(0, 160):
-                        cur_ts[0] = ts
-                        is_impostor[0] = ts >= 20
-                        process_frame(
-                            jpg, session_ctx, 9003, ts, liveness, detector, identity, pool,
-                            sample_interval=1, virtual_now=5_000_000.0 + float(ts),
-                        )
+            rfc_uri = sample.resolve().as_uri()
+            self.assertEqual(resolve_file_uri(rfc_uri).resolve(), sample.resolve())
 
-                    with outbox.connect() as db:
-                        rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM outbox").fetchall()]
-                    types_emitted = [r["violationType"] for r in rows]
-                    self.assertIn(
-                        "identity_uncertain",
-                        types_emitted,
-                        f"Impostor evaded periodic identity verification for 140s in non-frontal dead-zone! Alerts: {types_emitted}",
-                    )
-            finally:
-                if prev_img is None:
-                    os.environ.pop("INFERENCE_IMAGES_PATH", None)
-                else:
-                    os.environ["INFERENCE_IMAGES_PATH"] = prev_img
+            raw_uri = f"file://{sample}"
+            self.assertEqual(resolve_file_uri(raw_uri).resolve(), sample.resolve())
 
-    def test_u04_30ms_framed_integer_ts_audio_jitter_does_not_blind_vad(self):
-        """Client sends WebRTC 30ms-aligned ~2s chunks (66*30ms = 1.98s or 67*30ms = 2.01s) with integer
-        relative_ts = 0, 2, 4, 6, 8, 10 while student talks nonstop. Must emit voice_activity!
-        """
-        analyzer = AudioAnalyzer(aggressiveness=2, threshold_seconds=3.0)
-        for chunk_sec, sid in ((1.98, 9041), (2.01, 9042)):
-            pcm = _voiced_pcm_chunk(chunk_sec, rate=16000)
-            with tempfile.TemporaryDirectory() as tmp:
-                with patch.object(outbox, "STATE_PATH", Path(tmp) / "audio_obs.sqlite3"):
-                    for tick in (0, 2, 4, 6, 8, 10, 12):
-                        process_audio(sid, {"allowSpeech": False}, pcm, 16000, tick, analyzer, _SpeechStub)
-                    with outbox.connect() as db:
-                        rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM outbox").fetchall()]
-                    types_emitted = [r["violationType"] for r in rows]
-                    self.assertIn(
-                        "voice_activity",
-                        types_emitted,
-                        f"Nonstop speech completely missed for chunk_sec={chunk_sec}s with integer relative_ts!",
-                    )
+    def test_catalog_overlay_prioritizes_real_assets_and_preserves_procedural_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack_dir = Path(tmp) / "custom_pack"
+            pack_dir.mkdir(parents=True, exist_ok=True)
+            ref_img = np.full((120, 120, 3), 140, dtype=np.uint8)
+            ref_file = pack_dir / "ref_p01_real.jpg"
+            cv2.imwrite(str(ref_file), ref_img)
 
-    def test_u05_desk_recording_review_accepts_normalized_cell_phone_label(self):
-        """Desk clip reviewer must flag both 'cell phone' and normalized 'cell_phone' labels."""
-        class _NormPhoneDetector:
-            def detect(self, _img):
-                return {"violations": [{"type": "cell_phone", "confidence": 0.91}]}
+            entry = inspect_media_file(
+                ref_file,
+                pack_dir,
+                hf_repo="local/test-pack",
+                revision="main",
+                origin="public_cc0",
+                license_id="CC0-1.0",
+                pii="none",
+                include_local_source=True,
+            )
+            self.assertIn("kind:reference", entry["tags"])
+            self.assertIn("persona:p01", entry["tags"])
+            self.assertIn("origin:public_cc0", entry["tags"])
+            self.assertEqual(entry["sha256"], sha256_file(ref_file))
 
-        self.assertEqual(sample_reason(np.zeros((64, 64, 3), np.uint8), None, _NormPhoneDetector()), "cell_phone")
+            (pack_dir / "catalog_overlay.json").write_text(
+                json.dumps({"assets": [entry]}, indent=2),
+                encoding="utf-8",
+            )
+
+            reg = AssetRegistry.from_file(local_override_dir=pack_dir)
+            picked_ref = reg.pick(require=("kind:reference", "persona:p01"), seed=42)
+            self.assertEqual(picked_ref.id, "ref_p01_real")
+            self.assertEqual(picked_ref.origin, "public_cc0")
+
+            # Tags not present in the overlay still fall back cleanly to base catalog.json
+            picked_desk = reg.pick(require=("stream:desk", "behavior:paper_writing"), seed=42)
+            self.assertEqual(picked_desk.origin, "procedural")
+
+            # Local override directory resolves matching `<id>.<ext>` with SHA-256 verification
+            local_fetcher = AssetFetcher(cache_dir=Path(tmp) / "cache", offline_only=True, local_override_dir=pack_dir)
+            resolved_local, local_scheme = local_fetcher.fetch(picked_ref)
+            self.assertEqual(resolved_local.resolve(), ref_file.resolve())
+            self.assertEqual(local_scheme, "local_override")
+
+            # Standalone overlay catalog without local_override_dir resolves the `file://` URI directly
+            overlay_only_reg = AssetRegistry.from_file(overlay_paths=[pack_dir / "catalog_overlay.json"])
+            file_fetcher = AssetFetcher(cache_dir=Path(tmp) / "cache2", offline_only=True)
+            resolved_file, file_scheme = file_fetcher.fetch(
+                overlay_only_reg.pick(require=("kind:reference", "persona:p01"))
+            )
+            self.assertEqual(resolved_file.resolve(), ref_file.resolve())
+            self.assertEqual(file_scheme, "file")
+
+            # force_synthetic=True hermetically ignores local_override_dir overlays
+            synth_reg = AssetRegistry.from_file(local_override_dir=pack_dir, force_synthetic=True)
+            self.assertEqual(synth_reg.pick(require=("kind:reference", "persona:p01")).origin, "procedural")
+
+    def test_camera_optics_overlay_uses_injected_sprite_without_cache_hardcode(self):
+        canvas = np.zeros((240, 320, 3), dtype=np.uint8)
+        without_sprite = overlay_edge_object(canvas, "cell_phone", zone="center", sprite=None)
+        bright_sprite = np.full((100, 50, 3), 250, dtype=np.uint8)
+        with_sprite = overlay_edge_object(canvas, "cell_phone", zone="center", sprite=bright_sprite)
+        self.assertGreater(float(with_sprite.mean()), float(without_sprite.mean()) + 10.0)
+
+    def test_unusual_playbook_tracks_asset_origin_stratification(self):
+        pb_path = REPO_ROOT / "tests" / "ai_realism" / "playbooks" / "unusual_edge_cases.exam"
+        pb = parse_examscript(pb_path.read_text(encoding="utf-8"), source_path=pb_path.name)
+        rep = run_playbook(pb, backend="heuristic", offline_only=True, force_synthetic=True)
+        self.assertEqual(rep["students_failed"], 0, json.dumps(rep["students"], indent=2))
+        self.assertIn("by_asset_origin", rep)
+        self.assertTrue(len(rep["by_asset_origin"]) >= 1)
+        for stu in rep["students"]:
+            self.assertTrue(len(stu["origins_used"]) >= 1)
+
+    def test_persona_p01_never_receives_p02_looking_down_overlay_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack_dir = Path(tmp) / "real_pack"
+            pack_dir.mkdir(parents=True, exist_ok=True)
+            clip_path = pack_dir / "real_face_looking_down_p02.mp4"
+            writer = cv2.VideoWriter(str(clip_path), cv2.VideoWriter_fourcc(*"mp4v"), 12.0, (160, 120))
+            self.assertTrue(writer.isOpened())
+            frame = np.full((120, 160, 3), 120, dtype=np.uint8)
+            for _ in range(24):
+                writer.write(frame)
+            writer.release()
+
+            overlay = {
+                "assets": [
+                    {
+                        "id": "real_face_looking_down_p02",
+                        "kind": "video",
+                        "duration_sec": 2.0,
+                        "fps": 12,
+                        "license": "CC-BY-4.0",
+                        "pii": "public_model",
+                        "sha256": sha256_file(clip_path),
+                        "tags": [
+                            "stream:face",
+                            "persona:p02",
+                            "behavior:looking_down",
+                            "cond:normal_light",
+                            "origin:public_cc0",
+                        ],
+                        "sources": [clip_path.resolve().as_uri()],
+                    }
+                ]
+            }
+            (pack_dir / "catalog_overlay.json").write_text(json.dumps(overlay, indent=2), encoding="utf-8")
+
+            reg = AssetRegistry.from_file(local_override_dir=pack_dir)
+            self.assertEqual(
+                reg.pick(require=("stream:face", "persona:p01", "behavior:looking_down")).id,
+                "face_looking_down_p01",
+            )
+
+            pb_path = REPO_ROOT / "tests" / "ai_realism" / "playbooks" / "unusual_edge_cases.exam"
+            pb = parse_examscript(pb_path.read_text(encoding="utf-8"), source_path=pb_path.name)
+            rep = run_playbook(pb, backend="heuristic", offline_only=True, local_override_dir=pack_dir)
+            self.assertEqual(rep["students_failed"], 0, json.dumps(rep["students"], indent=2))
+            self.assertNotIn("real_face_looking_down_p02", rep["resolved_media"])
 
 
 if __name__ == "__main__":

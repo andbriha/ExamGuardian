@@ -3,26 +3,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
-import os
 from pathlib import Path
-import sqlite3
-import sys
-import tempfile
 from unittest.mock import patch
 
 import cv2
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-INFERENCE_DIR = REPO_ROOT / "Inference"
-if str(INFERENCE_DIR) not in sys.path:
-    sys.path.insert(0, str(INFERENCE_DIR))
-
-# Prevent `core.verification.challenges` import-time bootstrap from creating `./state/` in repo root
-os.environ.setdefault(
-    "VERIFICATION_STATE_PATH",
-    str(Path(tempfile.gettempdir()) / "examguardian_ai_realism_boot.sqlite3"),
-)
+from . import runtime as _rt  # Ensures Inference import path and safe temp SQLite bootstrap
 
 from core.config import settings  # noqa: E402
 from core.verification import challenges as ver_challenges  # noqa: E402
@@ -32,6 +19,8 @@ from models.frame_quality import quality_reason  # noqa: E402
 
 from .camera_optics import CameraRig, apply_camera_rig  # noqa: E402
 from .perturbations import FramePerturbation, apply_frame_perturbation, encode_jpeg_bytes  # noqa: E402
+
+del _rt
 
 
 # Expected server diagnostic reasons for each simulated human failure mode
@@ -183,6 +172,8 @@ def run_student_gate_story(
     initial_rig: CameraRig,
     images_dir: Path,
     verification_db: Path,
+    real_identity: object | None = None,
+    base_origin: str = "procedural",
     clock_base: float = 2_000_000.0,
 ) -> GateRunResult:
     _init_verification_db(verification_db)
@@ -198,7 +189,8 @@ def run_student_gate_story(
         return vclock[0]
 
     live_adapter = _GateLivenessAdapter()
-    id_adapter = _GateIdentityAdapter()
+    active_real_id = real_identity if base_origin in ("public_cc0", "private_pilot") else None
+    id_adapter = _GateIdentityAdapter(real_identity=active_real_id)
     rig = initial_rig
     reasons: list[str] = []
     guidance_matches = 0

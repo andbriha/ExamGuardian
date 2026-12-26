@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from uuid import uuid4
 
-from contract_client import request, upload_video
+from contract_client import AI_KEY, request, upload_video
 from exam_fixture import ExamFixture
 
 API = os.environ.get("EXAMGUARDIAN_TEST_API_CONTAINER", "")
@@ -30,6 +30,11 @@ def upload_photo(student_id, token, content=MINIMAL_JPEG):
 
 class GdprContract(ExamFixture):
     def test_consent_recorded_and_explicit_refusal_rejected(self):
+        if os.environ.get("EXAMGUARDIAN_TEST_REQUIRE_CONSENT") == "1":
+            legacy = {"examId": self.exam["id"], "admissionToken": self.admission(), "questionFormatVersion": 1}
+            status, denied = request("/api/ExamSessions/start", "POST", legacy, self.students[0][1])
+            self.assertEqual(status, 400, denied)
+            self.assertIn("consent", denied["message"])
         status, denied = self.start(0, consentAccepted=False)
         self.assertEqual(status, 400, denied)
 
@@ -117,7 +122,7 @@ class GdprContract(ExamFixture):
                 "eventId": event_id,
                 "metadata": json.dumps({"source": "ai", "detail": "internal"}),
             },
-            extra_headers={"X-Api-Key": "examguardian-integration-test-ai-key"},
+            extra_headers={"X-Api-Key": AI_KEY},
         )
         self.assertEqual(status, 201, violation)
 
@@ -239,6 +244,52 @@ class GdprContract(ExamFixture):
         status, audit_rows = request(f"/api/privacy/audit?studentId={student_id}", token=self.teacher)
         self.assertEqual(status, 200, audit_rows)
         self.assertIn("StudentAnonymized", [r["action"] for r in audit_rows])
+
+    def test_non_admin_examiner_dsar_is_scoped_to_own_exams_and_redacts_audit(self):
+        student_id, student_token, _, _ = self.students[0]
+        status, ov = request(
+            f"/api/Exams/{self.exam['id']}/environment-overrides",
+            "POST",
+            {"studentId": student_id, "scopes": ["vm"], "reason": "Private admin accommodation note"},
+            self.teacher,
+        )
+        self.assertIn(status, (200, 201), ov)
+
+        status, session = self.start(0, consentAccepted=True, consentPolicyVersion="2026-12-v1")
+        self.assertEqual(status, 200, session)
+        sid = session["id"]
+        q_id = str(self.exam["questions"][0]["id"])
+        self.assertEqual(request(f"/api/ExamSessions/{sid}/answers", "PUT", {q_id: 0}, student_token)[0], 200)
+
+        # Create a second non-admin examiner granted access to the same student group ("TEST").
+        examiner_login = "examiner_dsar_" + uuid4().hex[:10]
+        examiner_pass = "Examiner-Test-Password-2026!"
+        status, other_user = request(
+            "/api/Students",
+            "POST",
+            {"fullName": "Scoped Examiner", "login": examiner_login, "password": examiner_pass, "group": "TEST"},
+            self.teacher,
+        )
+        self.assertEqual(status, 201, other_user)
+        self.execute_fixture_sql(f"UPDATE \"Users\" SET \"Role\"='Examiner', \"CanManageRoster\"=false WHERE \"Id\"='{other_user['id']}'")
+        self.assertEqual(request(f"/api/groups/TEST/examiners/{other_user['id']}", "PUT", {}, self.teacher)[0], 204)
+        status, login_body = request("/api/Auth/login", "POST", {"login": examiner_login, "password": examiner_pass})
+        self.assertEqual(status, 200, login_body)
+        other_examiner_token = login_body["response"]["accessToken"]
+
+        # Trigger an admin data-access log entry on this student first.
+        self.assertEqual(request(f"/api/Students/{student_id}/personal-data-export", token=self.teacher)[0], 200)
+
+        # Non-admin examiner must NOT see another examiner's sessions, overrides, auth sessions, or admin audit logs.
+        status, scoped_export = request(f"/api/Students/{student_id}/personal-data-export", token=other_examiner_token)
+        self.assertEqual(status, 200, scoped_export)
+        self.assertEqual(scoped_export["attempts"], [])
+        self.assertEqual(scoped_export["environmentOverrides"], [])
+        self.assertEqual(scoped_export["activeAuthSessions"], [])
+        self.assertEqual(scoped_export["dataAccessHistory"], [])
+        self.assertNotIn("Private admin accommodation note", json.dumps(scoped_export))
+        self.assertNotIn("actorUserId", json.dumps(scoped_export))
+        self.assertNotIn("ipAddress", json.dumps(scoped_export))
 
 
 if __name__ == "__main__":

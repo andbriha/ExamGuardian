@@ -49,6 +49,7 @@ NAME="examguardian-restore-${SUFFIX}"
 SECRET="$(python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')"
 ENV_FILE="${TARGET}/.restore.env"
 umask 077
+trap 'rm -f "$ENV_FILE"' EXIT
 printf 'POSTGRES_PASSWORD=%s\n' "$SECRET" > "$ENV_FILE"
 
 docker run --detach --name "$NAME" \
@@ -58,6 +59,7 @@ docker run --detach --name "$NAME" \
   -p "127.0.0.1:${PORT}:5432" \
   --mount "type=volume,source=${NAME}-data,target=/var/lib/postgresql/data" \
   postgres:16-alpine >/dev/null
+rm -f "$ENV_FILE"
 
 READY=0
 for _ in $(seq 1 30); do

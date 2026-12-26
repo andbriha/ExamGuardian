@@ -22,8 +22,12 @@ try { $random.GetBytes($bytes) } finally { $random.Dispose() }
 $secret=[Convert]::ToBase64String($bytes)
 $environment = Join-Path $target '.restore.env'
 "POSTGRES_PASSWORD=$secret" | Set-Content -LiteralPath $environment -Encoding ascii
-docker run --detach --name $name --env-file $environment -e POSTGRES_USER=restore -e POSTGRES_DB=examguardian_restore -p "127.0.0.1:${Port}:5432" --mount "type=volume,source=${name}-data,target=/var/lib/postgresql/data" postgres:16-alpine
-if ($LASTEXITCODE -ne 0) { throw 'Could not start isolated restore database.' }
+try {
+    docker run --detach --name $name --env-file $environment -e POSTGRES_USER=restore -e POSTGRES_DB=examguardian_restore -p "127.0.0.1:${Port}:5432" --mount "type=volume,source=${name}-data,target=/var/lib/postgresql/data" postgres:16-alpine
+    if ($LASTEXITCODE -ne 0) { throw 'Could not start isolated restore database.' }
+} finally {
+    Remove-Item -LiteralPath $environment -Force -ErrorAction SilentlyContinue
+}
 $ready=$false
 for ($i=0;$i -lt 30;$i++) {
     docker exec $name pg_isready -U restore -d examguardian_restore *> $null
@@ -35,6 +39,7 @@ docker cp (Join-Path $backup 'database.dump') "${name}:/tmp/database.dump"
 if ($LASTEXITCODE -ne 0) { throw 'Could not copy database archive.' }
 docker exec $name pg_restore -U restore -d examguardian_restore --no-owner --no-privileges --exit-on-error /tmp/database.dump
 if ($LASTEXITCODE -ne 0) { throw 'Restore failed. The isolated files and container are preserved for diagnosis.' }
+docker exec $name rm -f /tmp/database.dump *> $null
 @{container=$name; dataVolume="${name}-data"; port=$Port; database='examguardian_restore'; user='restore'; sourceBackup=$backup} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $target 'restore.json') -Encoding utf8
 Write-Output "Restored into isolated container $name on localhost:$Port. Media and inference state: $target. Original deployment is unchanged."

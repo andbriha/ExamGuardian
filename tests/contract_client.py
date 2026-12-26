@@ -1,4 +1,4 @@
-"""HTTP, admission and recording helpers for disposable Core deployments."""
+"""HTTP, admission, environment safety guards, and recording helpers for disposable Core deployments."""
 
 import base64
 import hashlib
@@ -7,10 +7,37 @@ import json
 import os
 from pathlib import Path
 import urllib.error
+from urllib.parse import urlsplit
 import urllib.request
 
 URL = os.environ.get("EXAMGUARDIAN_TEST_URL", "")
+AI_URL = os.environ.get("EXAMGUARDIAN_TEST_AI_URL", "")
 KEY = os.environ.get("EXAMGUARDIAN_TEST_KEY", "")
+AI_KEY = os.environ.get("EXAMGUARDIAN_TEST_AI_KEY", "examguardian-integration-test-ai-key")
+JWT_ISSUER = os.environ.get("EXAMGUARDIAN_TEST_ISSUER", "ExamGuardianTest")
+JWT_AUDIENCE = os.environ.get("EXAMGUARDIAN_TEST_AUDIENCE", "ExamGuardianTestClient")
+
+# Ports used by standard development or production services — never target them with destructive contract tests.
+_PROTECTED_LIVE_PORTS = frozenset({80, 443, 4200, 4321, 5000, 5432, 8000, 8080, 8081})
+
+
+def is_disposable_loopback_url(url: str) -> bool:
+    """Verify `url` targets an explicit non-live loopback port (`127.0.0.1` or `localhost`)."""
+    if not url:
+        return False
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost"):
+        return False
+    port = parsed.port
+    return port is not None and 1024 <= port <= 65535 and port not in _PROTECTED_LIVE_PORTS
+
+
+def is_disposable_contract_env() -> bool:
+    return bool(KEY) and is_disposable_loopback_url(URL)
+
+
+def is_disposable_ai_contract_env() -> bool:
+    return is_disposable_contract_env() and is_disposable_loopback_url(AI_URL) and AI_URL != URL
 
 
 def jwt_token(claims, key=KEY):
@@ -20,16 +47,13 @@ def jwt_token(claims, key=KEY):
         ).rstrip(b"=")
 
     content = encode({"alg": "HS256", "typ": "JWT"}) + b"." + encode(claims)
+    signing_secret = (
+        hmac.new(AI_KEY.encode(), b"admission:v1", hashlib.sha256).digest()
+        if claims.get("aud") == "ExamGuardianAdmission"
+        else key.encode()
+    )
     signature = base64.urlsafe_b64encode(
-        hmac.new(
-            hmac.new(
-                b"examguardian-integration-test-ai-key", b"admission:v1", hashlib.sha256
-            ).digest()
-            if claims.get("aud") == "ExamGuardianAdmission"
-            else key.encode(),
-            content,
-            hashlib.sha256,
-        ).digest()
+        hmac.new(signing_secret, content, hashlib.sha256).digest()
     ).rstrip(b"=")
     return (content + b"." + signature).decode()
 

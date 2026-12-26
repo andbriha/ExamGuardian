@@ -9,10 +9,10 @@ from urllib.parse import urlencode
 from uuid import uuid4
 from pypdf import PdfReader
 from exam_fixture import ExamFixture
-from contract_client import request, jwt_token, URL, KEY
+from contract_client import is_disposable_contract_env, request, jwt_token, URL, KEY
 
 
-@unittest.skipUnless(URL == 'http://127.0.0.1:55111' and KEY, 'Disposable API required')
+@unittest.skipUnless(is_disposable_contract_env(), 'Disposable API required')
 class GroupWorkflow(ExamFixture):
     def test_roster_preview_commit_retry_and_repeatable_password_pdf(self):
         group = 'ROSTER-' + uuid4().hex

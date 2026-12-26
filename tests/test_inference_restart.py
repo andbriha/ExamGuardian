@@ -12,8 +12,7 @@ from test_ai_http_contract import AI, call, file_body
 from test_two_students import expected_images, media
 
 
-@unittest.skipUnless(core.URL == "http://127.0.0.1:55111" and core.KEY and
-                     AI == "http://127.0.0.1:55112", "Requires disposable API and AI")
+@unittest.skipUnless(core.is_disposable_ai_contract_env(), "Requires disposable API and AI")
 class InferenceRestart(unittest.TestCase):
     def test_attempt_survives_restart(self):
         ai = os.environ["EXAMGUARDIAN_TEST_AI_CONTAINER"]

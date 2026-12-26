@@ -27,28 +27,28 @@ public class ExamSessionsController(
     public async Task<IActionResult> GetAll()
     {
         var ids = await access.VisibleSessions(User).Select(s => s.Id).ToListAsync();
-        return Ok(await queries.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids, forExaminer: User.IsInRole(SystemRoles.Examiner)));
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetById(int id)
     {
         if (!await access.CanReadAsync(User, id)) return NotFound();
-        return Ok(await queries.GetByIdAsync(id));
+        return Ok(await queries.GetByIdAsync(id, forExaminer: User.IsInRole(SystemRoles.Examiner)));
     }
 
     [HttpGet("by-student/{studentId:guid}")]
     public async Task<IActionResult> GetByStudent(Guid studentId)
     {
         var ids = await access.VisibleSessions(User).Where(s => s.StudentId == studentId).Select(s => s.Id).ToListAsync();
-        return Ok(await queries.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids, forExaminer: User.IsInRole(SystemRoles.Examiner)));
     }
 
     [HttpGet("by-exam/{examId:int}")]
     public async Task<IActionResult> GetByExam(int examId)
     {
         var ids = await access.VisibleSessions(User).Where(s => s.ExamId == examId).Select(s => s.Id).ToListAsync();
-        return Ok(await queries.GetByIdsAsync(ids));
+        return Ok(await queries.GetByIdsAsync(ids, forExaminer: User.IsInRole(SystemRoles.Examiner)));
     }
 
     [HttpPost("start"), Authorize(Roles = SystemRoles.Student)]
@@ -79,7 +79,7 @@ public class ExamSessionsController(
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
-    [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student)]
+    [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student), RequestSizeLimit(4 * 1024 * 1024)]
     public async Task<IActionResult> SaveAnswers(int id, Dictionary<int, JsonElement> answers)
     {
         if (!await access.OwnsSessionAsync(User,id)) return NotFound();

@@ -6,6 +6,7 @@ namespace DataAccessLayer.Data
     public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
     {
         public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+        public DbSet<ConsumedAdmission> ConsumedAdmissions => Set<ConsumedAdmission>();
         public DbSet<RefreshCredential> RefreshCredentials => Set<RefreshCredential>();
         public DbSet<ExaminerGroupGrant> ExaminerGroupGrants => Set<ExaminerGroupGrant>();
         public DbSet<StudentGroup> StudentGroups => Set<StudentGroup>();
@@ -27,6 +28,12 @@ namespace DataAccessLayer.Data
             modelBuilder.Entity<AuthSession>().HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<AuthSession>().Property(s => s.CredentialStamp).HasMaxLength(64);
             modelBuilder.Entity<AuthSession>().HasIndex(s => s.ExpiresAt);
+            modelBuilder.Entity<ConsumedAdmission>(entity =>
+            {
+                entity.HasKey(a => a.AdmissionId);
+                entity.Property(a => a.AdmissionId).HasMaxLength(128);
+                entity.HasIndex(a => new { a.StudentId, a.ExamId });
+            });
             modelBuilder.Entity<RefreshCredential>().HasKey(s => s.Hash);
             modelBuilder.Entity<RefreshCredential>().Property(s => s.Hash).HasMaxLength(64);
             modelBuilder.Entity<RefreshCredential>().HasOne(s => s.Session).WithMany().HasForeignKey(s => s.SessionId).OnDelete(DeleteBehavior.Cascade);

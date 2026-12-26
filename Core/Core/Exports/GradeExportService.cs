@@ -12,7 +12,7 @@ public record ExportReason(string Code, string Message, int Count);
 public record ExportExam(int ExamId, string Title, DateTime Date, int EligibleCount, int ExcludedCount);
 public record ExportGroup(string Group, ExportExam[] Exams, ExportReason[] Exclusions);
 
-public sealed class GradeExportService(SessionAccess access)
+public sealed class GradeExportService(SessionAccess access, RosterAccess roster)
 {
     public async Task<List<GradeRow>> Latest(ClaimsPrincipal user, int? examId = null)
     {
@@ -47,6 +47,12 @@ public sealed class GradeExportService(SessionAccess access)
     public async Task<ExportGroup[]> Catalog(ClaimsPrincipal user)
     {
         var rows = await Latest(user);
+        var allowedGroups = await roster.Groups(SessionAccess.UserId(user));
+        if (allowedGroups is not null)
+        {
+            var allowedSet = allowedGroups.ToHashSet(StringComparer.Ordinal);
+            rows = rows.Where(r => allowedSet.Contains(r.Group)).ToList();
+        }
         return rows.GroupBy(r => r.Group).OrderBy(g => g.Key).Select(group => new ExportGroup(group.Key,
             group.GroupBy(r => r.ExamId).Where(exam => exam.Any(r => BlockReason(r) is null))
                 .Select(exam => new ExportExam(exam.Key, exam.First().ExamTitle, exam.Min(r => r.StartTime),

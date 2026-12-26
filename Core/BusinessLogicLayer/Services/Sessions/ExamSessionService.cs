@@ -66,11 +66,16 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             if (session.IsFinished) session=null;
         }
         if (session is null && now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");
+        if (string.IsNullOrWhiteSpace(dto.AdmissionId))
+            throw new InvalidOperationException("A fresh identity verification is required.");
+        var admissionId = dto.AdmissionId;
+        if (await db.ConsumedAdmissions.AnyAsync(a => a.AdmissionId == admissionId)
+            || await db.Sessions.AnyAsync(s => s.AdmissionId == admissionId))
+            throw new InvalidOperationException("This verification has already been used.");
         var activeOverride = await ActiveOverrideAsync(exam.Id, dto.StudentId);
         var overrideScopes = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
         if (session is null)
         {
-            if (await db.Sessions.AnyAsync(s => s.AdmissionId == dto.AdmissionId)) throw new InvalidOperationException("This verification has already been used.");
             if (await db.Sessions.CountAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId) >= exam.MaxAttempts)
                 throw new InvalidOperationException("The attempt limit has been reached.");
             if (exam.DurationMinutes is < 1 or > 480 || exam.Questions.Count == 0) throw new InvalidOperationException("The exam is not ready.");
@@ -130,9 +135,16 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("Update the desktop client before starting an exam with screen recording disabled.");
         if (session.RequiresDeskCamera() && !dto.DeskCameraReady)
             throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
+        db.ConsumedAdmissions.Add(new ConsumedAdmission
+        {
+            AdmissionId = admissionId,
+            StudentId = dto.StudentId,
+            ExamId = dto.ExamId,
+            ConsumedAtUtc = now
+        });
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        var startedDto = session.ToDto(includeWritten: true);
+        var startedDto = session.ToDto(includeWritten: true, forExaminer: false);
         startedDto.EnvironmentOverrides = overrideScopes;
         return startedDto;
     }
@@ -178,7 +190,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         ExtraTime.RecordContact(s, now);
         s.LastSeenAt = now;
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto(includeWritten: true);
+        return s.ToDto(includeWritten: true, forExaminer: false);
     }
 
     public async Task<ExamSessionDto> SubmitAsync(Guid studentId, int examId, SubmitAnswersDto dto)
@@ -192,7 +204,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             LateAnswerReview.Capture(s, dto);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return s.ToDto(includeWritten: true);
+            return s.ToDto(includeWritten: true, forExaminer: false);
         }
         var deadline = s.DeadlineUtc ?? s.StartTime.AddMinutes(s.Exam.DurationMinutes);
         var now = DateTime.UtcNow;
@@ -203,7 +215,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         {
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return s.ToDto(includeWritten: true);
+            return s.ToDto(includeWritten: true, forExaminer: false);
         }
         if (timedOut && s.Status is "ResumeRequested" or "ResumeApproved")
         {
@@ -228,7 +240,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             s.EvidenceRevision++;
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return s.ToDto(includeWritten: true);
+            return s.ToDto(includeWritten: true, forExaminer: false);
         }
         SessionGrading.Grade(s, dto.Answers, timedOut);
         s.SubmissionId = dto.SubmissionId == Guid.Empty ? Guid.NewGuid() : dto.SubmissionId;
@@ -236,7 +248,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         LateAnswerReview.Capture(s, dto);
         s.IsFinished = true;
         await db.SaveChangesAsync(); await tx.CommitAsync();
-        return s.ToDto(includeWritten: true);
+        return s.ToDto(includeWritten: true, forExaminer: false);
     }
 
     public async Task<ExamSessionDto> HeartbeatAsync(Guid studentId, int sessionId, string clientId)
@@ -249,7 +261,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         if (!s.IsFinished && s.DeadlineUtc > now) { ExtraTime.RecordContact(s, now); s.LastSeenAt = now; await db.SaveChangesAsync(); }
         var activeOverride = await ActiveOverrideAsync(s.ExamId, s.StudentId);
         await tx.CommitAsync();
-        var dto = s.ToDto();
+        var dto = s.ToDto(forExaminer: false);
         dto.EnvironmentOverrides = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
         return dto;
     }

@@ -8,13 +8,14 @@ from pathlib import Path
 import re
 import shutil
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .procedural import generate_procedural_asset
 from .registry import MediaAsset
+from .runtime import REPO_ROOT
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE_DIR = REPO_ROOT / ".cache" / "ai_realism"
 
 
@@ -41,6 +42,16 @@ def _expand_env_template(uri: str) -> str | None:
 
     expanded = re.sub(r"\$\{([A-Za-z0-9_]+)\}", repl, uri)
     return None if missing else expanded
+
+
+def resolve_file_uri(uri: str) -> Path:
+    """Convert `file:///C:/...`, `file://C:\\...`, or `file:///path` cleanly across Windows and POSIX."""
+    if not uri.startswith("file://"):
+        raise ValueError(f"Not a file:// URI: {uri}")
+    raw_local = urllib.parse.unquote(uri[len("file://"):])
+    if os.name == "nt" and len(raw_local) >= 3 and raw_local[0] == "/" and raw_local[2] == ":":
+        raw_local = raw_local[1:]
+    return Path(raw_local)
 
 
 def resolve_hf_url(uri: str) -> str:
@@ -85,7 +96,8 @@ class AssetFetcher:
         self.offline_only = offline_only
         self.force_synthetic = force_synthetic
         env_local = os.environ.get("EXAMGUARDIAN_LOCAL_MEDIA_DIR", "").strip()
-        self.local_override_dir = Path(env_local) if env_local else local_override_dir
+        self.local_override_dir = local_override_dir or (Path(env_local) if env_local else None)
+        self.resolved_media: dict[str, dict] = {}
         self.timeout_sec = timeout_sec
 
     def _extension_for(self, asset: MediaAsset, uri: str) -> str:
@@ -121,10 +133,26 @@ class AssetFetcher:
 
     def fetch(self, asset: MediaAsset) -> tuple[Path, str]:
         """Return `(local_path, resolved_source_scheme)` for `asset`."""
+        path, source = self._resolve(asset)
+        if asset.id not in self.resolved_media:
+            self.resolved_media[asset.id] = {
+                "source": source, "file": path.name, "sha256": sha256_file(path)
+            }
+        return path, source
+
+    def _resolve(self, asset: MediaAsset) -> tuple[Path, str]:
         # 1. Optional local drop-in override folder for freshly recorded volunteer/webcam clips.
+        if self.force_synthetic:
+            uri = next((s for s in asset.sources if s.startswith("proc://")), None)
+            if not uri:
+                raise ValueError(f"No procedural source for {asset.id}")
+            return generate_procedural_asset(uri, self.cache_dir, force_synthetic=True), "procedural"
         if self.local_override_dir and self.local_override_dir.is_dir():
             for ext in (".mp4", ".wav", ".jpg", ".jpeg", ".png"):
                 candidate = self.local_override_dir / f"{asset.id}{ext}"
+                # Legacy public packs mislabeled the p02 downward clip as p01.
+                if asset.id == "face_looking_down_p01" and (self.local_override_dir / "real_face_looking_down_p02.mp4").exists():
+                    continue
                 if candidate.is_file():
                     self._verify_hash(candidate, asset.sha256)
                     return candidate, "local_override"
@@ -140,7 +168,7 @@ class AssetFetcher:
                 return path, "procedural"
 
             if uri.startswith("file://"):
-                local_path = Path(uri[len("file://"):])
+                local_path = resolve_file_uri(uri)
                 if local_path.is_file():
                     try:
                         self._verify_hash(local_path, asset.sha256)

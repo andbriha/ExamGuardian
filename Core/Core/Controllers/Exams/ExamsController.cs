@@ -49,7 +49,7 @@ public class ExamsController : ControllerBase
     {
         if (User.IsInRole(SystemRoles.Student))
         {
-            var attempt = await _access.LatestAttemptAsync(User, id, Request.Headers["X-Session-Token"]);
+            var attempt = await _access.LatestAttemptAsync(User, id, Request.Headers["X-Session-Token"], activeOnly: true);
             if (attempt is not { } current) return NotFound();
             var snapshot = await _queries.GetExamForSessionAsync(SessionAccess.UserId(User), id, current.Id, current.ClientId);
             return snapshot is null ? NotFound() : Ok(snapshot);
@@ -105,6 +105,7 @@ public class ExamsController : ControllerBase
     // Студент здає відповіді — рахуємо бал і завершуємо сесію
     [HttpPost("{id:int}/submit")]
     [Authorize(Roles = SystemRoles.Student)]
+    [RequestSizeLimit(4 * 1024 * 1024)]
     public async Task<IActionResult> Submit(
         int id, [FromBody] SubmitAnswersDto dto)
     {

@@ -1,10 +1,14 @@
 #include <QGuiApplication>
 #include <QDebug>
+#include <QSet>
+#include <QSslConfiguration>
+#include <QSslCertificate>
 #include <QStandardPaths>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 #include <QTextStream>
+#include <QUrl>
 #include <QUuid>
 #include <cstdlib>
 #include "exam_viewmodel.h"
@@ -20,7 +24,25 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationName("NativeContract-" + run.toString(QUuid::WithoutBraces));
     QStandardPaths::setTestModeEnabled(true);
     const auto url=qEnvironmentVariable("EXAMGUARDIAN_TEST_URL");
-    if ((url!="http://127.0.0.1:55111" && url!="http://host.docker.internal:55111") || clientServerUrl()!=url) return 2;
+    if (clientServerUrl() != url) return 2;
+    const QSet<int> protectedPorts{80, 443, 4200, 4321, 5000, 5432, 8000, 8080, 8081};
+    const int tlsPort = qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_TLS_PORT");
+    const QUrl parsed(url);
+    if (tlsPort >= 1024 && tlsPort <= 65535 && !protectedPorts.contains(tlsPort)
+        && url == QString("https://127.0.0.1:%1").arg(tlsPort)) {
+        // Trust the disposable test CA only inside this harness process.
+        const auto ca = QSslCertificate::fromPath(qEnvironmentVariable("EXAMGUARDIAN_TEST_CA"));
+        if (ca.size() != 1) return 2;
+        auto tls = QSslConfiguration::defaultConfiguration();
+        tls.setCaCertificates(ca);
+        QSslConfiguration::setDefaultConfiguration(tls);
+    } else if (!(parsed.scheme() == "http"
+                 && (parsed.host() == "127.0.0.1" || parsed.host() == "host.docker.internal")
+                 && parsed.port() >= 1024 && parsed.port() <= 65535
+                 && !protectedPorts.contains(parsed.port())
+                 && parsed.path().isEmpty() && !parsed.hasQuery() && !parsed.hasFragment())) {
+        return 2;
+    }
     const auto login=qEnvironmentVariable("EXAMGUARDIAN_TEST_STUDENT_LOGIN");
     if (!login.startsWith("test_")) return 2;
     const auto answers=QJsonDocument::fromJson(qgetenv("EXAMGUARDIAN_TEST_ANSWERS")).object().toVariantMap();
@@ -29,10 +51,11 @@ int main(int argc, char **argv) {
     if (answers.isEmpty() || expectedDuration<=0) return 2;
     ExamViewModel vm;
     int score=-1;
-    QObject::connect(&vm,&ExamViewModel::loginFailed,&app,[&](const QString &message) { qWarning().noquote()<<message; app.exit(1); });
-    QObject::connect(&vm,&ExamViewModel::examLoadFailed,&app,[&](const QString &message) { qWarning().noquote()<<message; app.exit(1); });
+    QObject::connect(&vm,&ExamViewModel::loginFailed,&app,[&](const QString &message) { QTextStream(stderr) << message << Qt::endl; app.exit(1); });
+    QObject::connect(&vm,&ExamViewModel::examLoadFailed,&app,[&](const QString &message) { QTextStream(stderr) << message << Qt::endl; app.exit(1); });
     QObject::connect(&vm,&ExamViewModel::loginSucceeded,&app,[&] {
         vm.selectExam(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_EXAM_ID"));
+        vm.acceptConsent(QStringLiteral("2026-12-v2"));
         vm.setAdmissionToken(qEnvironmentVariable("EXAMGUARDIAN_TEST_ADMISSION"));
         if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "resume") {
             vm.requestResume(qEnvironmentVariableIntValue("EXAMGUARDIAN_TEST_SESSION"), "Power outage", QUrl());

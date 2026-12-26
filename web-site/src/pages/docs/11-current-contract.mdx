@@ -15,7 +15,7 @@ ExamGuardian supports a self-hosted examination and a reasoned human decision. A
 
 ## Attempt and recovery contract
 
-The student selects an assigned group exam, completes an expiring identity/pose challenge, records privacy consent (`AgreementScreen` → server UTC `ConsentAcceptedAtUtc`, `ConsentPolicyVersion`) and starts an attempt governed by Core's clock, attempt limit, optional question/option shuffling, per-student environment overrides and frozen reconnection policy (`Strict`, `Balanced` or `Lenient`).
+The student selects an assigned group exam, reviews the recording rules in `AgreementScreen`, agrees and completes the identity challenge. At start, Core records the submitted policy version and server time for the agreement. The student starts an attempt governed by Core's clock, attempt limit, optional question/option shuffling, per-student environment overrides and frozen reconnection policy (`Strict`, `Balanced` or `Lenient`).
 
 Qt saves pending answers ahead of media uploads and retries recordings/events with exponential backoff and jitter. Face video targets `720p / 15 fps / 800 kbps`; live analysis frames are capped at `960 px`. Core verifies MP4 headers/tracks, actual durations, index immutability, SHA-256 retries, per-student request budgets, `lock_timeout=5000`, `(login, IP)` login lockout and free-disk guards (`507`).
 
@@ -35,7 +35,7 @@ See [question setup](/guide#2-configure-the-exam) and [Core API grading contract
 
 The monitor refreshes the roster every 8 s via REST and scopes unreviewed alerts by exam (`GET /api/Violations/unreviewed?examId=...`). Client environment alerts carry `source="client"` and `confidence=0`; raw AI detections, pose angles and evidence JPEGs are hidden from student endpoints.
 
-Acceptance (`Accepted`) requires completed grading, delivered evidence (or explicit `acceptedWithGap: true` with written justification) and resolution of all `Warning` and `Intervention` observations. Rejection requires a confirmed observation; `Inconclusive` records insufficient evidence; `Retake` authorizes a new attempt. Late media or observations arriving after a finalized verdict (`Accepted`, `Rejected`, `Retake`) are logged as `LateEvidenceReceived` without silently reopening the verdict or changing the score.
+Acceptance (`Accepted`) requires completed grading, delivered evidence (or explicit `acceptedWithGap: true` with written justification) and resolution of all `Warning` and `Intervention` observations. Rejection requires a confirmed observation; `Inconclusive` records insufficient evidence; **Fail attempt and close access** (stored as `Retake`) permanently closes this exam to that student, including unused attempts. A separate sitting requires a different exam. Late media or observations arriving after a finalized verdict (`Accepted`, `Rejected`, `Retake`) are logged as `LateEvidenceReceived` without silently reopening the verdict or changing the score.
 
 ## AI and operational boundaries
 

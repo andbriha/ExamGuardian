@@ -17,8 +17,10 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> attempts = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> globalLoginAttempts = new();
     private static readonly object attemptLock = new();
+    private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword("examguardian-timing-equalizer-dummy-2026");
     private const int MaxFailuresPerLoginIp = 10;
     private const int MaxFailuresPerLoginGlobal = 60;
+    private const int MaxTrackedKeys = 10000;
     private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(5);
 
     private static string LoginKey(string login) => Hash(login.Trim().ToUpperInvariant());
@@ -31,24 +33,36 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
             map.TryRemove(item.Key, out _);
     }
 
-    private static bool IsLocked(string login, string? clientIp)
+    private static void EvictOldestIfFull(System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Start, int Count)> map)
+    {
+        if (map.Count < MaxTrackedKeys) return;
+        foreach (var item in map.OrderBy(x => x.Value.Start).Take(MaxTrackedKeys / 10).ToArray())
+            map.TryRemove(item.Key, out _);
+    }
+
+    private static bool IsIpLocked(string login, string? clientIp)
     {
         var now = DateTime.UtcNow;
         lock (attemptLock)
         {
             PruneExpired(attempts, now);
-            PruneExpired(globalLoginAttempts, now);
             var ipKey = LoginIpKey(login, clientIp);
-            var loginKey = LoginKey(login);
-            if (attempts.TryGetValue(ipKey, out var ipState) && ipState.Count >= MaxFailuresPerLoginIp)
-                return true;
-            if (globalLoginAttempts.TryGetValue(loginKey, out var globalState) && globalState.Count >= MaxFailuresPerLoginGlobal)
-                return true;
-            return false;
+            return attempts.TryGetValue(ipKey, out var ipState) && ipState.Count >= MaxFailuresPerLoginIp;
         }
     }
 
-    private static void RecordFailure(string login, string? clientIp)
+    private static bool IsGloballyLocked(string login)
+    {
+        var now = DateTime.UtcNow;
+        lock (attemptLock)
+        {
+            PruneExpired(globalLoginAttempts, now);
+            var loginKey = LoginKey(login);
+            return globalLoginAttempts.TryGetValue(loginKey, out var globalState) && globalState.Count >= MaxFailuresPerLoginGlobal;
+        }
+    }
+
+    private static void RecordFailure(string login, string? clientIp, bool recordGlobal = true)
     {
         var now = DateTime.UtcNow;
         lock (attemptLock)
@@ -58,14 +72,23 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
             var ipKey = LoginIpKey(login, clientIp);
             if (attempts.TryGetValue(ipKey, out var ipState))
                 attempts[ipKey] = (ipState.Start, ipState.Count + 1);
-            else if (attempts.Count < 10000)
+            else
+            {
+                EvictOldestIfFull(attempts);
                 attempts[ipKey] = (now, 1);
+            }
 
-            var loginKey = LoginKey(login);
-            if (globalLoginAttempts.TryGetValue(loginKey, out var globalState))
-                globalLoginAttempts[loginKey] = (globalState.Start, globalState.Count + 1);
-            else if (globalLoginAttempts.Count < 10000)
-                globalLoginAttempts[loginKey] = (now, 1);
+            if (recordGlobal)
+            {
+                var loginKey = LoginKey(login);
+                if (globalLoginAttempts.TryGetValue(loginKey, out var globalState))
+                    globalLoginAttempts[loginKey] = (globalState.Start, globalState.Count + 1);
+                else
+                {
+                    EvictOldestIfFull(globalLoginAttempts);
+                    globalLoginAttempts[loginKey] = (now, 1);
+                }
+            }
         }
     }
 
@@ -81,11 +104,15 @@ public class AuthService(AppDbContext db, IConfiguration config, AccessTokenKeys
     public async Task<Result<AuthResponseDto>> LoginAsync(LoginRequestDto request, string? clientIp = null) {
         if (string.IsNullOrWhiteSpace(request.Login) || request.Login.Length > 100 || string.IsNullOrEmpty(request.Password) || request.Password.Length > 256)
             return Result.Failure<AuthResponseDto>("Invalid credentials");
-        if (IsLocked(request.Login, clientIp)) return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
+        if (IsIpLocked(request.Login, clientIp)) return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
         var user = await db.Users.SingleOrDefaultAsync(u => u.Login == request.Login);
-        if (user is null || user.AnonymizedAt is not null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        var isExaminer = user?.Role == BusinessLogicLayer.Constants.SystemRoles.Examiner;
+        if (!isExaminer && IsGloballyLocked(request.Login))
+            return Result.Failure<AuthResponseDto>("Too many attempts. Retry later.");
+        var passwordValid = BCrypt.Net.BCrypt.Verify(request.Password, user?.PasswordHash ?? DummyPasswordHash);
+        if (user is null || user.AnonymizedAt is not null || !passwordValid)
         {
-            RecordFailure(request.Login, clientIp);
+            RecordFailure(request.Login, clientIp, recordGlobal: !isExaminer);
             return Result.Failure<AuthResponseDto>("Invalid credentials");
         }
         ClearFailures(request.Login, clientIp);

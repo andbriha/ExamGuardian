@@ -3,6 +3,7 @@ using Core.Security;
 using Core.Services.Privacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Core.Controllers.Privacy;
 
@@ -16,6 +17,7 @@ public sealed class PrivacyController(
 {
     [HttpGet("my-data")]
     [Authorize(Roles = SystemRoles.Student)]
+    [EnableRateLimiting("privacy-export")]
     public async Task<IActionResult> MyData(CancellationToken ct)
     {
         var studentId = SessionAccess.UserId(User);
