@@ -47,6 +47,21 @@ Students sign in and present a fresh admission tied to the exam. The active atte
 
 The snapshot fixes question order, points, correct answers, shuffled matches and exam policy. For interactive formats the client declares `questionFormatVersion: 1`. A paper exam also requires `deskCameraReady`. Core checks actual file delivery separately.
 
+### When a save arrives twice or out of order
+
+A student selects A, changes to B, then loses the connection. The first request may still be in transit. Qt announces `supportsAnswerRevisions: true` at start and reads `answerRevision` from the session receipt. It sends the **complete answer map** with an increasing `X-Answer-Revision` on each changed save. Submission carries the same counter as `answerRevision` in the JSON body.
+
+| What reaches Core | Result during an active attempt |
+| --- | --- |
+| Revision 2 with B arrives first | Save B and revision 2 in the same transaction. Skipping a revision is allowed. |
+| Revision 2 with B arrives again after a lost confirmation | Return the same saved map. Keep the original edit time. |
+| Revision 1 arrives late, revision 2 carries A, or a revision is omitted | Return HTTP 409 with `answer_revision_conflict`. Preserve B. |
+| A teacher approves a restart | The new client reads the last revision. The old session token cannot write. |
+
+Revisions only establish ordering. The server clock and the frozen disconnect policy still govern late answers. A client cannot prove an offline edit happened before the deadline by increasing the counter. A completed submission retains its stored result. In Balanced mode, a stale submission cannot use up the opportunity to send a newer change for teacher review.
+
+Apply the `AnswerRevisions` database migration before starting the updated Core. Update student apps before the exam. An older client can start an unversioned attempt for compatibility. Once an attempt uses revisions it requires a revision-aware client to resume.
+
 ## Reading an answer map
 
 A save request for six different questions could contain the following JSON.
