@@ -38,9 +38,12 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Infer
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -Students 2 -PaperActivity
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -RestartInference
 
-# 6. Real neural weights + open-licensed real human webcam/audio mini-dataset
+# 6. Real neural weights + open-licensed real human webcam/audio mini-dataset & all 3 .exam playbooks
 ./Inference/venv/Scripts/python.exe -m tests.ai_realism.scripts.run_real_dataset_eval
 ./Inference/venv/Scripts/python.exe -m tests.ai_realism.examscript tests/ai_realism/playbooks/cohort_5_realistic.exam --use-real-pack --backend real
+
+# 7. Autonomous 2-stage 3D camera-geometry sweep + 6-student Production Docker cohort trial (resumable via -Resume)
+pwsh -NoProfile -File tests/run-autonomous-trial.ps1
 ```
 
 For `ExamScript (.exam)` grammar, catalog overlays (`catalog_overlay.json` / `catalog_patch.json`), and operational proctoring metrics, see [`tests/ai_realism/README.md`](ai_realism/README.md).
