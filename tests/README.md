@@ -62,3 +62,68 @@ pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Nativ
 ```
 
 The shared outage test starts 2–100 independent headless Qt processes (six by default). Each saves an answer, encounters a failed edit while Core is down and reverts the edit before reconnecting. The examiner API must show revision 3 and the expected score for every attempt. No webcams, UI automation or AI admission checks run in this test. Use a dedicated host for larger runs.
+
+## Classroom capacity
+
+Run on an idle Docker host with the existing Inference image and model cache. Each command creates disposable containers, database and media. The matrix runs sequentially and reports failure if any group fails. The larger groups deliberately probe overload.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+$failed = @()
+foreach ($size in 10, 20, 30, 50) {
+    pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students $size -Questions 30 -ChunkSeconds 15 -AdaptiveFrames
+    if ($LASTEXITCODE -ne 0) { $failed += $size }
+}
+if ($failed) { throw "Classroom checks failed for $($failed -join ', ')" }
+```
+
+For the multi-process CPU trial use a fresh PowerShell session and run one group at a time.
+
+```powershell
+$env:INFERENCE_FRAME_WORKERS = '4'
+$env:INFERENCE_FRAME_BUDGET_FPS = '30'
+$env:INFERENCE_STAGGER_CAMERA_START = 'true'
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 30 -Questions 30 -ChunkSeconds 15 -AdaptiveFrames -QtAudio -QueueLimit 50
+```
+
+Repeat with `-Students 50`. The optional `-QtAudio` sends five seconds of silent PCM per request, as in the Qt exam client. Omit it to stress the same endpoint with alternating one- and two-second batches. The load generator simulates clients over HTTP. It skips admission and uses test patterns. These results do not measure identity accuracy or the cost of a room full of real faces.
+
+The optional `$env:INFERENCE_FRAME_BUDGET_FPS = '30'` asks the server to share a measured total rate across the recently active students. Set it to `'0'` to use only queue feedback. For a separate timing control replace `-AdaptiveFrames` with `-FrameInterval 2`. This staggers simulated clients across alternating seconds from the first sample. The adaptive trial starts every student at the initial rate and applies each response to the next capture. Set `$env:INFERENCE_STAGGER_CAMERA_START = 'false'` to disable the initial delay from Core and the first two-second spacing hint. The harness checks the hint for every attempt. The Qt `continuous_frame_delivery` test covers the first frame and immediate restart.
+
+Read the `live coverage` line before the averages. `minProcessed` and `maxProcessed` count successful frames per student, including participants with no frames. `maxGapSeconds` includes the start and end of the run. A Jain fairness index near 1 means similar counts across students, even if all counts are low. Check missed ticks, refusals and the longest gap separately. Docker's container memory includes the detector processes. The RSS field covers only the API process.
+
+### Longer replay with both cameras and audio
+
+Run on an idle host. Use the local pack from [the realism suite](ai_realism/README.md) at `.cache/ai_realism/real_mini_dataset` and a Python environment with OpenCV. The replay validates the pack against its local manifest. It does not download files. The following command uses real elapsed time and a disposable database, recording volume and AI state. Allow several GiB of free disk and extra time for media preparation, the 90-second review checkpoint and downloads.
+
+```powershell
+$env:INFERENCE_FRAME_WORKERS = '4'
+$env:INFERENCE_CPU_THREADS = '2'
+$env:INFERENCE_FRAME_BUDGET_FPS = '30'
+$env:INFERENCE_STAGGER_CAMERA_START = 'true'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 30 -ReplayMinutes 10 -QueueLimit 50 -PythonExecutable Inference/venv/Scripts/python.exe
+```
+
+The replay uses 30 questions by default. A shorter control with `-Students 2 -ReplayMinutes 4` covers every scene type. Use `-Questions` to override this. Run for 1–15 minutes with fixed 60-second clips. Repeat with `-Students 50` after the first run has finished. A failed coverage check is an actionable result. The runner emits the metrics before failing. It never disables admission checks in the service. It creates fixture admission proofs and reference files, then exercises the real periodic face comparison, live video and speech detection, recording uploads, answer snapshots, grading and teacher read APIs. It does not measure the lobby, TLS, physical clients or an Angular rendering session.
+
+- `sample` reports Docker memory and CPU in Inference, Core, PostgreSQL order. The Inference cgroup also reports anonymous and file-backed memory separately, OOM kills and unfinished review jobs.
+- `coverage` counts successful frames and busy ticks. The last line after submission includes outstanding requests. `quality` counts one hit per labeled window per participant. A second face and an extra-person signal in the same window count as one detection. A negative minute is a minute without that type of scripted event. False-positive minutes count at most once per event type.
+- `coverageByMinute` groups successful frames by the time they were captured, including those whose responses arrived in the next minute. The periodic `coverage` lines count responses received so far.
+- `identityQueue` reports outstanding and completed work, the peak number of attempts in the queue, deferred samples and worker failures. The driver gives periodic checks up to 75 seconds to finish inside the recording review observation period. `identity` reads comparison results from Inference. `identityReceipts` checks each teacher-facing attempt for the same comparison count and a matching indication of whether any check succeeded.
+- `reviewSnapshot` counts unfinished camera jobs about 90 seconds after the final upload. Subtract `deskPending` from `totalPending` for the face camera backlog. Use the logged `afterSeconds` for the actual delay.
+- `recordings` checks file digests for all three streams. Only completed camera reviews enter recognition counts. Pending footage is unassessed. The review queue is measured before file downloads and can change while files download.
+- The inputs repeat two face videos, two levels of the same speech, keyboard taps and a brief cough. A desk scene cycles among clean paper, writing, shadow and a phone composite. A camera scene uses a frontal view, an empty seat, two people or a phone composite. The screen is a test pattern. A unique MP4 marker identifies each upload. These are regression scenarios, not independent people or a population accuracy estimate.
+
+The driver submits at the recording boundary and then waits for the last analysis requests to finish. Check the HTTP 403 and 503 counts for requests that overlapped submission. The strict check fails on busy or refused requests, missing identity matches, incorrect or missed scripted live events, incomplete reviews and selected errors in completed reviews. Use `python -m unittest discover -s tests -p test_replay_report.py -v` to check scoring without a running stack. See [measured results](../web-site/reference/performance.md#ten-minutes-with-faces-speech-and-two-cameras).
+
+### Sequential groups
+
+For two groups on the same services, including the desk camera and question timeline, run separately.
+
+```powershell
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 2 -Questions 30 -ChunkSeconds 60 -AdaptiveFrames -PaperActivity -Cohorts 2 -CooldownSeconds 5
+```
+
+Use the `live coverage` line to distinguish server-directed pauses, busy clients and HTTP 429 responses. The test still checks answer revisions, scores, recovered uploads, clip contents and observation isolation when requests are refused. It fails on any refusal, busy camera skip or adaptive schedule below one frame per two seconds for any participant. A pass allows intentional pauses. Compare the client timings with the Core and AI snapshots. The negative upload checks intentionally generate 404 and 409 responses. See [method and results](../web-site/reference/performance.md).

@@ -37,6 +37,7 @@ services:
       - Jwt__LifetimeMinutes=${JWT__LIFETIME_MINUTES:-15}
       - AiService__ApiKey=${AiService__ApiKey}
       - INFERENCE_IMAGES_PATH=/app/InferenceImages
+      - AiService__StaggerCameraStart=${INFERENCE_STAGGER_CAMERA_START:-false}
       - RECORDING_REVIEW=1
       - CredentialKeysPath=/app/credential-keys
       - Bootstrap__ExaminerLogin=${BOOTSTRAP_EXAMINER_LOGIN:-}
@@ -83,6 +84,11 @@ services:
       - INFERENCE_QUEUE_LIMIT=${INFERENCE_QUEUE_LIMIT:-16}
       - INFERENCE_WAIT_SECONDS=${INFERENCE_WAIT_SECONDS:-5}
       - INFERENCE_CPU_THREADS=${INFERENCE_CPU_THREADS:-}
+      - INFERENCE_FRAME_WORKERS=${INFERENCE_FRAME_WORKERS:-1}
+      - INFERENCE_FRAME_BUDGET_FPS=${INFERENCE_FRAME_BUDGET_FPS:-0}
+      - INFERENCE_STAGGER_CAMERA_START=${INFERENCE_STAGGER_CAMERA_START:-false}
+      - OMP_WAIT_POLICY=PASSIVE
+      - OPENBLAS_NUM_THREADS=1
       - MALLOC_ARENA_MAX
     volumes:
       - shared_images:/app/images

@@ -155,3 +155,36 @@ class AudioWindow(unittest.TestCase):
             for tick in range(10, 26, 2):
                 result = append_audio(1, pcm, 16000, tick)
             self.assertEqual(len(result[0]), 320000)
+
+    def test_existing_pcm_survives_cursor_migration(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as folder, patch.object(outbox, "STATE_PATH", Path(folder) / "legacy.db"):
+            original = bytes(range(250)) * 640
+            db = sqlite3.connect(outbox.STATE_PATH)
+            with db:
+                db.execute("CREATE TABLE audio_windows(session INTEGER PRIMARY KEY, pcm BLOB, "
+                           "rate INTEGER, end REAL, touched REAL)")
+                db.execute("INSERT INTO audio_windows VALUES(1, ?, 8000, 10, unixepoch())", (original,))
+            db.close()
+            incoming = bytes(16000)
+            self.assertEqual(append_audio(1, incoming, 8000, 10),
+                             (original[16000:] + incoming, 1, 11, True))
+
+    def test_ring_wrap_reopen_gap_and_rate_change(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(outbox, "STATE_PATH", Path(folder) / "state.db"):
+            rate = 8000
+            expected = b""
+            tick = 0
+            for i, seconds in enumerate((6, 4, 7, 4, 3, 9, 1, 10, 2)):
+                pcm = bytes([i + 1]) * (rate * seconds * 2)
+                expected = (expected + pcm)[-rate * 20:]
+                actual, start, end, continuous = append_audio(1, pcm, rate, tick)
+                tick += seconds
+                self.assertEqual(actual, expected)
+                self.assertEqual((start, end), (max(0, tick - 10), tick))
+                self.assertEqual(continuous, i != 0)
+                self.assertIsNone(append_audio(1, pcm, rate, tick - seconds))
+            self.assertEqual(append_audio(1, b"x" * 32000, 16000, tick),
+                             (b"x" * 32000, tick, tick + 1, False))
+            self.assertEqual(append_audio(1, b"y" * 32000, 16000, tick + 3),
+                             (b"y" * 32000, tick + 3, tick + 4, False))

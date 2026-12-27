@@ -3,11 +3,11 @@
     "workingTreeModified":  true,
     "files":  [
                   {
-                      "sha256":  "5BF6350967347F51BD7ADB26B731670C016BE39AC8125CB29C252FA037040D6F",
+                      "sha256":  "EE63761FBCF0EACD2F7C8D5501B4DBF758541045C1CD9072069B7CF79D9E1DD9",
                       "path":  "ExamGuardian_Client_Dev.zip"
                   },
                   {
-                      "sha256":  "A8D09162FF2EFD183140BB6223452421C981E7751EF53B141AD730DF809A9EF2",
+                      "sha256":  "46D71D68C9B3F77D7726A9F003793BE93C42F8392984181C544638A57C372806",
                       "path":  "ExamGuardian_Setup_Dev.exe"
                   },
                   {
@@ -39,7 +39,7 @@
                       "path":  "client\\libwinpthread-1.dll"
                   },
                   {
-                      "sha256":  "EDFF88C8F61AF1C0960C81252E18E275D0B94D97A43B83E1A1BEE2B1F15774BF",
+                      "sha256":  "05CDF943E881B2F3B2F2C70457755FCE26771CA42207502675C253BCDE680099",
                       "path":  "client\\Online_Proctoring_System_Client.exe"
                   },
                   {
@@ -5803,13 +5803,13 @@
                       "path":  "client\\translations\\qt_zh_TW.qm"
                   }
               ],
-    "builtUtc":  "2026-12-26T15:20:25.4105319Z",
-    "commit":  "ce6b53827b7ea4581193aa14936df2043dd070c1",
+    "builtUtc":  "2026-12-27T21:09:27.3126177Z",
+    "commit":  "dce317ff4e4a9a95adc260354c910d8e40866cf0",
     "protocol":  4,
     "sources":  {
                     "src/media/frame_encoder.cpp":  "1C41D8B19200061D97C17AEE3BD12DC66F8127B40CAD617A4CD99E7CBEC26731",
                     "src/development/development_viewmodel.cpp":  "FC73A4FCEDC2ABA6B0746D9FB8036D80576716826FD11F637DC31E49AC4BE0CA",
-                    "src/network/inference/continuous_analysis_client.cpp":  "916D8E6CEDA1FFA730D3540DD5819969A8A7DD4716B5F21F283F34FB58F8C402",
+                    "src/network/inference/continuous_analysis_client.cpp":  "7827CEFDB894E2AD4D55C2E409684603F587BBFA8E04755C53AE36C03388E54D",
                     "assets/brand/app.rc":  "C0B0AEEAFB6895EA2943D35D2F96B74EF1CBC07D71BEE2BB4CEB5ED17EF9FE23",
                     "src/development/development_viewmodel.h":  "CBDB0902DDF6266E0F6E94700C64907E65F613E7103A8804F55EFC503835FB9D",
                     "src/system/input_blocker.cpp":  "FDD3A96C9FA3E9938661856619998F35EFBF8970F6C8A3B94F3EDE31F663A841",
@@ -5845,14 +5845,14 @@
                     "src/network/inference/inference_transport.h":  "C83E1F9578990DFBB6E3C6A93426986D5A8CC0545D08BFF6F5757C964094A0B3",
                     "src/media/exam_audio_session.h":  "CD5C1AE41C1C96A50129B7C527B095ADEC1B742DD09C6A152C6A2787C921ED46",
                     "qml/Main.qml":  "6135D4DDBDD714CBF1AEF58BB1610D8C727BA5D3045ABAF4AA21384105F7F946",
-                    "src/viewmodels/exam_viewmodel.cpp":  "00D05371D8671E6C122E44C442D318DA23C2B40BD024CCFCFF32335C7587B77E",
+                    "src/viewmodels/exam_viewmodel.cpp":  "DFDAA75C8BC1298B60D26B28F702E15725BBD70DC3E010847A088CEAC85960E4",
                     "src/network/answer_sync.cpp":  "FF722717C1BDB184D0D2F372BF8AE9A0572D6CD8EA585CFD789971139D1A4413",
                     "src/network/server_connection_policy.h":  "C5779C3A31B6D736B6F4A59E1192142234A79C596ED31E2C29972DB133938408",
                     "qml/screens/CameraPreview.qml":  "69004585612B693DFEABFBBA7D8EF8F5BCE7E5FFFB3076871E717F4B53D20FAC",
                     "src/network/client_config.h":  "6645BC2A040B3BAAFF15F4B9FDF1E5D535F24CC05CDF116AB0836E27E8634E91",
                     "src/network/recordings/upload_store.h":  "5484A4EB1DA5F158F194171F0F865EB6D9AE9EAC2F0076BC32B9B07E41168FDC",
                     "test-portable.ps1":  "173804CFC345928D262B809B8F2E19348253C71FA79C167532350A017130B4E3",
-                    "src/network/inference/continuous_analysis_client.h":  "B148E4B53A9A6B318AC68D629606803FAFA8D300DD4FAA95F56F809D286FC6C0",
+                    "src/network/inference/continuous_analysis_client.h":  "190CBC1FAE460C69381C291F0B62D9E67B0EA02415C5C354F382BD82F7BB5804",
                     "installer.iss":  "3A873996C827C384EA7AC52CE6810B22DB10B0ACB5C3F2751CB5C1F82B876499",
                     "src/network/exams/exam_catalog.h":  "9B353B27A66233A9E61EF35BCC4DE06970F6ABDD0DF176A5D2A3FEE5B7FEBF96",
                     "assets/gaze/LICENSE.txt":  "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30",
@@ -5879,7 +5879,7 @@
                     "src/network/core_api_client.cpp":  "20780426871C2EDB33E963AEF1CB7E85AD9ACB5056714E40003CA068BBA91574",
                     "src/viewmodels/media_viewmodel.cpp":  "376032C862E6E8F99503333601731A25477FB8A6E0EDFD8F96BE0C5E33EFE7A4",
                     "src/system/environment_detector.cpp":  "7174BDC3B153367E3AF6990040F110A3C42D24357C1CD3693A0FFAD94B667672",
-                    "src/network/ml_api_client.h":  "64FBDE404A825330935425FD7B273E3AE7A9BDBC10B10339476D17A4C0F667EB",
+                    "src/network/ml_api_client.h":  "3D46F75F2AA8579A6C1807456BFE2DCF1EF696AC7E2EFDA13FDED0C98269D5A2",
                     "qml/screens/CameraCheckDialog.qml":  "023C813DD426350CE5FB93548C6A1F749EBB76404208193CB126BF681657E19A",
                     "assets/pronunciation/MI.wav":  "D6D0AC093E009A4DD22027E7FD6F6424DDBDF2A65F22DFF5EE6D71785B8BDE4A",
                     "src/media/gaze_worker.cpp":  "65588D2DC7928BD718F4DE5A0273762D2AC1B13A9D66BD9322E8B4D5C634470C",
@@ -5887,7 +5887,7 @@
                     "build-release.ps1":  "428263CB10266616F6FCDD8CAEB14837B32B4DCBAF63C09A7ACD4FD770D4A89D",
                     "qml/screens/AnswerCard.qml":  "BA9C0578F405450C1BC4653DE3B963B801E305521BCD08B515A78E892BF228A6",
                     "src/system/smbios_parser.h":  "A1829B31BB82B20AB5A8A814F66A9DE838DF2BD4259E382E0D2F4681CB8EB060",
-                    "src/viewmodels/media_viewmodel.h":  "8FAB5F43AC0F928B0A357EB94F639BA112490469017C9CF39635120A76366723",
+                    "src/viewmodels/media_viewmodel.h":  "A4380B2A9D72801751DC3C7C40A561070093DD479D488B0395424E5919310E88",
                     "src/network/exams/interruption_client.h":  "E7825BD83C824D028A4F9DDE164DDFF0F0E2CA37FA6047BBA3F93D3328F1A753",
                     "src/main.cpp":  "A99B6D66F2FF166609737B4E2C048A98EECE28466AFF966C7DD4F9F2A6E0B275",
                     "src/media/mobile_gaze.h":  "FE968AE406FE68EB592CE6B36FFAAACA98FAE8344E2F349268863F00402B84CC",
@@ -5912,7 +5912,7 @@
                     "assets/gaze/mobilegaze.onnx":  "7367559B5D95CA3D74D85CB117B38CCD6BB0F0CA5EB0311ECEF4129BAA9B8FBC",
                     "qml/screens/GazeMath.js":  "96D4AE243D853C161EE91CAAD2554AA89B1B97606809E0317D0187CCCBCCB26C",
                     "assets/gaze/palm.onnx":  "78FF51C38496B7FC8B8EBDB6CC8C1ABB02FA6C38427C6848254CDABA57FCCE7C",
-                    "src/viewmodels/exam_viewmodel.h":  "661D11210A56798157D3CDDFC3D1DDAAE046CDBC67CAD3AC12FE808C38DB4A9A",
+                    "src/viewmodels/exam_viewmodel.h":  "41AAE1EBBA8413C5212A213B9650BC9F929250F4A24750D54E949062EAFA349A",
                     "src/system/vm_windows.cpp":  "1235DCBDAD7BB0D187AB4955A4AD7CA6409504211D6436E32A5F6C6A1A4D24F8",
                     "src/media/desk_analysis.cpp":  "A8EF1CDECDC0834687F61ED0C1F04DA23A79B28E694D3B0387D0A86D123CC4BC"
                 },

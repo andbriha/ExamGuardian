@@ -33,8 +33,10 @@ class FrameStorage:
         self._image = image
         self._evidence = None
 
-    def read_reference(self, reference_id):
-        path = self._root / "references" / ((reference_id or "missing") + ".jpg")
+    @staticmethod
+    def read_reference(reference_id):
+        root = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images"))
+        path = root / "references" / ((reference_id or "missing") + ".jpg")
         return path.read_bytes() if path.is_file() else None
 
     def save_preview(self, session_id):

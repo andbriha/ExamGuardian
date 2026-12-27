@@ -18,6 +18,9 @@ class SessionAuthority(unittest.IsolatedAsyncioTestCase):
             client.get.return_value=Mock(status_code=200,json=lambda:{'id':12})
             self.assertEqual(await require_active_session({'id':'student'},12,'capability'),{'id':12})
             self.assertEqual(client.get.call_args.kwargs['headers']['X-Session-Token'],'capability')
+            self.assertEqual(client.get.call_args.kwargs['params'],{'studentId':'student'})
+            self.assertEqual(await require_active_session({'id':'student'},12,'capability',capture_seconds=599),{'id':12})
+            self.assertEqual(client.get.call_args.kwargs['params'],{'studentId':'student','captureSeconds':599})
             for status,expected in [(403,403),(404,403),(500,503)]:
                 client.get.return_value=Mock(status_code=status)
                 with self.assertRaises(HTTPException) as error: await require_active_session({'id':'student'},12,'capability')
@@ -86,3 +89,18 @@ class SessionAuthority(unittest.IsolatedAsyncioTestCase):
             # Subsequent plain camera ping inside throttle window stays throttled.
             await acknowledge_analysis({'id': 'u1'}, 9, 'camera', identity_checks=1)
             self.assertEqual(client.post.await_count, 2)
+
+    async def test_analysis_receipt_includes_observed_at_for_camera_and_audio(self):
+        client = AsyncMock()
+        client.post.return_value = Mock(status_code=204)
+        with patch('api.auth.core_client', new=AsyncMock(return_value=client)):
+            await acknowledge_analysis({'id': 'u1'}, 11, 'camera', observed_at='2026-12-27T12:00:00Z')
+            self.assertEqual(
+                client.post.call_args.kwargs['json'],
+                {'studentId': 'u1', 'channel': 'camera', 'observedAt': '2026-12-27T12:00:00Z'},
+            )
+            await acknowledge_analysis({'id': 'u1'}, 11, 'audio', observed_at='2026-12-27T12:00:05Z')
+            self.assertEqual(
+                client.post.call_args.kwargs['json'],
+                {'studentId': 'u1', 'channel': 'audio', 'observedAt': '2026-12-27T12:00:05Z'},
+            )

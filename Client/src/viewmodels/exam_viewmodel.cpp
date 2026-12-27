@@ -175,7 +175,8 @@ void ExamViewModel::loadExam() {
         const int activeSession = m_durationSeconds > 0 ? m_sessionId : 0;
         m_savedAnswers = m_answerSync.begin(activeSession, path, answers, session["answerRevision"].toInteger(-1));
         emit sessionIdChanged(m_sessionId);
-        emit attemptReady(m_sessionId,m_attemptToken,m_evidenceToken);
+        emit attemptReady(m_sessionId, m_attemptToken, m_evidenceToken,
+                          session["initialCameraDelaySeconds"].toInt());
         QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
         detail.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
         detail.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());

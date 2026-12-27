@@ -22,6 +22,39 @@ from exam_fixture import ExamFixture
 
 
 class CoreContracts(ExamFixture):
+    def test_internal_metrics_only_expose_aggregates(self):
+        path = "/api/internal/diagnostics"
+        _, token, login, _ = self.students[0]
+        for bearer in (None, token, self.teacher):
+            self.assertEqual(request(path, token=bearer)[0], 401)
+        self.assertEqual(request(path, extra_headers={"X-Api-Key": "wrong"})[0], 401)
+
+        def snapshot():
+            status, data = request(path, extra_headers={"X-Api-Key": AI_KEY})
+            self.assertEqual(status, 200)
+            self.assertEqual(set(data), {"uptimeSeconds", "workingSetMiB", "managedMiB", "operations"})
+            for secret in (login, token, AI_KEY):
+                self.assertNotIn(secret, json.dumps(data))
+            return data["operations"]["answers"]
+
+        before = snapshot()
+        _, session = self.start()
+        answers = {str(self.exam["questions"][0]["id"]): 0}
+        save = f"/api/ExamSessions/{session['id']}/answers"
+        self.assertEqual(request(save, "PUT", answers, token)[0], 200)
+        self.assertEqual(request(save, "PUT", answers, self.students[1][1])[0], 404)
+        after = snapshot()
+        self.assertEqual(after["completed"], before["completed"] + 2)
+        self.assertEqual(after["clientErrors"], before["clientErrors"] + 1)
+        self.assertEqual(after["active"], 0)
+        self.assertEqual(after["samples"], min(after["completed"], 512))
+        self.assertGreaterEqual(after["p95Ms"], after["p50Ms"])
+        output = subprocess.check_output([
+            "docker", "exec", os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"],
+            "dotnet", "Api.dll", "--diagnostics",
+        ], text=True, timeout=15)
+        self.assertEqual(json.loads(output)["operations"]["answers"], after)
+
     def test_report_archive_pages_and_scope(self):
         exam = self.exam["id"]
         _, token, login, _ = self.students[0]
@@ -1614,6 +1647,40 @@ class CoreContracts(ExamFixture):
         }, self.teacher)
         self.assertEqual((status, accepted1["integrityVerdict"]), (200, "Accepted"))
 
+    def test_periodic_identity_receipts_are_bound_to_the_attempt_and_idempotent(self):
+        ref = uuid4().hex
+        _, session = self.start(0, admissionToken=self.admission(jti=ref))
+        sid = session["id"]
+        student = self.students[0][0]
+        url = f"/api/internal/sessions/{sid}"
+        headers = {"X-Api-Key": AI_KEY, "X-Session-Token": session["attemptToken"]}
+        status, policy = request(f"{url}?studentId={student}", extra_headers=headers)
+        self.assertEqual(status, 200)
+        body = {"studentId": student, "channel": "identity", "identityVerified": True,
+                "identityChecks": 2, "observedAt": policy["serverTimeUtc"], "referenceId": ref}
+
+        def send(**changes):
+            return request(url + "/observed", "POST", {**body, **changes}, extra_headers=headers)[0]
+
+        self.assertEqual(send(referenceId=uuid4().hex), 404)
+        self.assertEqual(send(studentId=str(uuid4())), 404)
+        self.assertEqual(send(observedAt="2100-01-01T00:00:00Z"), 400)
+        self.assertEqual(send(identityChecks=0), 400)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId": sid, "answers": {}}, self.students[0][1])[0], 200)
+        # A comparison can finish after submission, but the source frame must predate it.
+        _, finished = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        end = datetime.datetime.fromisoformat(finished["endTime"])
+        self.assertEqual(send(observedAt=(end + datetime.timedelta(microseconds=1)).isoformat().replace("+00:00", "Z")), 404)
+        self.assertEqual(send(), 204)
+        self.assertEqual(send(), 204)
+        self.assertEqual(send(identityChecks=1, observedAt=policy["startTime"]), 204)
+        _, view = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(view["identityChecksCount"], 2)
+        self.assertEqual(datetime.datetime.fromisoformat(view["lastIdentityVerifiedAt"]),
+                         datetime.datetime.fromisoformat(policy["serverTimeUtc"]))
+        self.assertIsNone(view.get("lastAnalysisAt"))
+
     def test_students_cannot_read_raw_observations_and_identity_coverage_updates(self):
         headers = {'X-Api-Key': AI_KEY}
         _, session = self.start(0)
@@ -1645,6 +1712,119 @@ class CoreContracts(ExamFixture):
         row = next(r for r in live if r["id"] == sid)
         self.assertIsNotNone(row["lastIdentityVerifiedAt"])
         self.assertEqual(row["identityChecksCount"], 2)
+
+    def test_submission_boundary_analysis_drain_and_receipts_stay_bounded(self):
+        # 1. Normal submission: bounded drain for pre-submission captures and monotonic receipts.
+        _, session = self.start(0)
+        sid = session["id"]
+        student = self.students[0][0]
+        url = f"/api/internal/sessions/{sid}"
+        headers = {"X-Api-Key": AI_KEY, "X-Session-Token": session["attemptToken"]}
+        status, policy = request(f"{url}?studentId={student}", extra_headers=headers)
+        self.assertEqual(status, 200, policy)
+
+        self.assertEqual(
+            request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                    {"sessionId": sid, "answers": {}}, self.students[0][1])[0],
+            200,
+        )
+        _, finished = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        end_dt = datetime.datetime.fromisoformat(finished["endTime"])
+
+        # Without captureSeconds, finished sessions remain 404.
+        self.assertEqual(request(f"{url}?studentId={student}", extra_headers=headers)[0], 404)
+        # Within grace and captureSeconds <= attempt duration, drain succeeds with serverTimeUtc == endTime.
+        status, drain = request(f"{url}?studentId={student}&captureSeconds=0", extra_headers=headers)
+        self.assertEqual(status, 200, drain)
+        self.assertEqual(datetime.datetime.fromisoformat(drain["serverTimeUtc"]), end_dt)
+        # Captures past EndTime or wrong session token are rejected.
+        self.assertEqual(request(f"{url}?studentId={student}&captureSeconds=60", extra_headers=headers)[0], 404)
+        self.assertEqual(
+            request(f"{url}?studentId={student}&captureSeconds=0",
+                    extra_headers={"X-Api-Key": AI_KEY, "X-Session-Token": "invalid"})[0],
+            403,
+        )
+
+        # Delayed camera/audio receipts with observedAt <= EndTime succeed monotonically; invalid/omitted fail.
+        for channel, field in (("camera", "lastAnalysisAt"), ("audio", "lastAudioAt")):
+            for obs_at in (policy["serverTimeUtc"], drain["serverTimeUtc"], policy["startTime"]):
+                st, _ = request(url + "/observed", "POST",
+                                {"studentId": student, "channel": channel, "observedAt": obs_at},
+                                extra_headers=headers)
+                self.assertEqual(st, 204, (channel, obs_at))
+            after_end = (end_dt + datetime.timedelta(microseconds=1)).isoformat().replace("+00:00", "Z")
+            self.assertEqual(
+                request(url + "/observed", "POST",
+                        {"studentId": student, "channel": channel, "observedAt": after_end},
+                        extra_headers=headers)[0],
+                404,
+            )
+            self.assertEqual(
+                request(url + "/observed", "POST",
+                        {"studentId": student, "channel": channel, "observedAt": "2100-01-01T00:00:00Z"},
+                        extra_headers=headers)[0],
+                400,
+            )
+            self.assertEqual(
+                request(url + "/observed", "POST",
+                        {"studentId": student, "channel": channel},
+                        extra_headers=headers)[0],
+                404,
+            )
+        _, view = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(datetime.datetime.fromisoformat(view["lastAnalysisAt"]), end_dt)
+        self.assertEqual(datetime.datetime.fromisoformat(view["lastAudioAt"]), end_dt)
+
+        # Once the grace window has elapsed, drain closes completely.
+        self.execute_fixture_sql(
+            f'''UPDATE "Sessions" SET "StartTime"=NOW()-INTERVAL '20 seconds', "EndTime"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(sid)}'''
+        )
+        self.assertEqual(request(f"{url}?studentId={student}&captureSeconds=0", extra_headers=headers)[0], 404)
+
+        # 2. Proctor termination immediately disables drain, while pre-termination receipts still land.
+        _, term = self.start(1)
+        term_id = term["id"]
+        student1 = self.students[1][0]
+        term_url = f"/api/internal/sessions/{term_id}"
+        term_headers = {"X-Api-Key": AI_KEY, "X-Session-Token": term["attemptToken"]}
+        status, term_policy = request(f"{term_url}?studentId={student1}", extra_headers=term_headers)
+        self.assertEqual(status, 200, term_policy)
+        self.assertEqual(request(f"/api/ExamSessions/{term_id}/terminate", "POST", token=self.teacher)[0], 200)
+        self.assertEqual(request(f"{term_url}?studentId={student1}&captureSeconds=0", extra_headers=term_headers)[0], 404)
+        for channel in ("camera", "audio"):
+            self.assertEqual(
+                request(term_url + "/observed", "POST",
+                        {"studentId": student1, "channel": channel, "observedAt": term_policy["serverTimeUtc"]},
+                        extra_headers=term_headers)[0],
+                204,
+            )
+            self.assertEqual(
+                request(term_url + "/observed", "POST",
+                        {"studentId": student1, "channel": channel},
+                        extra_headers=term_headers)[0],
+                404,
+            )
+
+        # 3. Just-expired deadline before submit: bounded drain within 10s, closed after 15s.
+        self.execute_fixture_sql(f'''UPDATE "Exams" SET "MaxAttempts"=3 WHERE "Id"={int(self.exam['id'])}''')
+        _, exp = self.start(0)
+        exp_id = exp["id"]
+        exp_url = f"/api/internal/sessions/{exp_id}"
+        exp_headers = {"X-Api-Key": AI_KEY, "X-Session-Token": exp["attemptToken"]}
+        self.execute_fixture_sql(
+            f'''UPDATE "Sessions" SET "StartTime"=NOW()-INTERVAL '30 seconds', "DeadlineUtc"=NOW()-INTERVAL '2 seconds' WHERE "Id"={int(exp_id)}'''
+        )
+        _, exp_view = request(f"/api/ExamSessions/{exp_id}", token=self.teacher)
+        deadline_dt = datetime.datetime.fromisoformat(exp_view["deadlineUtc"])
+        self.assertEqual(request(f"{exp_url}?studentId={student}", extra_headers=exp_headers)[0], 404)
+        status, exp_drain = request(f"{exp_url}?studentId={student}&captureSeconds=0", extra_headers=exp_headers)
+        self.assertEqual(status, 200, exp_drain)
+        self.assertEqual(datetime.datetime.fromisoformat(exp_drain["serverTimeUtc"]), deadline_dt)
+        self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=60", extra_headers=exp_headers)[0], 404)
+        self.execute_fixture_sql(
+            f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(exp_id)}'''
+        )
+        self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=0", extra_headers=exp_headers)[0], 404)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

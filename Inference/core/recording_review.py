@@ -1,5 +1,6 @@
-"""Process one recorded camera clip at a time, independently of live requests."""
+"""Independent FIFO workers for face and desk recordings."""
 import asyncio
+from multiprocessing import get_context
 import json
 import logging
 import math
@@ -26,7 +27,7 @@ def sample_reason(image, analyzer, desk_detector):
     return "unclear" if reason or not result.get("has_face") else None
 
 
-def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detector=None):
+def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_detector=None):
     video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     intervals = []
     samples = 0
@@ -69,14 +70,11 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detecto
                 if frame < round(samples * fps):
                     continue
                 sample_sec = samples
-            # Reuse the live models. Yield at sample boundaries while live work
-            # queues up, but still make progress during a sustained busy exam.
-            if live_busy:
-                for _ in range(10):
-                    if not live_busy():
-                        break
-                    if stopped.wait(.025):
-                        return None
+            # Throttle decoding and model calls together. Resume at the same
+            # sample, even when the live queue stays saturated for minutes.
+            delay = review_delay_ms() if review_delay_ms else 0
+            if delay and stopped.wait(delay / 1000):
+                return None
             ok, image = video.retrieve()
             if not ok:
                 raise ValueError("Frame unavailable")
@@ -106,7 +104,7 @@ def inspect_clip(path, duration, analyzer, stopped, live_busy=None, desk_detecto
         video.release()
 
 
-def process_job(job, recordings, analyzer, stopped, live_busy=None, detector=None):
+def process_job(job, recordings, analyzer, stopped, review_delay_ms=None, detector=None):
     match = re.fullmatch(r"([1-9]\d*)-(desk-)?([1-9]\d*)\.pending", job.name)
     if not match:
         return
@@ -119,7 +117,7 @@ def process_job(job, recordings, analyzer, stopped, live_busy=None, detector=Non
         duration = float(job.read_text())
         if not 0 < duration <= 180:
             raise ValueError("Invalid duration")
-        result = inspect_clip(path, duration, analyzer, stopped, live_busy, detector if desk else None)
+        result = inspect_clip(path, duration, analyzer, stopped, review_delay_ms, detector if desk else None)
         if result is None:
             return
     except (ValueError, cv2.error, RuntimeError):
@@ -131,32 +129,90 @@ def process_job(job, recordings, analyzer, stopped, live_busy=None, detector=Non
     job.unlink(missing_ok=True)
 
 
-def _pending_jobs(queue: Path):
-    return sorted(queue.glob("*.pending"), key=lambda p: (0 if "-desk-" in p.name else 1, p.stat().st_mtime))
+def _pending_jobs(queue: Path, desk: bool):
+    jobs = []
+    for path in queue.glob("*.pending"):
+        if ("-desk-" in path.name) != desk:
+            continue
+        try:
+            jobs.append((path.stat().st_mtime_ns, path))
+        except FileNotFoundError:
+            continue
+    return [path for _, path in sorted(jobs)]
 
 
-def review_loop(analyzer, stopped, live_busy, detector):
+def review_loop(analyzer, stopped, review_delay_ms, detector, desk):
     recordings = Path(os.environ["RECORDING_REVIEW_PATH"])
     queue = Path(os.environ["INFERENCE_IMAGES_PATH"]) / "recording-review"
     while not stopped.is_set():
         try:
-            for job in _pending_jobs(queue):
+            jobs = _pending_jobs(queue, desk)
+            for job in jobs:
                 if stopped.is_set():
                     return
                 try:
-                    process_job(job, recordings, analyzer, stopped, live_busy, detector)
+                    process_job(job, recordings, analyzer, stopped, review_delay_ms, detector)
                 except Exception:
                     log.exception("Will retry recording review for %s", job.name)
+            if jobs:
+                stopped.wait(.2)
+                continue
         except Exception:
             log.exception("Recording review worker will retry")
-        stopped.wait(2)
+        stopped.wait(1)
 
 
-async def run_reviews(analyzer, live_busy, detector):
+def _desk_worker(stopped, delay_ms, confidence, threads):
+    # Decode inside the worker. Only the stop signal and pacing hint are shared.
+    if hasattr(os, "nice"):
+        os.nice(5)
+    os.environ.setdefault("OMP_NUM_THREADS", str(threads))
+    import numpy as np
+    from models.object_detector import ObjectDetector
+
+    detector = ObjectDetector(confidence=confidence)
+    detector.detect(np.full((480, 640, 3), 127, np.uint8))
+    detector.optimize_cpu(threads)
+    review_loop(None, stopped, lambda: delay_ms.value, detector, desk=True)
+
+
+async def _run_desk(stopped, review_delay_ms, detector):
+    from core.config import settings
+
+    if settings.inference_frame_workers > 1:
+        context = get_context("spawn")
+        halt = context.Event()
+        delay_ms = context.RawValue("i", review_delay_ms())
+        threads = int(os.environ.get("INFERENCE_CPU_THREADS") or 2)
+        process = context.Process(target=_desk_worker, name="desk-review", daemon=True,
+                                  args=(halt, delay_ms, detector.confidence, threads))
+        try:
+            process.start()
+            try:
+                while process.is_alive() and not stopped.is_set():
+                    delay_ms.value = review_delay_ms()
+                    await asyncio.sleep(.25)
+            finally:
+                halt.set()
+                await asyncio.to_thread(process.join, 10)
+                if process.is_alive():
+                    process.terminate()
+                    await asyncio.to_thread(process.join)
+                process.close()
+            if stopped.is_set():
+                return
+            log.error("Desk worker exited, continuing with the local detector")
+        except OSError:
+            log.exception("Desk process unavailable, using local detector")
+    await asyncio.to_thread(review_loop, None, stopped, review_delay_ms, detector, True)
+
+
+async def run_reviews(analyzer, review_delay_ms, detector):
     if not os.getenv("RECORDING_REVIEW_PATH"):
         return
     stopped = threading.Event()
-    worker = asyncio.create_task(asyncio.to_thread(review_loop, analyzer, stopped, live_busy, detector))
+    worker = asyncio.gather(asyncio.to_thread(review_loop, analyzer, stopped, review_delay_ms, None, False),
+                            _run_desk(stopped, review_delay_ms, detector))
     try:
         await asyncio.shield(worker)
     finally:

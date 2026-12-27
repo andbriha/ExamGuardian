@@ -32,10 +32,15 @@ void ContinuousAnalysisClient::calibrationFrame(const QImage &image, int examId,
 void ContinuousAnalysisClient::setSessionId(int sessionId) {
     stopContinuousAnalysis();
     m_sessionId = sessionId;
+    m_deferFirstFrame = false;
 }
 
 void ContinuousAnalysisClient::startContinuousAnalysis() {
     stopContinuousAnalysis();
+    // Only the first live upload may move by one tick. A reconnect must
+    // start immediately. Local capture and evidence recording are separate.
+    m_nextCameraTick = m_deferFirstFrame ? 2 : 1;
+    m_deferFirstFrame = false;
     m_analysisActive = true;
 }
 

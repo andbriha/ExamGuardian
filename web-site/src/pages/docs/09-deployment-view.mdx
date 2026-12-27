@@ -94,6 +94,28 @@ The paths below are container paths in `compose.base.yml`. Keep the volume ident
 
 Before upgrading, back up the database, videos, inference data and credential keys. Recent schema migrations include `ListeningAndMultipleAnswers`, `InteractiveQuestions`, `DeskCameraPolicy`, `DeadlockRecoveryAndOverrides`, `SprintBSecurityShufflingAndOutages`, `IdentityCoverageTracking` and `GdprPrivacyControls`. Apply migrations in order through the documented deployment workflow. Set `PRIVACY_REQUIRE_EXPLICIT_CONSENT=true` in `.env.production` (`Privacy__RequireExplicitConsent` in Core) for deployments that require recorded student agreement before starting an exam. Publish a matching client before scheduling paper or interactive exams. Verify that a previous single-choice exam still works.
 
+## Check a running exam
+
+From the Docker host, run the command for the deployment you want to inspect. It needs Python 3 and Docker access. It reads a single JSON snapshot and leaves the services running.
+
+```sh
+python scripts/exam_diagnostics.py --project examguardian-production
+python scripts/exam_diagnostics.py --project examguardian-dev
+```
+
+| Question | Where to look | How to interpret it |
+|---|---|---|
+| Are answers reaching Core? | `core.operations.answers` and `submit` | Compare `completed`, `active`, `serverErrors` and `p95Ms` across snapshots. A completed request can still be an error. Check client receipts for confirmation. |
+| Can recordings keep up? | `upload`, `finalize`, `recordingFreeMiB` | Rising latency and falling free space call for a storage check. Free space is measured on the mounted recording filesystem. Verify each attempt's delivery status in the monitor. |
+| Is live analysis falling behind? | `inference.capacity` | Compare `waiting` with `waiting_limit`. Increasing `rejected` or `timeouts` indicates missed requests. Compare `wait_p95_ms` with `occupied_p95_ms` to separate waiting from time holding the model slot. |
+| Did a detector process stop? | `inference.detector_fallback` | If true, live frames use the locked local detector. Check container memory and worker logs, then restart Inference at a safe time to restore parallel processing. |
+| Is review still pending? | `inference.delivery` and `unfinishedReviews` | Delivery counts observations waiting for Core or marked failed. Unfinished reviews count queued and in-progress recording jobs. This field is absent when recording review is disabled. |
+| Which container needs attention? | `resources` and `unavailable` | Docker CPU can exceed 100% across multiple cores. Memory includes more than the managed heap. An unavailable probe leaves a partial report and a nonzero exit code. |
+
+Counters and peaks reset when their service restarts. Latency percentiles cover up to 512 recent measurements per operation. A null percentile means there are no samples yet. Core times requests after authorization, including application errors. Network time, rejected logins and requests blocked at the proxy are outside this measurement. The inference wait percentile covers admitted requests. Timed-out requests count towards both timeouts and rejections.
+
+The report contains aggregate measurements. The internal Core endpoint requires the service key and is blocked by the monitor proxy. The command reads it over loopback inside the container. Keep Docker access limited to operators. For a longer rehearsal, see [classroom capacity and load results](/docs/performance).
+
 ## Verifying environment isolation
 
 Before accepting a deployment, verify concurrent launch and independent stop, persistence after restart, distinct keys/databases/queues, and absence of development admission routes in production. Artifact checks confirm absent development resources and are supplemented by direct runtime requests. A client banner or hidden button is not the production security boundary.

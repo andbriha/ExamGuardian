@@ -9,6 +9,7 @@ public class ExamSessionDto
     public int Id { get; set; }
     [JsonIgnore] public string ActiveClientId { get; set; } = "";
     [JsonIgnore] public string? EvidenceClientId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int InitialCameraDelaySeconds { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AttemptToken { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? EvidenceToken { get; set; }
     public bool IdentityVerificationSkipped { get; set; }

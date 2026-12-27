@@ -40,7 +40,11 @@ public:
 
     Q_INVOKABLE void setAuthToken(const QString &token);
     Q_INVOKABLE void setSessionId(int sessionId);
-    void setAttemptTokens(int sessionId, const QString &attempt, const QString &evidence) { m_mlApi.setAttemptToken(attempt); m_coreApi.setAttemptTokens(sessionId,attempt,evidence); }
+    void setAttemptTokens(int sessionId, const QString &attempt, const QString &evidence, int initialCameraDelay) {
+        m_mlApi.setAttemptToken(attempt);
+        m_mlApi.setInitialCameraDelay(initialCameraDelay);
+        m_coreApi.setAttemptTokens(sessionId, attempt, evidence);
+    }
     Q_INVOKABLE void setExamId(int examId) { m_examId=examId; m_mlApi.setExamId(examId); }
 
     void queueObservation(int sessionId, const QString &type, int seconds, const QString &metadata) { m_coreApi.reportViolation(sessionId,type,1.0,seconds,metadata); }

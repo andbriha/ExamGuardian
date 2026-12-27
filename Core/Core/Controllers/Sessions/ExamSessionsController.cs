@@ -67,6 +67,10 @@ public class ExamSessionsController(
         try
         {
             var session = await sessions.StartSessionAsync(dto);
+            // Alternate the first live sample across two ticks on busy CPU hosts.
+            // This does not delay recording, identity verification or the exam clock.
+            if (config.GetValue<bool>("AiService:StaggerCameraStart"))
+                session.InitialCameraDelaySeconds = session.Id % 2;
             session.AttemptToken = tokens.Issue(session.StudentId, session.Id, session.ActiveClientId, false, dto.LoginSession);
             session.EvidenceToken = tokens.Issue(session.StudentId, session.Id, session.EvidenceClientId!, true);
             return Ok(session);

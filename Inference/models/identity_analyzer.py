@@ -22,6 +22,7 @@ class IdentityAnalyzer:
         self.threshold  = threshold
         self._references = OrderedDict()
         self._reference_lock = Lock()
+        self._compare_lock = Lock()
         self._warmup()
         DeepFace.build_model(model_name="Fasnet", task="spoofing")
 
@@ -49,6 +50,11 @@ class IdentityAnalyzer:
         return img
 
     def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
+        # Face verification and periodic checks use the same DeepFace backend.
+        with self._compare_lock:
+            return self._compare(reference_bytes, current_bytes, check_spoof)
+
+    def _compare(self, reference_bytes, current_bytes, check_spoof):
         try:
             raw_cur = current_bytes if isinstance(current_bytes, np.ndarray) else self._decode(current_bytes)
             cur_img = self._prepare_image(raw_cur)

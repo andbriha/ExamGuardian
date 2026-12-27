@@ -2,7 +2,7 @@
 import json
 import time
 from uuid import uuid4
-from core.outbox import connect
+from core.outbox import connect, write
 
 OBJECT_TYPES = frozenset({"cell_phone", "book", "laptop"})
 VIDEO_TYPES = frozenset({
@@ -153,11 +153,10 @@ def observe(
     sample_interval=1,
     identity_interval=60,
     state_updater=None,
+    identity_receipt=None,
 ):
     # Separate domain keys prevent video from erasing audio/identity histories.
-    with connect() as db:
-        db.execute("CREATE TABLE IF NOT EXISTS episodes (session INTEGER PRIMARY KEY, state TEXT, touched REAL)")
-        db.execute("BEGIN IMMEDIATE")
+    def persist(db):
         row = db.execute("SELECT state FROM episodes WHERE session=?", (session,)).fetchone()
         state = json.loads(row[0]) if row else {}
         if state_updater is not None:
@@ -180,9 +179,14 @@ def observe(
                        "relativeTimestampSeconds": int(update["metadata"].get("window_start", update["relative_ts"])),
                        "evidenceUrl": url, "metadata": json.dumps(update["metadata"])}
             db.execute("INSERT INTO outbox(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, attempts=0, next_try=0, error=NULL, dead=0", (update["event_id"], json.dumps(payload)))
+        if identity_receipt is not None:
+            key = f"identity:{session}:{identity_receipt['identityChecks']}"
+            db.execute("INSERT INTO outbox(id,payload) VALUES (?,?)",
+                       (key, json.dumps({**identity_receipt, "examSessionId": session})))
         db.execute("INSERT OR REPLACE INTO episodes VALUES (?,?,?)", (session, json.dumps(state), time.time()))
         db.execute("DELETE FROM episodes WHERE touched<?", (time.time() - 86400,))
         return updates
+    return write(persist)
 
 
 def face_observations(face):
