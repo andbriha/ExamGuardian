@@ -47,7 +47,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(self.audio, "audio_gate", self.audio_gate_obj.slot))
         self.session={}
         for route in (self.frame,self.audio):
-            self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
+            self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args, **kwargs:self.session)))
             self.enterContext(patch.object(route,'acknowledge_analysis',AsyncMock()))
         self.enterContext(patch.object(self.audio,'get_speech_analyzer',return_value=types.SimpleNamespace(available=False)))
 
@@ -321,7 +321,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await send())["status"], "duplicate")
         self.assertEqual(len(calls), 1)
         self.assertNotEqual(calls[0], threading.get_ident())
-        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio")
+        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio", observed_at=None)
 
     async def test_speech_crosses_packets_but_allowed_speech_remains_silent(self):
         async def send(sid,tick):
@@ -343,7 +343,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.rows()),1)
 
     async def test_session_check_runs_outside_model_slot(self):
-        async def check_session(*args):
+        async def check_session(*args, **kwargs):
             self.assertEqual(self.gate.active, 0)
             return self.session
         with patch.object(self.frame, 'require_active_session', AsyncMock(side_effect=check_session)):
@@ -399,7 +399,9 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result['violation'], False)
         self.assertNotIn('identity_coverage', result)
         self.assertNotIn('identity_verified', result)
-        self.frame.acknowledge_analysis.assert_awaited_once_with({}, 1, 'camera')
+        self.frame.acknowledge_analysis.assert_awaited_once_with(
+            {}, 1, 'camera', observed_at='2026-12-22T12:00:00Z'
+        )
         receipt = self.rows(receipts=True)[0]
         self.assertEqual(receipt['channel'], 'identity')
         self.assertTrue(receipt['identityVerified'])
@@ -477,3 +479,39 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
             self.assertEqual((await first)['status'], 'processed')
+
+    async def test_frame_and_audio_forward_capture_seconds_and_server_time_to_core(self):
+        self.session = {'startTime': '2026-12-27T11:50:00Z', 'serverTimeUtc': '2026-12-27T12:00:00Z'}
+        await self.frame_at(599)
+        self.assertEqual(
+            self.frame.require_active_session.await_args.kwargs,
+            {'capture_seconds': 599},
+        )
+        self.frame.acknowledge_analysis.assert_awaited_once_with(
+            {}, 1, 'camera', observed_at='2026-12-27T12:00:00Z'
+        )
+
+        audio_file = types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000)))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'violation': False, 'speech_seconds': 0})
+        await self.audio.analyze_audio(
+            None, session_token='test', user_info={'id': 'u1'},
+            session_id=7, relative_ts=595, sample_rate=16000,
+            file=audio_file, analyzer=analyzer,
+        )
+        self.assertEqual(
+            self.audio.require_active_session.await_args.kwargs,
+            {'capture_seconds': 595},
+        )
+        self.audio.acknowledge_analysis.assert_awaited_once_with(
+            {'id': 'u1'}, 7, 'audio', observed_at='2026-12-27T12:00:00Z'
+        )
+
+        self.audio.require_active_session.reset_mock()
+        with self.assertRaises(HTTPException) as caught:
+            await self.audio.analyze_audio(
+                None, session_token='test', user_info={'id': 'u1'},
+                session_id=7, relative_ts=-1, sample_rate=16000,
+                file=audio_file, analyzer=analyzer,
+            )
+        self.assertEqual(caught.exception.status_code, 400)
+        self.audio.require_active_session.assert_not_awaited()

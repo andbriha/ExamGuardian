@@ -26,6 +26,8 @@ async def analyze_audio(
 ):
     # Validate lease, timestamp and payload before occupying the shared audio slot.
     async with _audio_students.slot(user_info.get("id")):
+        if relative_ts is None or not 0 <= relative_ts <= 86400:
+            raise HTTPException(400, "Invalid capture time")
         if sample_rate not in (8000, 16000, 32000, 48000):
             raise HTTPException(400, "Invalid audio format or time")
         pcm_bytes = await file.read(2 * 1024 * 1024 + 1)
@@ -33,7 +35,9 @@ async def analyze_audio(
             raise HTTPException(400, "Invalid PCM payload")
         if not pcm_bytes:
             raise HTTPException(400, "Empty PCM payload")
-        session = await require_active_session(user_info, session_id, session_token)
+        session = await require_active_session(
+            user_info, session_id, session_token, capture_seconds=relative_ts
+        )
         validate_relative_ts(relative_ts, session)
         async with audio_gate(user_info.get("id")):
             result = await run_in_threadpool(
@@ -48,7 +52,9 @@ async def analyze_audio(
             )
         if result is None:
             return {"status": "duplicate"}
-        await acknowledge_analysis(user_info, session_id, "audio")
+        await acknowledge_analysis(
+            user_info, session_id, "audio", observed_at=session.get("serverTimeUtc")
+        )
         return {
             "status": "processed",
             "window_start": result["window_start"],

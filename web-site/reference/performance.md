@@ -199,6 +199,20 @@ A separate two-minute repeat with 50 seats verified 1,500 answers and all 300 fi
 
 The repeat also exposed an end-of-attempt race. Fifteen camera requests for seconds 118–119 and 24 audio requests for the last five-second batch returned HTTP 403 or 503 around submission. Those responses are not confirmed live coverage. There were also 296 camera queue timeouts. The journal contained 6 of 70 scripted visual events and all 51 speech windows. All scripted speech occurred earlier in each minute. Full file delivery cannot guarantee live analysis of the last seconds.
 
+### Submission-boundary drain and timestamped receipts
+
+[Core's internal session endpoint](../../Core/Core/Controllers/Internal/InternalController.cs) now permits a bounded ten-second drain after submission or deadline strictly for captures stamped before `EndTime` or `DeadlineUtc` (never for proctor-terminated or interrupted attempts), and accepts monotonic `observedAt <= EndTime` receipts for camera and audio channels alongside identity checks. [Inference](../../Inference/api/auth.py) forwards the capture second during session validation and the Core-issued `serverTimeUtc` with each analysis receipt.
+
+The ten-minute tables above remain from the run before this fix. Three follow-up Docker replays on the same four-worker CPU profile (`INFERENCE_CPU_THREADS=2`, `INFERENCE_FRAME_WORKERS=4`, `INFERENCE_FRAME_BUDGET_FPS=30`, `INFERENCE_STAGGER_CAMERA_START=true`, queue limit 50) verified the submission boundary:
+
+| Replay | Answers | Clips | Audio batches | Frames processed | HTTP 403 / 503 | HTTP 429 | Busy ticks | Longest gap | Live events | Identity receipts | Delivery |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 2 seats, 1 min | 60/60 | 6/6 | 24/24 | 117 | 0 / 0 | 0 | 0 | 2 s | 2/2 | 2/2 | 2 Delivered |
+| 30 seats, 2 min | 900/900 | 180/180 | 720/720 | 3,171 | 0 / 0 | 0 | 9 | 2 s | 74/74 | 30/30 | 30 Delivered |
+| 50 seats, 2 min | 1,500/1,500 | 300/300 | 1,200/1,200 | 2,928 | 0 / 0 | 0 | 405 | 4 s | 121/121 | 50/50 | 50 Delivered |
+
+In all three runs, every final camera frame and final five-second audio batch still in flight at submission completed with HTTP 200 and zero outbox failures (`1` frame + `1` audio at 2 seats; `14` + `6` at 30 seats; `10` + `20` at 50 seats). The two-seat control passed the strict check (`exit 0`, zero pending reviews). The 30- and 50-seat two-minute runs still finished with busy ticks and unfinished background desk reviews (`36` and `80` desk clips pending at the 94-second checkpoint), as expected on this CPU-only host, and do not replace ten-minute sustained capacity tests.
+
 ### Rechecking saved examples after the exam
 
 One saved clip from each of the 11 distinct camera scripts in the 30-seat test was processed separately on the idle host. Each clip was sampled 60 times. A face clip took 0.91–1.02 s and a desk clip took 4.48–4.70 s, excluding initialization.

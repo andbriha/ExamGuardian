@@ -11,6 +11,8 @@ namespace Core.Controllers.Internal;
 [ApiKey]
 public class InternalController(AppDbContext db, Core.Security.AttemptTokens tokens, AttemptPolicyCache policies) : ControllerBase
 {
+    private const int FinalAnalysisGraceSeconds = 10;
+
     [HttpGet("diagnostics")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult Diagnostics([FromServices] Core.Services.Diagnostics.ExamMetrics metrics) =>
@@ -26,20 +28,49 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
             session.CredentialStamp == BusinessLogicLayer.Services.Authentication.AuthService.Hash(session.PasswordHash) ? NoContent() : Unauthorized();
     }
     [HttpGet("sessions/{id:int}")]
-    public async Task<IActionResult> Session(int id, [FromQuery] Guid studentId)
+    public async Task<IActionResult> Session(int id, [FromQuery] Guid studentId, [FromQuery] int? captureSeconds = null)
     {
+        var now = DateTime.UtcNow;
         var session = await db.Sessions
             .Where(s => s.Id == id && s.StudentId == studentId)
             .Select(s => new {
-                s.Id, s.StudentId, s.StartTime, s.ExamId, s.AdmissionId, s.ActiveClientId,
+                s.Id, s.StudentId, s.StartTime, s.EndTime, s.Status, s.ExamId, s.AdmissionId, s.ActiveClientId,
                 s.IsFinished, s.DeadlineUtc
             }).SingleOrDefaultAsync(HttpContext.RequestAborted);
-        if (session is null || session.IsFinished) return NotFound();
-        if (!tokens.Validate(Request.Headers["X-Session-Token"],session.StudentId,session.Id,session.ActiveClientId,false)) return Forbid();
-        if (session.DeadlineUtc <= DateTime.UtcNow) return NotFound();
-        var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId, HttpContext.RequestAborted);
+        if (session is null) return NotFound();
+
+        var active = !session.IsFinished && (session.DeadlineUtc is null || session.DeadlineUtc > now);
+        DateTime effectiveNow;
+        if (active)
+        {
+            if (!tokens.Validate(Request.Headers["X-Session-Token"], session.StudentId, session.Id, session.ActiveClientId, false))
+                return Forbid();
+            effectiveNow = now;
+        }
+        else
+        {
+            // Allow a brief post-submission or deadline drain only for media captured before the attempt ended.
+            if (captureSeconds is not int captured || captured < 0)
+                return NotFound();
+            var drainStatusAllowed = session.IsFinished
+                ? session.Status is "Completed" or "TimedOut" or "PendingGrading" or "TimedOutPendingGrading" or "InProgress" or "Extended"
+                : session.Status is "InProgress" or "Extended";
+            if (!drainStatusAllowed)
+                return NotFound();
+            DateTime? boundary = session.IsFinished ? session.EndTime : session.DeadlineUtc;
+            if (boundary is not DateTime endedAt || endedAt < session.StartTime)
+                return NotFound();
+            if (now > endedAt.AddSeconds(FinalAnalysisGraceSeconds) || session.StartTime.AddSeconds(captured) > endedAt)
+                return NotFound();
+            if (!tokens.Validate(Request.Headers["X-Session-Token"], session.StudentId, session.Id, session.ActiveClientId, false))
+                return Forbid();
+            effectiveNow = endedAt;
+        }
+
+        var policy = await policies.ReadAsync(db, session.Id, session.StudentId, session.ActiveClientId,
+            HttpContext.RequestAborted, allowFinished: !active);
         if (policy is null) return NotFound();
-        return Ok(new { session.Id, session.StudentId, session.StartTime, serverTimeUtc = DateTime.UtcNow, session.ExamId,
+        return Ok(new { session.Id, session.StudentId, session.StartTime, serverTimeUtc = effectiveNow, session.ExamId,
             referenceId = session.AdmissionId, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 
@@ -70,8 +101,43 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
                         HttpContext.RequestAborted);
                 break;
             case "camera":
+            {
                 var checks = Math.Max(0, receipt.IdentityChecks ?? 0);
-                if (receipt.IdentityVerified == true)
+                if (receipt.ObservedAt is DateTime observedAt)
+                {
+                    if (observedAt.Kind != DateTimeKind.Utc || observedAt > now)
+                        return BadRequest();
+                    var scoped = db.Sessions.Where(s =>
+                        s.Id == id && s.StudentId == receipt.StudentId &&
+                        s.StartTime <= observedAt &&
+                        (!s.IsFinished || (s.EndTime != null && observedAt <= s.EndTime)));
+                    if (receipt.IdentityVerified == true)
+                    {
+                        updated = await scoped.ExecuteUpdateAsync(set => set
+                            .SetProperty(s => s.LastAnalysisAt, s =>
+                                s.LastAnalysisAt == null || s.LastAnalysisAt < observedAt ? observedAt : s.LastAnalysisAt)
+                            .SetProperty(s => s.LastIdentityVerifiedAt, s =>
+                                s.LastIdentityVerifiedAt == null || s.LastIdentityVerifiedAt < observedAt ? observedAt : s.LastIdentityVerifiedAt)
+                            .SetProperty(s => s.IdentityChecksCount, s => checks > s.IdentityChecksCount ? checks : s.IdentityChecksCount + 1),
+                            HttpContext.RequestAborted);
+                    }
+                    else if (checks > 0)
+                    {
+                        updated = await scoped.ExecuteUpdateAsync(set => set
+                            .SetProperty(s => s.LastAnalysisAt, s =>
+                                s.LastAnalysisAt == null || s.LastAnalysisAt < observedAt ? observedAt : s.LastAnalysisAt)
+                            .SetProperty(s => s.IdentityChecksCount, s => checks > s.IdentityChecksCount ? checks : s.IdentityChecksCount),
+                            HttpContext.RequestAborted);
+                    }
+                    else
+                    {
+                        updated = await scoped.ExecuteUpdateAsync(set => set
+                            .SetProperty(s => s.LastAnalysisAt, s =>
+                                s.LastAnalysisAt == null || s.LastAnalysisAt < observedAt ? observedAt : s.LastAnalysisAt),
+                            HttpContext.RequestAborted);
+                    }
+                }
+                else if (receipt.IdentityVerified == true)
                 {
                     updated = await active.ExecuteUpdateAsync(set => set
                         .SetProperty(s => s.LastAnalysisAt, now)
@@ -91,8 +157,25 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
                     updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAnalysisAt, now), HttpContext.RequestAborted);
                 }
                 break;
+            }
             case "audio":
-                updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAudioAt, now), HttpContext.RequestAborted);
+                if (receipt.ObservedAt is DateTime audioObservedAt)
+                {
+                    if (audioObservedAt.Kind != DateTimeKind.Utc || audioObservedAt > now)
+                        return BadRequest();
+                    updated = await db.Sessions
+                        .Where(s => s.Id == id && s.StudentId == receipt.StudentId &&
+                                    s.StartTime <= audioObservedAt &&
+                                    (!s.IsFinished || (s.EndTime != null && audioObservedAt <= s.EndTime)))
+                        .ExecuteUpdateAsync(set => set
+                            .SetProperty(s => s.LastAudioAt, s =>
+                                s.LastAudioAt == null || s.LastAudioAt < audioObservedAt ? audioObservedAt : s.LastAudioAt),
+                            HttpContext.RequestAborted);
+                }
+                else
+                {
+                    updated = await active.ExecuteUpdateAsync(set => set.SetProperty(s => s.LastAudioAt, now), HttpContext.RequestAborted);
+                }
                 break;
             default:
                 return BadRequest();

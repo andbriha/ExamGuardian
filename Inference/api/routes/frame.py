@@ -75,7 +75,9 @@ async def analyze_frame(
             await file.close()
         if len(contents) > MAX_FRAME_BYTES:
             raise HTTPException(413, "Frame too large")
-        session = await require_active_session(user_info, session_id, session_token)
+        session = await require_active_session(
+            user_info, session_id, session_token, capture_seconds=relative_ts
+        )
         validate_relative_ts(relative_ts, session)
         # Give the other half of a staggered class its first turn before a
         # repeat frame, even while the recent-student count is still growing.
@@ -98,7 +100,9 @@ async def analyze_frame(
             status = result.get("status", "processed")
     # Identity results arrive independently. A camera heartbeat must never
     # report a comparison that hasn't finished or renew an old match.
-    await acknowledge_analysis(user_info, session_id, "camera")
+    await acknowledge_analysis(
+        user_info, session_id, "camera", observed_at=session.get("serverTimeUtc")
+    )
     # Never expose raw AI detections, pose angles, or identity schedule to the student client.
     response = {
         "status": status,
