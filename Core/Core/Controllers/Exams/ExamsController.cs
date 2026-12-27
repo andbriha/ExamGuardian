@@ -118,6 +118,10 @@ public class ExamsController : ControllerBase
             double? score = !session.IsFinished || session.Status is "PendingGrading" or "TimedOutPendingGrading" ? null : session.Score;
             return Ok(new { score, session });
         }
+        catch (BusinessLogicLayer.Services.Sessions.AnswerRevisionConflict ex)
+        {
+            return Conflict(new { code = "answer_revision_conflict", currentRevision = ex.Current });
+        }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { message = ex.Message });

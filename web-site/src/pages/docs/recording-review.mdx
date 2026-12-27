@@ -33,6 +33,16 @@ A desk clip can report a `clear` phone status while listing several paper-change
 
 In `Inference/core/paper_review.py`, `PaperReview` locates an upright light quadrilateral (`>= 8%` frame area) on a downscaled copy (`<= 640 px`), maps corners back to full resolution, perspective-warps the sheet to `640 × 832`, rejects broad dark palm/shadow regions and uses adaptive thresholding plus black-hat morphology to confirm thin dark ink additions across two consecutive samples. No page images or OCR text are stored. See [desk and phone benchmarks](/docs/desk-and-phone-benchmarks#simulated-changes-on-paper) and [tracing a recording](/docs/recording-trace#2-follow-the-files).
 
+## Why one camera may finish first
+
+Face and desk clips have independent queues. Each takes the oldest pending file for its stream first. A long desk review can run while face clips advance. Both still sample one frame per second. Screen clips have no automatic review job.
+
+With multiple CPU frame workers, recorded face review uses a separate landmark detector. A lower-priority process on Linux reads desk clips directly from storage, checks for phones and estimates paper changes. If that process exits, the service logs the failure and falls back to the local detector. With one frame worker, both queues use local models.
+
+Both queues check live demand before processing the next sample. They pause for 100 ms during live activity or 600 ms when at least three camera requests per frame worker are waiting, a verification is waiting or at least four audio requests are queued. With no live demand the delay drops to zero. The desk process refreshes the delay every quarter second. This changes how soon results appear. It preserves the same sample positions in the file.
+
+A delivered clip can still be waiting for review. The teacher can play the recording while analysis catches up. Use the [classroom measurements](/docs/performance) to see how much work remained after submission.
+
 ## From clip to review
 
 <Mermaid source={"sequenceDiagram\nparticipant Client as Qt\nparticipant Core as Core\nparticipant Store as Shared storage\nparticipant Worker as Inference\nparticipant Teacher as Examiner\nClient->>Core: Upload a finalized camera or desk clip\nCore->>Store: Save video, metadata and pending job\nCore-->>Client: Confirm hash and index\nWorker->>Store: Read job and clip\nWorker->>Worker: Sample frames and combine intervals\nWorker->>Store: Publish review JSON\nTeacher->>Core: Request stream listing\nCore-->>Teacher: Playback links and review intervals\nTeacher->>Core: Save reasoned decision"} />

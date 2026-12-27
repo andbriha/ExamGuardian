@@ -66,6 +66,16 @@ private slots:
         respond(14, 1);
         client.startContinuousAnalysis();
         respond(15, 1);
+
+        client.setInitialCameraDelay(1);
+        client.startContinuousAnalysis();
+        client.sendFrameForContinuousAnalysis(frame, 16);
+        respond(17, 1);
+        client.startContinuousAnalysis();
+        respond(18, 1);
+        client.setInitialCameraDelay(99);
+        client.startContinuousAnalysis();
+        respond(19, 1);
     }
 
     void backpressureAndRestart() {

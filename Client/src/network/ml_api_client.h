@@ -25,6 +25,7 @@ public:
         m_continuous.calibrationFrame(frame, examId, ticket);
     }
     void setSessionId(int sessionId) { m_continuous.setSessionId(sessionId); }
+    void setInitialCameraDelay(int seconds) { m_continuous.setInitialCameraDelay(seconds); }
     void startContinuousAnalysis() { m_continuous.startContinuousAnalysis(); }
     void stopContinuousAnalysis() { m_continuous.stopContinuousAnalysis(); }
     void sendAudioForAnalysis(const QByteArray &pcm, int relativeSeconds) { m_continuous.sendAudioForAnalysis(pcm, relativeSeconds); }

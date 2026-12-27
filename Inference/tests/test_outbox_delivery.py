@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 from pathlib import Path
 import sqlite3
@@ -57,6 +58,20 @@ class OutboxDelivery(unittest.IsolatedAsyncioTestCase):
         self.client.post.assert_awaited_once()
         self.assertEqual(outbox.status(), {"pending": 0, "failed": 1})
 
+    async def test_identity_receipt_retries_separately_from_violation_delivery(self):
+        body = {"channel": "identity", "examSessionId": 9, "identityChecks": 1}
+        outbox.enqueue("identity:9:1", body)
+        self.client.post.return_value = httpx.Response(503)
+        with self.assertLogs("core.outbox", level="WARNING"):
+            await outbox.deliver_batch(self.client)
+        self.assertTrue(self.client.post.await_args.args[0].endswith("/internal/sessions/9/observed"))
+        self.assertEqual(self.client.post.await_args.kwargs["json"], body)
+        with outbox.connect() as db:
+            db.execute("UPDATE outbox SET next_try=0")
+        self.client.post.return_value = httpx.Response(204)
+        await outbox.deliver_batch(self.client)
+        self.assertEqual(outbox.status(), {"pending": 0, "failed": 0})
+
     async def test_worker_recovers_after_sqlite_busy(self):
         outbox.enqueue("a", {"eventId": "a"})
         event_loop_thread = threading.get_ident()
@@ -95,3 +110,38 @@ class OutboxDelivery(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(outbox.should_emit(77, "identity_check", min_interval=30.0, now=15.0))
         self.assertFalse(outbox.should_emit(77, "identity_check", min_interval=30.0, now=30.0))
         self.assertTrue(outbox.should_emit(77, "identity_check", min_interval=30.0, now=31.0))
+
+    def test_batch_isolates_failed_operation_and_survives_reopen(self):
+        def put(key):
+            def persist(db):
+                db.execute("INSERT INTO outbox(id,payload) VALUES (?,?)", (key, "{}"))
+                if key == "bad":
+                    raise ValueError("invalid row")
+                return key
+            return persist
+
+        first, invalid, last = Future(), Future(), Future()
+        outbox._commit([(put("a"), first), (put("bad"), invalid), (put("b"), last)])
+        self.assertEqual(first.result(), "a")
+        with self.assertRaises(ValueError):
+            invalid.result()
+        self.assertEqual(last.result(), "b")
+        with outbox.connect() as db:
+            self.assertEqual(db.execute("SELECT id FROM outbox ORDER BY id").fetchall(), [("a",), ("b",)])
+
+    def test_nested_write_fails_without_blocking_following_writers(self):
+        with self.assertRaisesRegex(RuntimeError, "Nested observation writes"):
+            outbox.write(lambda db: outbox.write(lambda inner: 1))
+        self.assertEqual(outbox.write(lambda db: 2), 2)
+
+    def test_parallel_writes_do_not_lose_results(self):
+        def put(i):
+            def persist(db):
+                db.execute("INSERT INTO outbox(id,payload) VALUES (?,?)", (str(i), "{}"))
+                return i
+            return outbox.write(persist)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(put, range(80))), list(range(80)))
+        self.assertEqual(outbox.status()["pending"], 80)
+        self.assertFalse(outbox._writes)

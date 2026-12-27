@@ -72,6 +72,9 @@ jobs:
       - name: Isolated PostgreSQL/API contracts
         shell: pwsh
         run: ./tests/run-core-contracts.ps1 -ProductionEnvironment -InferencePython python
+      - name: Core and PostgreSQL crash recovery through Nginx without AI
+        shell: pwsh
+        run: ./tests/run-core-contracts.ps1 -ProductionEnvironment -RestartCore
   monitor:
     runs-on: ubuntu-latest
     defaults:
@@ -97,7 +100,8 @@ jobs:
           python-version: '3.11'
       - run: python -m compileall -q Inference/api Inference/core Inference/models tests
       - run: pip install -r Inference/requirements-test.txt
-      - run: python -m unittest tests/test_linux_launcher.py -v
+      - run: python -m unittest tests.test_linux_launcher tests.test_exam_diagnostics -v
+      - run: python -m unittest discover -s tests -p test_replay_report.py -v
       - run: python -m unittest discover -s tests -v
         working-directory: Inference
       - run: python -m unittest discover -s tests/ai_realism -t . -v

@@ -16,6 +16,7 @@ class AnswerSyncTest : public QObject {
     QString path;
     QList<QTcpSocket *> clients;
     QList<QJsonObject> bodies;
+    QList<QByteArray> headers;
 
     void respond(int index, const QByteArray &body) {
         auto *socket = clients.at(index);
@@ -38,6 +39,7 @@ private slots:
                 const auto doc = QJsonDocument::fromJson(bytes.mid(end + 4));
                 if (!doc.isObject()) return;
                 clients.append(socket);
+                headers.append(bytes.left(end).toLower());
                 bodies.append(doc.object());
             });
         });
@@ -46,8 +48,46 @@ private slots:
     void init() {
         clients.clear();
         bodies.clear();
+        headers.clear();
         path = directory.filePath(QString::fromLatin1(QTest::currentTestFunction()));
         sync.begin(7, path, {});
+    }
+
+    void lostReceiptRetriesSameRevisionAndRejectsStaleAck() {
+        sync.begin(7, path, {}, 5);
+        QSignalSpy saved(&sync, &AnswerSync::saved);
+        sync.save({{"1", 1}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        QVERIFY(headers.first().contains("x-answer-revision: 6"));
+        clients.first()->write("HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        clients.first()->disconnectFromHost();
+        QTRY_COMPARE(bodies.size(), 2);
+        QVERIFY(headers.last().contains("x-answer-revision: 6"));
+        respond(1, R"({"id":7,"answerRevision":5,"savedAnswers":{"1":1}})");
+        QTRY_COMPARE(saved.size(), 2);
+        QVERIFY(!saved.last().first().toBool());
+        QVERIFY(QFile::exists(path));
+        sync.save({{"1", 0}}, network, request);
+        QTRY_COMPARE(bodies.size(), 3);
+        QVERIFY(headers.last().contains("x-answer-revision: 7"));
+        respond(2, R"({"id":7,"answerRevision":7,"savedAnswers":{"1":0}})");
+        QTRY_VERIFY(!QFile::exists(path));
+        QCOMPARE(sync.prepareSubmission(bodies.last()), 7);
+        QCOMPARE(sync.prepareSubmission({}), 8);
+    }
+
+    void submitBeforeDebounceReplacesPendingRetry() {
+        sync.begin(7, path, {}, 0);
+        sync.save({{"1", "draft"}}, network, request);
+        QTRY_COMPARE(bodies.size(), 1);
+        const QJsonObject final{{"1", "done"}};
+        QCOMPARE(sync.prepareSubmission(final), 2);
+        respond(0, R"({"id":7,"answerRevision":1,"savedAnswers":{"1":"draft"}})");
+        QTRY_COMPARE(bodies.size(), 2);
+        QCOMPARE(bodies.last(), final);
+        QVERIFY(headers.last().contains("x-answer-revision: 2"));
+        respond(1, R"({"id":7,"answerRevision":2,"savedAnswers":{"1":"done"}})");
+        QTRY_VERIFY(!QFile::exists(path));
     }
 
     void onlyLatestEditIsConfirmed() {

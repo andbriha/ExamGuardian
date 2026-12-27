@@ -9,6 +9,7 @@ public class ExamSessionDto
     public int Id { get; set; }
     [JsonIgnore] public string ActiveClientId { get; set; } = "";
     [JsonIgnore] public string? EvidenceClientId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int InitialCameraDelaySeconds { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AttemptToken { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? EvidenceToken { get; set; }
     public bool IdentityVerificationSkipped { get; set; }
@@ -49,6 +50,7 @@ public class ExamSessionDto
     public string? ConsentPolicyVersion { get; set; }
     public string? ConsentSummaryJson { get; set; }
     public string[] EnvironmentOverrides { get; set; } = [];
+    public long? AnswerRevision { get; set; }
     public Dictionary<int, JsonElement> SavedAnswers { get; set; } = new();
 
 }

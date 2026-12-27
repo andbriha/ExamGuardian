@@ -25,6 +25,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         deps = types.ModuleType('api.deps')
         for name in ('get_identity_analyzer','analysis_slot','audio_slot','audio_gate','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
             setattr(deps,name,lambda: None)
+        deps.first_camera_turn = lambda student: False
         models = {}
         for module, name in [('liveness_analyzer','LivenessAnalyzer'),('object_detector','ObjectDetector')]:
             stub=types.ModuleType('models.'+module); setattr(stub,name,type(name,(),{})); models['models.'+module]=stub
@@ -46,9 +47,30 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(self.audio, "audio_gate", self.audio_gate_obj.slot))
         self.session={}
         for route in (self.frame,self.audio):
-            self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args:self.session)))
+            self.enterContext(patch.object(route,'require_active_session',AsyncMock(side_effect=lambda *args, **kwargs:self.session)))
             self.enterContext(patch.object(route,'acknowledge_analysis',AsyncMock()))
         self.enterContext(patch.object(self.audio,'get_speech_analyzer',return_value=types.SimpleNamespace(available=False)))
+
+    def test_recording_delay_recovers_and_respects_all_live_queues(self):
+        stubs = {}
+        for module, name in (("liveness_analyzer", "LivenessAnalyzer"), ("audio_analyzer", "AudioAnalyzer"),
+                             ("object_detector", "ObjectDetector")):
+            stubs["models." + module] = types.SimpleNamespace(**{name: object})
+        with patch.dict(sys.modules, stubs):
+            deps = importlib.import_module("api.deps")
+            gates = {name: CapacityGate(name, workers=n)
+                     for name, n in (("analysis", 4), ("audio", 4), ("verification", 1))}
+            with patch.object(deps, "_gates", gates):
+                self.assertEqual(deps.review_delay_ms(), 0)
+                gates["analysis"].active = 1
+                self.assertEqual(deps.review_delay_ms(), 100)
+                for name, threshold in (("analysis", 12), ("audio", 4), ("verification", 1)):
+                    gates[name].pending = threshold
+                    self.assertEqual(deps.review_delay_ms(), 600)
+                    gates[name].pending = 0
+                    self.assertEqual(deps.review_delay_ms(), 100)
+                gates["analysis"].active = 0
+                self.assertEqual(deps.review_delay_ms(), 0)
 
     async def test_camera_spacing_recovers_after_queue_drains(self):
         for tick, (waiting, spacing) in enumerate([(0, 1), (2, 1), (3, 2), (6, 3), (10, 4), (14, 6), (0, 1)]):
@@ -56,9 +78,30 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             result = await self.frame_at(tick)
             self.assertEqual(result["next_frame_interval_seconds"], spacing)
 
-    def rows(self):
+    async def test_parallel_spacing_reacts_before_the_queue_fills(self):
+        spacing = self.frame.recommended_frame_interval
+        self.assertEqual([spacing(n, 50, 4) for n in (0, 3, 4, 23, 24, 40, 56, 0)],
+                         [1, 1, 2, 2, 3, 4, 6, 1])
+
+    async def test_stagger_delays_second_frame_even_with_an_empty_queue(self):
+        with patch.object(self.frame, "first_camera_turn", side_effect=[True, False]):
+            self.assertEqual((await self.frame_at(0))["next_frame_interval_seconds"], 2)
+            self.assertEqual((await self.frame_at(2))["next_frame_interval_seconds"], 1)
+
+    async def test_classroom_budget_tracks_unique_students_and_recovers(self):
+        with patch.object(self.frame.settings, "inference_frame_budget_fps", 2):
+            with patch("core.capacity.monotonic", return_value=5):
+                for name, expected in (("a", 1), ("b", 1), ("a", 1), ("c", 2), ("d", 2), ("e", 3)):
+                    async with self.gate.slot(name):
+                        self.assertEqual(self.frame.camera_interval(self.gate), expected)
+            with patch("core.capacity.monotonic", return_value=14):
+                async with self.gate.slot("a"):
+                    self.assertEqual(self.frame.camera_interval(self.gate), 1)
+
+    def rows(self, *, receipts=False):
         with outbox.connect() as db:
-            return [json.loads(row[0]) for row in db.execute('SELECT payload FROM outbox').fetchall()]
+            rows = [json.loads(row[0]) for row in db.execute("SELECT payload FROM outbox")]
+        return [row for row in rows if (row.get("channel") == "identity") == receipts]
 
     async def frame_at(self,tick,objects=(),quality=None,content=None,yaw=0,pitch=0):
         if content is None:
@@ -66,6 +109,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         file=types.SimpleNamespace(size=len(content), close=AsyncMock(), read=AsyncMock(return_value=content))
         pose={'has_face':True,'quality_reason':quality,'yaw':yaw,'pitch':pitch,'mouth':0,'eyes_closed':0,
               'violations':[{'type':'looking_down','confidence':1}] if quality else []}
+        self.session.update(studentId="u1", serverTimeUtc=self.session.get("serverTimeUtc", "2026-12-22T12:00:00Z"))
         return await self.frame.analyze_frame(self.request,session_token='test',user_info={},
             session_id=1,relative_ts=tick,file=file,
             liveness=types.SimpleNamespace(analyze_continuous=lambda data:pose),
@@ -83,7 +127,6 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]['confidence'],0)
 
     async def test_phone_episode_closes_without_creating_another_card(self):
-        self.enterContext(patch.object(pipeline,'should_emit',return_value=False))
         phone={'type':'cell phone','confidence':.9}
         for tick in (0,1,2): await self.frame_at(tick,[phone])
         first=self.rows()[0]
@@ -278,7 +321,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await send())["status"], "duplicate")
         self.assertEqual(len(calls), 1)
         self.assertNotEqual(calls[0], threading.get_ident())
-        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio")
+        self.audio.acknowledge_analysis.assert_awaited_once_with({}, 3, "audio", observed_at=None)
 
     async def test_speech_crosses_packets_but_allowed_speech_remains_silent(self):
         async def send(sid,tick):
@@ -300,7 +343,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.rows()),1)
 
     async def test_session_check_runs_outside_model_slot(self):
-        async def check_session(*args):
+        async def check_session(*args, **kwargs):
             self.assertEqual(self.gate.active, 0)
             return self.session
         with patch.object(self.frame, 'require_active_session', AsyncMock(side_effect=check_session)):
@@ -311,7 +354,6 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(hidden, result)
 
     async def test_side_camera_baseline_emits_single_notice_not_repeated_turns(self):
-        self.enterContext(patch.object(pipeline, 'should_emit', return_value=False))
         for tick in range(25):
             result = await self.frame_at(tick, yaw=-0.32, pitch=0.02)
         rows = self.rows()
@@ -322,18 +364,48 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coverage['face_frames'], 25)
         self.assertEqual(coverage['skipped_non_frontal'], 25)
 
+    async def test_slow_identity_does_not_hold_a_live_slot_or_block_the_next_frame(self):
+        entered, release = threading.Event(), threading.Event()
+        runtime = self.request.state.frame_runtime
+
+        def compare(*args):
+            entered.set()
+            release.wait(timeout=5)
+            return {"match": True}
+
+        try:
+            with patch("core.video.identity.compare", side_effect=compare) as model:
+                self.assertEqual((await asyncio.wait_for(self.frame_at(0), 2))["status"], "processed")
+                self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+                self.assertEqual(self.gate.active, 0)
+                second = await asyncio.wait_for(self.frame_at(1), 2)
+                self.assertEqual(second["status"], "processed")
+                self.assertEqual(runtime.identity_queue.snapshot()["outstanding"], 1)
+                self.assertEqual(self.rows(receipts=True), [])
+                model.assert_called_once()
+        finally:
+            release.set()
+            runtime.identity_queue.close()
+        _, coverage = episodes.read_session_meta(1)
+        self.assertEqual((coverage["checks"], coverage["face_frames"]), (1, 2))
+
     async def test_identity_match_reports_verified_telemetry_without_exposing_to_student(self):
         self.session = {'referenceId': 'ref-1'}
         ref_img = np.full((120, 120, 3), 128, np.uint8)
         with patch.object(storage.FrameStorage, 'read_reference', return_value=ref_img):
             result = await self.frame_at(0)
+            self.request.state.frame_runtime.identity_queue.close()
         self.assertEqual(result['status'], 'processed')
         self.assertIs(result['violation'], False)
         self.assertNotIn('identity_coverage', result)
         self.assertNotIn('identity_verified', result)
         self.frame.acknowledge_analysis.assert_awaited_once_with(
-            {}, 1, 'camera', identity_verified=True, identity_checks=1
+            {}, 1, 'camera', observed_at='2026-12-22T12:00:00Z'
         )
+        receipt = self.rows(receipts=True)[0]
+        self.assertEqual(receipt['channel'], 'identity')
+        self.assertTrue(receipt['identityVerified'])
+        self.assertEqual(receipt['identityChecks'], 1)
 
     async def test_future_relative_ts_rejected_and_does_not_poison_watermarks(self):
         self.session = {'startTime': '2026-12-22T12:00:00Z', 'serverTimeUtc': '2026-12-22T12:00:20Z'}
@@ -407,3 +479,39 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
             self.assertEqual((await first)['status'], 'processed')
+
+    async def test_frame_and_audio_forward_capture_seconds_and_server_time_to_core(self):
+        self.session = {'startTime': '2026-12-27T11:50:00Z', 'serverTimeUtc': '2026-12-27T12:00:00Z'}
+        await self.frame_at(599)
+        self.assertEqual(
+            self.frame.require_active_session.await_args.kwargs,
+            {'capture_seconds': 599},
+        )
+        self.frame.acknowledge_analysis.assert_awaited_once_with(
+            {}, 1, 'camera', observed_at='2026-12-27T12:00:00Z'
+        )
+
+        audio_file = types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000)))
+        analyzer = types.SimpleNamespace(analyze=lambda pcm, rate: {'violation': False, 'speech_seconds': 0})
+        await self.audio.analyze_audio(
+            None, session_token='test', user_info={'id': 'u1'},
+            session_id=7, relative_ts=595, sample_rate=16000,
+            file=audio_file, analyzer=analyzer,
+        )
+        self.assertEqual(
+            self.audio.require_active_session.await_args.kwargs,
+            {'capture_seconds': 595},
+        )
+        self.audio.acknowledge_analysis.assert_awaited_once_with(
+            {'id': 'u1'}, 7, 'audio', observed_at='2026-12-27T12:00:00Z'
+        )
+
+        self.audio.require_active_session.reset_mock()
+        with self.assertRaises(HTTPException) as caught:
+            await self.audio.analyze_audio(
+                None, session_token='test', user_info={'id': 'u1'},
+                session_id=7, relative_ts=-1, sample_rate=16000,
+                file=audio_file, analyzer=analyzer,
+            )
+        self.assertEqual(caught.exception.status_code, 400)
+        self.audio.require_active_session.assert_not_awaited()

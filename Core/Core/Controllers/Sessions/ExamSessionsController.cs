@@ -67,6 +67,10 @@ public class ExamSessionsController(
         try
         {
             var session = await sessions.StartSessionAsync(dto);
+            // Alternate the first live sample across two ticks on busy CPU hosts.
+            // This does not delay recording, identity verification or the exam clock.
+            if (config.GetValue<bool>("AiService:StaggerCameraStart"))
+                session.InitialCameraDelaySeconds = session.Id % 2;
             session.AttemptToken = tokens.Issue(session.StudentId, session.Id, session.ActiveClientId, false, dto.LoginSession);
             session.EvidenceToken = tokens.Issue(session.StudentId, session.Id, session.EvidenceClientId!, true);
             return Ok(session);
@@ -80,12 +84,15 @@ public class ExamSessionsController(
     }
 
     [HttpPut("{id:int}/answers"), Authorize(Roles = SystemRoles.Student), RequestSizeLimit(4 * 1024 * 1024)]
-    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int, JsonElement> answers)
+    public async Task<IActionResult> SaveAnswers(int id, Dictionary<int, JsonElement> answers,
+        [FromHeader(Name = "X-Answer-Revision")] long? revision)
     {
         if (!await access.OwnsSessionAsync(User,id)) return NotFound();
         var clientId=await access.CommandClientIdAsync(User,id,Request.Headers["X-Session-Token"]);
         if (clientId is null) return Forbid();
-        try { return Ok(await sessions.SaveAnswersAsync(SessionAccess.UserId(User), id, answers, clientId)); }
+        try { return Ok(await sessions.SaveAnswersAsync(SessionAccess.UserId(User), id, answers, clientId, revision)); }
+        catch (BusinessLogicLayer.Services.Sessions.AnswerRevisionConflict ex)
+        { return Conflict(new { code = "answer_revision_conflict", currentRevision = ex.Current }); }
         catch (KeyNotFoundException) { return NotFound(); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }

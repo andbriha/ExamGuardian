@@ -89,6 +89,31 @@ The last command writes `tests/ai_realism/results/real_mini_dataset/real_eval_re
 | R09–R10 | Mixed speech and keyboard noise triggered voice activity. A brief cough produced no event. The transcription service is stubbed. |
 | R11 | Repeated cough audio also triggered voice activity. This diagnostic sits outside the pass count. A reviewer must interpret the sound. |
 
+## Autonomous 3D camera-geometry & Production Docker cohort benchmark
+
+To test physical camera angles, eyeglass reflections, second-camera A4 worksheets, and multi-student container concurrency without requiring live webcam volunteers, `tests/run-autonomous-trial.ps1` runs a checkpointed two-stage benchmark (`Automated real-media & optical-geometry benchmark` — not a live classroom study):
+
+```powershell
+pwsh -NoProfile -File tests/run-autonomous-trial.ps1
+```
+
+1. **3D pinhole camera-geometry & phone-scale sweep (`optics-sweep`):** projects open-licensed `CC-BY-4.0` webcam frames through `H = K_rig * R * K_ref^-1` across 9 rigs (`FOV 48°..84°`, `pitch -15°..+24°`, `yaw 0°..+23°`, `roll +7°`, and tracked wireframe eyeglasses with specular glint) and 14 smartphone scale/bezel-clipping combinations (`25..210 px` on `432p` frames):
+   - `MediaPipe FaceLandmarker` retained `1.00` face-detection stability across all 9 rigs, and `Facenet512` matched `1.00` of extracted face crops (`mean cosine distance = 0.077–0.109` without glasses, `0.195–0.203` with glasses; `< 0.40` threshold). OpenCV Haar missed crops on `0.50` of angled samples, confirming why `Inference` reschedules inconclusive crop misses after `3 s` instead of emitting false `identity_uncertain` warnings.
+   - `YOLOv8n` detected the composited smartphone at `4/4` (`1.00`) down to `59 px` (`13.7%` of frame height) in both center and bottom-bezel positions, but dropped to **`0/4` (`0.00`) at `≤ 38 px` (`≤ 8.8%` frame height) when partially clipped at the bottom bezel**. This result applies to that composite and crop. A desk camera can add coverage if the phone is in its field of view.
+2. **Six concurrent HTTP clients in Docker** exercise Core in Production mode, PostgreSQL and Inference with recording review enabled. They call `/verify/challenge` for reference images. The test fixture issues admission tokens. This skips the interactive identity challenge and the Qt desktop interface.
+
+   In a 44-second run, one client withheld network requests from second 19 through 24. At second 22 it changed its first answer and queued an action and three H.264 clips. It sent the backlog on reconnection. The test read every student's saved map through the examiner API **before** submission, then checked the journal, comparing all 36 returned camera, screen and desk clips byte for byte with the originals.
+
+   All six scenarios passed in one local run. The three ordinary activities included a dropped pen, a shadow across paper and the interruption. The other cases produced phone, missing-face, identity or voice observations, or a desk clip for review. These are reasons to inspect the recording. The scenarios share source footage and were used for tuning.
+
+   Three scripted event onsets matched their earliest observation within the window from two seconds before to eight seconds after the event. Missing events count as misses. This checks timestamps only. It does not test seeking in the teacher's browser.
+
+### What survives a service outage?
+
+The Docker recovery checks exercise separate failure modes. `test_core_restart.py` starts Nginx without an AI upstream, drops a save receipt, then forcibly stops and restarts Core and PostgreSQL in turn. It checks saved answers, timestamps, video bytes and scores for two students. A new admission still requires valid verification. `test_inference_restart.py` checks delivery of a pending observation after an AI restart.
+
+The native HTTPS test uses separate Qt processes with the production answer synchronizer. It stops Core after all participants have a confirmed save, waits for each process to report a failed edit, then restarts Core. The test checks that the latest draft and score belong to each student. It runs headless with test admission tokens and no camera capture. Treat the result as a recovery check. It does not establish how many camera streams a deployment can sustain.
+
 ## Review your own six captures
 
 Use an authorized volunteer and remove private items from the desk. Keep recordings and reports in the ignored local folder. Check retention before sharing any results.

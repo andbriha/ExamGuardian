@@ -103,7 +103,32 @@ int main(int argc, char **argv) {
         vm.saveAnswers(answers);
     });
     bool offline = false;
+    bool firstSaved = false;
     QObject::connect(&vm,&ExamViewModel::answersSaved,&app,[&](bool success) {
+        if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "cohort") {
+            if (!firstSaved) {
+                if (!success) { app.exit(1); return; }
+                firstSaved = true;
+                QTextStream(stdout) << "ready" << Qt::endl;
+                if (QTextStream(stdin).readLine() != "edit") { app.exit(1); return; }
+                auto changed = answers;
+                changed[changed.firstKey()] = 1 - changed.first().toInt();
+                vm.saveAnswers(changed);
+                return;
+            }
+            if (!success) {
+                if (!offline) {
+                    offline = true;
+                    QTextStream(stdout) << "offline" << Qt::endl;
+                    // A newer edit made while the first retry is pending.
+                    vm.saveAnswers(answers);
+                }
+                return;
+            }
+            if (!offline) { app.exit(1); return; }
+            vm.submitAnswers(answers);
+            return;
+        }
         if (qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "deadline") {
             if (offline) {
                 if (success) app.exit(1);
@@ -125,7 +150,7 @@ int main(int argc, char **argv) {
     });
     QObject::connect(&vm,&ExamViewModel::examScoreReceived,&app,[&](int value,int) { score=value; });
     QObject::connect(&vm,&ExamViewModel::submitFinished,&app,[&](bool success,const QString &) { app.exit(success && score==expectedScore ? 0 : 1); });
-    QTimer::singleShot(30000,&app,[&] { qWarning()<<"Native Core contract timed out"; app.exit(1); });
+    QTimer::singleShot(qEnvironmentVariable("EXAMGUARDIAN_TEST_PHASE") == "cohort" ? 65000 : 30000,&app,[&] { qWarning()<<"Native Core contract timed out"; app.exit(1); });
     vm.login(login,qEnvironmentVariable("EXAMGUARDIAN_TEST_STUDENT_PASSWORD"));
     return app.exec();
 }

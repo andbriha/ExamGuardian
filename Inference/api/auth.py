@@ -105,13 +105,22 @@ def get_continuous_user(creds: HTTPAuthorizationCredentials | None = Security(se
     # Continuous frame/audio routes also validate X-Session-Token against Core on each request.
     return _authenticate_student(creds, allow_cache=True)
 
-async def require_active_session(user: dict, session_id: int, session_token: str) -> dict:
+async def require_active_session(
+    user: dict,
+    session_id: int,
+    session_token: str,
+    *,
+    capture_seconds: int | None = None,
+) -> dict:
     if session_id <= 0:
         raise HTTPException(400, "A session is required")
     url = settings.core_api_url.rsplit("/violations", 1)[0] + f"/internal/sessions/{session_id}"
+    params: dict = {"studentId": user["id"]}
+    if capture_seconds is not None:
+        params["captureSeconds"] = int(capture_seconds)
     try:
         client = await core_client()
-        response = await client.get(url, params={"studentId": user["id"]}, headers={"X-Api-Key": settings.ai_api_key,"X-Session-Token":session_token})
+        response = await client.get(url, params=params, headers={"X-Api-Key": settings.ai_api_key,"X-Session-Token":session_token})
     except httpx.HTTPError:
         raise HTTPException(503, "Session validation unavailable")
     if response.status_code in (403,404):
@@ -151,6 +160,7 @@ async def acknowledge_analysis(
     *,
     identity_verified: bool = False,
     identity_checks: int | None = None,
+    observed_at: str | None = None,
 ):
     interval = settings.analysis_receipt_interval_seconds
     sid = int(session_id)
@@ -170,6 +180,8 @@ async def acknowledge_analysis(
                 return
     url = settings.core_api_url.rsplit("/violations", 1)[0] + f"/internal/sessions/{session_id}/observed"
     payload: dict = {"studentId": user["id"], "channel": channel}
+    if isinstance(observed_at, str) and observed_at:
+        payload["observedAt"] = observed_at
     if channel == "camera":
         if identity_verified:
             payload["identityVerified"] = True

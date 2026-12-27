@@ -141,6 +141,8 @@ def parse_examscript(source_text: str, source_path: str = "<inline>") -> ExamPla
                 fov_deg=float(ckv.get("fov", "65")),
                 pitch_deg=float(ckv.get("pitch", "0")),
                 yaw_deg=float(ckv.get("yaw", "0")),
+                roll_deg=float(ckv.get("roll", "0")),
+                k1=float(ckv.get("k1", "0")),
                 mount=ckv.get("mount", "standard"),
             )
             cur_student = StudentStorySpec(
@@ -187,6 +189,8 @@ def parse_examscript(source_text: str, source_path: str = "<inline>") -> ExamPla
                     fov_deg=float(akv.get("fov", str(cur_student.camera.fov_deg))),
                     pitch_deg=float(akv.get("pitch", str(cur_student.camera.pitch_deg))),
                     yaw_deg=float(akv.get("yaw", str(cur_student.camera.yaw_deg))),
+                    roll_deg=float(akv.get("roll", str(cur_student.camera.roll_deg))),
+                    k1=float(akv.get("k1", str(cur_student.camera.k1))),
                     mount=akv.get("mount", cur_student.camera.mount),
                 )
                 cur_student.camera = adj_rig
@@ -408,7 +412,14 @@ def _execute_student_in_cohort(
                 elif verb == "PEEK_OBJECT":
                     obj_kind = p.get("kind", "cell_phone")
                     zone = p.get("zone", "bottom_edge")
-                    frame = overlay_edge_object(frame, obj_kind, zone=zone, sprite=_get_prop_sprite(obj_kind))
+                    obj_scale = float(p.get("scale", "1.0"))
+                    frame = overlay_edge_object(
+                        frame,
+                        obj_kind,
+                        zone=zone,
+                        sprite=_get_prop_sprite(obj_kind),
+                        scale=obj_scale,
+                    )
                     hint_id = "face_phone_peek" if obj_kind == "cell_phone" else "face_book_open"
                 elif verb == "SECOND_PERSON":
                     sp_asset = registry.pick(require=("stream:face", "behavior:second_person"), seed=seed + 5)

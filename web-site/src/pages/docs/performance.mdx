@@ -5,9 +5,96 @@ title: "Classroom capacity & load results"
 
 # How many students can take an exam together?
 
-> **Important condition for synthetic transport runs:** the simulated camera frames in the 15- and 20-student CPU tests below **did not contain human faces**, so periodic DeepFace identity matching and speech transcription did not load the server. For accuracy and biometric concurrency testing with real or tagged faces, use the [Realistic AI testing architecture](/docs/ai-testing-architecture). For dual-camera paper exams and COCO phone detection measurements, see [Desk camera & phone benchmarks](/docs/desk-and-phone-benchmarks).
+**Start with a rehearsal.** A ten-minute Docker test with 30 simulated students caught all 213 scripted visual events. At 50 seats the journal missed more than half. All answers and recordings arrived in both groups. Automatic review still had hundreds of clips to process.
 
-**15 simulated students** completed a short CPU test with all scheduled camera samples processed. For a real class, start with a rehearsal using your own computers, network and planned exam length.
+## What changes with faces, speech and two cameras?
+
+The server used four CPU workers on a Ryzen 7 7735HS. Each seat sent live face images, audio, answers and one-minute recordings of the face, desk and screen. During the exam the server compared faces against reference photos. It analyzed desk footage from the recordings. The script used two people and a repeated speech sample at two volumes. It simulated the clients and the screen. It skipped the admission challenge.
+
+A second person in a frame can trigger both face and object detectors. The counts below give credit once per scripted event. They show what a teacher could find in the session journal. Repeated clips cannot predict accuracy across different people.
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Answers verified | 900 | 900 | 1500 | 1500 |
+| Clips downloaded and verified | 900 | 900 | 1500 | 1500 |
+| Empty seat | 79/88 | 88/88 | 51/146 | 57/146 |
+| Second person | 87/88 | 88/88 | 55/145 | 63/145 |
+| Phone in front view | 31/37 | 37/37 | 34/62 | 37/62 |
+| Speech | 151/151 | 151/151 | 251/251 | 251/251 |
+| Visual events only | 197/213 | 213/213 | 140/353 | 157/353 |
+| Longest camera gap, s | 19 | 5 | 44 | 11 |
+| Camera request timeouts (HTTP 429) | 55 | 0 | 482 | 90 |
+| Total pending at checkpoint | 553 | 446 | 962 | 888 |
+
+**What changed?** The live frame worker now hands periodic identity checks to a separate queue. On this CPU setup a separate process runs the comparison. Recorded face and desk clips have independent queues that slow down when students are waiting for live analysis. In both repeats every participant had a confirmed match, with at least ten per participant at 30 seats and six at 50.
+
+**Why did 50 seats still miss events?** In the first minute, the teacher saw 33 of 34 visual events, up from zero. Over the full exam, all 196 missed windows contained too few successful camera samples to meet the detection rules. A ten-second absence can fit inside an eleven-second gap. Speech detection caught both volumes and stayed quiet for keyboard and cough examples.
+
+**When are recordings ready?** About 90 seconds after upload, 446 of 600 camera clips at 30 seats and 888 of 1,000 at 50 seats still awaited analysis. More face clips finished than before, but fewer desk clips did. Teachers could already play the files. The original 50-seat driver submitted late and reported partial coverage. Both repeats submitted at the recording boundary and reported full delivery.
+
+**Both repeats failed the strict check.** Clients skipped busy ticks and, in those ten-minute runs, some final live requests failed around submission. The submission-boundary HTTP 403 and 503 race was fixed afterward with a bounded ten-second capture drain and timestamped camera/audio receipts, verified at zero 403/503 responses and 100% final audio batch delivery across 2-, 30-, and 50-seat replays (leaving only busy ticks and background review queues on this CPU host). The recording queues had unfinished work. Camera responses improved, but CPU usage and answer save times rose. The AI container peaked at about 3.3 GiB during each exam. These measurements cover one run per configuration.
+
+**What to do in a rehearsal.** Start the whole class together. Have several volunteers step out of view during the first minute and again later. Check the original footage alongside the alerts. A teacher can review a missed moment in a saved video. Automatic review of the front recording checks faces and image quality. Only the desk recording gets an automatic phone check after upload.
+
+For more examples see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
+
+## What worked for 50 students?
+
+The following short trials used camera patterns without faces and silent audio. They did not exercise periodic face matching.
+
+On an idle host, Core delayed the first live upload for 25 of 50 participants by one second. Inference then shared a target of 30 frames per second across the class. Every student received 15 checks over 30 seconds. The server processed 750 of 750 scheduled frames and all 300 audio batches. All 1,500 answers and 200 video clips were verified. The longest gap was two seconds.
+
+A second run with 50 students also passed. The 95th percentile camera response time was 620 ms in the first run and 666 ms in the second. With 30 students and the same settings, all 829 scheduled frames arrived, with 27–29 checks per participant and a 221 ms p95.
+
+Use these settings as a starting point for a rehearsal on similar hardware. The defaults keep one detector and leave the optional pacing settings off.
+
+```dotenv
+INFERENCE_FRAME_WORKERS=4
+INFERENCE_CPU_THREADS=2
+INFERENCE_QUEUE_LIMIT=50
+INFERENCE_FRAME_BUDGET_FPS=30
+INFERENCE_STAGGER_CAMERA_START=true
+```
+
+**Leave spare CPU capacity.** During a concurrent Qt build the same profile still processed 15 frames per student, but the longest gap rose to three seconds and the clients missed 92 scheduled ticks. A short burst can hide an important moment even when totals look good.
+
+## What happens with queue feedback alone?
+
+With both optional pacing settings off, one Docker host ran Core, PostgreSQL and Inference with four CPU detector processes, two PyTorch threads per process and 50 waiting places per queue. Each student answered 30 questions and uploaded two camera clips and two screen clips. All scores, saved answers, clips, previews and missing-face events were checked. Each trial lasted 30 seconds.
+
+| Students | Audio batch | Frames per student | Longest gap | Busy ticks | Frame p95 |
+|---:|---|---:|---:|---:|---:|
+| 30 | 5 s as in Qt | 29–30 | 2 s | 0 | 249 ms |
+| 50 | 5 s as in Qt | 17–20 | 3 s | 47 | 1,012 ms |
+| 30 | 1 or 2 s stress | 28–29 | 2 s | 22 | 400 ms |
+| 50 | 1 or 2 s stress | 14–19 | 4 s | 181 | 1,740 ms |
+
+The server refused no camera or audio requests in these four runs. A busy tick means the previous request was still in flight. **Only the first row passed the strict adaptive coverage check.** If a phone appears briefly during a three-second gap, the live model may never see it. The recording can still help a teacher review that interval.
+
+Use `INFERENCE_FRAME_WORKERS=4`, `INFERENCE_CPU_THREADS=2` and `INFERENCE_QUEUE_LIMIT=50` to reproduce this CPU profile on a comparable machine. The AI container used about 2.1 GiB in sampled Docker statistics. Increasing the queue alone can increase delay. Start with the default single worker on smaller hosts and keep one worker on GPU. See [how the workers share frames](/docs/05-ai-engine#how-live-students-share-the-cpu).
+
+### How much does timing matter?
+
+When 50 simulated clients took turns on alternating seconds from the start, each sent 15 frames. All 750 arrived. The server can suggest a delay only after it receives the first frame. The optional `INFERENCE_FRAME_BUDGET_FPS` setting shares an operator-supplied estimate of sustainable throughput across recent participants. It defaults to zero, which leaves pacing to queue feedback. Measure the rate on your own hardware before setting it.
+
+For groups starting together, `INFERENCE_STAGGER_CAMERA_START=true` lets Core split the first camera uploads across two seconds. Updated Qt clients defer one live sample for odd attempt IDs. Local recording still starts on time. The default is off.
+
+### Did the alert reach the right teacher record?
+
+In a separate test, 30 simulated cameras showed a sample portrait, hid it for five seconds and showed it again. The server processed all 900 frames at one sample per second. For every participant the test verified the missing-face event, its starting time, the matching evidence image and closure after the return. This checks event delivery and attribution. It does not measure recognition across different people.
+
+### Earlier single-worker results
+
+One short CPU trial per group used 30 questions, 30 seconds, two PyTorch threads and 16 waiting places. Read each row from left to right. The camera could send one frame per student per second. Adaptive sampling intentionally postponed some frames. Requests still in flight and server refusals account for the remaining gaps.
+
+| Students | Possible frames | Scheduled | Processed | Answers verified | Clips verified |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 300 | 205 | 205 | 300 | 40 |
+| 20 | 600 | 417 | 417 | 600 | 80 |
+| 30 | 900 | 435 | 386 | 900 | 120 |
+| 50 | 1,500 | 797 | 240 | 1,500 | 200 |
+
+**The 30- and 50-person groups failed the live coverage check.** At 50, the least observed student had two frames in 30 seconds. Recorded review could still flag intervals for a teacher to inspect later. During the exam, treat gaps as missing information. Check the [operator diagnostics](/docs/09-deployment-view#check-a-running-exam) when the monitor goes quiet.
 
 ## Simultaneous exams
 
@@ -59,7 +146,13 @@ $env:INFERENCE_CPU_THREADS = '4'
 ./tests/run-core-contracts.ps1 -Students 20 -Questions 100 -QueueLimit 16 -AdaptiveFrames -ChunkSeconds 45 -Cohorts 3 -CooldownSeconds 10
 ```
 
-## Consecutive groups and archive queries
+## What happens when the next group arrives?
+
+Two groups of two simulated students used the same running services. Each group had two minutes of live traffic and three recordings per student across the face, desk and screen views. One desk upload arrived late in each group. The monitor API reported incomplete delivery until that clip arrived.
+
+The test verified all 120 answer values, 480 live frames, 360 audio requests and 24 clips. It checked the paper change times and the question activity log, then fetched both groups' recordings again. A new student could not retrieve the previous group's evidence. The AI process used 1,435.5 MiB after the first group and 1,427.3 MiB after the second. A full day of exams still needs a longer rehearsal.
+
+## Larger groups and archive queries
 
 Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,700 camera samples and 360 recordings). A separate PostgreSQL archive test used 5,000 synthetic students and 90,000 archived attempts (500 students per group):
 
@@ -67,6 +160,12 @@ Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,70
 |---|---:|---:|
 | 50 students on the second page | 45.5 ms | 20.9 ms |
 | Same page with the pending filter | 78.7 ms | 44.8 ms |
+
+## How much space will recordings need?
+
+During a rehearsal, measure the total size of one participant's camera, desk and screen files for ten minutes. Multiply by the number of participants and the number of ten-minute periods. For example, 90 MiB per participant over ten minutes gives about 10.5 GiB for 20 people over an hour. This is a worked example. Use your own clip sizes, especially when adding a desk camera.
+
+Allow extra space for delayed uploads, the database, observation images, previous exams and backups. Check the free space on the recording volume before admitting another group.
 
 ## What to check in a rehearsal
 

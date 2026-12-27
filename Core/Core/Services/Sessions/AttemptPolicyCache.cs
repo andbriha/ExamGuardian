@@ -13,13 +13,15 @@ public sealed class AttemptPolicyCache : IDisposable
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 512 });
 
     public async Task<AttemptPolicy?> ReadAsync(AppDbContext db, int id, Guid studentId,
-        string clientId, CancellationToken cancellationToken)
+        string clientId, CancellationToken cancellationToken, bool allowFinished = false)
     {
         var key = (id, studentId, clientId);
         if (cache.TryGetValue(key, out AttemptPolicy? cached)) return cached;
 
-        var source = await db.Sessions
-            .Where(s => s.Id == id && s.StudentId == studentId && s.ActiveClientId == clientId && !s.IsFinished)
+        var query = db.Sessions
+            .Where(s => s.Id == id && s.StudentId == studentId && s.ActiveClientId == clientId);
+        if (!allowFinished) query = query.Where(s => !s.IsFinished);
+        var source = await query
             .Select(s => new { s.ExamSnapshotJson, s.Exam.AllowSpeech, s.Exam.FlagHeadMovement, s.Exam.AllowedObjectsJson })
             .SingleOrDefaultAsync(cancellationToken);
         if (source is null) return null;

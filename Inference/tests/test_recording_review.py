@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,45 @@ from unittest.mock import Mock, patch
 
 import cv2
 
-from core.recording_review import _pending_jobs, inspect_clip, process_job
+from core.recording_review import _pending_jobs, _run_desk, inspect_clip, process_job, run_reviews
+
+
+class ReviewWorkerTests(unittest.IsolatedAsyncioTestCase):
+    @patch("core.config.settings.inference_frame_workers", 4)
+    @patch("core.recording_review.get_context")
+    @patch("core.recording_review.review_loop")
+    async def test_desk_worker_exit_falls_back_to_local_detector(self, review, context):
+        child = context.return_value.Process.return_value
+        child.is_alive.return_value = False
+        detector, busy, stopped = Mock(), Mock(), threading.Event()
+        with self.assertLogs("core.recording_review", level="ERROR"):
+            await _run_desk(stopped, busy, detector)
+        child.join.assert_called_once_with(10)
+        child.close.assert_called_once()
+        review.assert_called_once_with(None, stopped, busy, detector, True)
+
+    @patch("core.config.settings.inference_frame_workers", 1)
+    @patch.dict(os.environ, {"RECORDING_REVIEW_PATH": "test"})
+    @patch("core.recording_review.review_loop")
+    async def test_shutdown_signals_both_local_workers_and_waits_for_exit(self, review):
+        started = [threading.Event(), threading.Event()]
+        finished = [threading.Event(), threading.Event()]
+
+        def run(analyzer, stopped, busy, detector, desk):
+            started[desk].set()
+            if stopped.wait(5):
+                finished[desk].set()
+
+        review.side_effect = run
+        task = asyncio.create_task(run_reviews(Mock(), Mock(), Mock()))
+        try:
+            for event in started:
+                self.assertTrue(await asyncio.to_thread(event.wait, 2))
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertTrue(all(event.is_set() for event in finished))
 
 
 class CameraReviewTests(unittest.TestCase):
@@ -47,12 +86,12 @@ class CameraReviewTests(unittest.TestCase):
         stopped = Mock()
         stopped.is_set.return_value = False
         stopped.wait.return_value = False
-        report = inspect_clip("camera.mp4", 1, analyzer, stopped, live_busy=lambda: True)
+        report = inspect_clip("camera.mp4", 1, analyzer, stopped, review_delay_ms=lambda: 600)
         self.assertEqual(report["status"], "clear")
-        self.assertEqual(stopped.wait.call_count, 10)
+        stopped.wait.assert_called_once_with(.6)
         analyzer.analyze_continuous.assert_called_once()
         stopped.wait.return_value = True
-        self.assertIsNone(inspect_clip("camera.mp4", 1, analyzer, stopped, live_busy=lambda: True))
+        self.assertIsNone(inspect_clip("camera.mp4", 1, analyzer, stopped, review_delay_ms=lambda: 600))
         analyzer.analyze_continuous.assert_called_once()
 
     @patch("core.recording_review.cv2.VideoCapture")
@@ -122,7 +161,18 @@ class CameraReviewTests(unittest.TestCase):
         self.assertEqual(report["status"], "review")
         self.assertEqual(report["intervals"], [{"start": 8, "end": 10, "reason": "cell_phone"}])
 
-    def test_pending_jobs_prioritize_desk_clips_before_face_clips(self):
+    def test_oldest_clip_first_in_each_lane(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for camera in ("", "desk-"):
+                for idx, modified in ((1, 200), (2, 100)):
+                    path = root / f"1-{camera}{idx}.pending"
+                    path.write_text("5")
+                    os.utime(path, (modified, modified))
+                jobs = _pending_jobs(root, desk=bool(camera))
+                self.assertEqual([j.name for j in jobs], [f"1-{camera}2.pending", f"1-{camera}1.pending"])
+
+    def test_pending_jobs_are_partitioned_by_camera(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             cam_old = root / "1-1.pending"
@@ -131,4 +181,5 @@ class CameraReviewTests(unittest.TestCase):
             desk_new.write_text("5")
             os.utime(cam_old, (100, 100))
             os.utime(desk_new, (200, 200))
-            self.assertEqual([p.name for p in _pending_jobs(root)], ["1-desk-1.pending", "1-1.pending"])
+            self.assertEqual(_pending_jobs(root, desk=True), [desk_new])
+            self.assertEqual(_pending_jobs(root, desk=False), [cam_old])
