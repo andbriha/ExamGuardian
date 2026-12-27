@@ -102,7 +102,7 @@ signals:
     void answersSaved(bool success);
     void sessionIdChanged(int sessionId);
     void environmentOverridesChanged(const QStringList &overrides);
-    void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken);
+    void attemptReady(int sessionId, const QString &attemptToken, const QString &evidenceToken, int initialCameraDelay);
     void examScoreReceived(int score, int totalQuestions);
     void extensionPending();
     void extensionGranted();

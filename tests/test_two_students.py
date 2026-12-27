@@ -128,7 +128,9 @@ class ConcurrentStudents(unittest.TestCase):
         # Capacity counters are cumulative across groups. Check missed ticks
         # after verifying the earlier recordings.
         self.assertEqual(missed_ticks, [0] * cohorts, "Camera cadence exceeded available capacity")
-        capacity = call("/health/ready")[1]["capacity"]
+        final_health = call("/health/ready")[1]
+        self.assertFalse(final_health.get("detector_fallback", False), "Detector process failed")
+        capacity = final_health["capacity"]
         for channel in ("analysis", "audio"):
             self.assertEqual(capacity[channel]["rejected"], 0, channel)
 
@@ -202,6 +204,10 @@ class ConcurrentStudents(unittest.TestCase):
         endpoint = urlsplit(AI)
         connections = {}
         last_response = {}
+        # Qt captures five seconds of PCM at a time. Keep the original
+        # alternating one/two-second uploads as the default stress profile.
+        qt_audio = os.environ.get("EXAMGUARDIAN_TEST_QT_AUDIO") == "1"
+        audio_seconds = [5 if qt_audio else i % 2 + 1 for i in range(count)]
         audio_start = [0] * count
         for i in range(count):
             for channel in ("frame", "audio"):
@@ -216,6 +222,11 @@ class ConcurrentStudents(unittest.TestCase):
         self.assertEqual([s for s, _ in starts], [200] * count)
         ids = [attempt["id"] for _, attempt in starts]
         self.assertEqual(len(set(ids)), count)
+        if adaptive:
+            stagger = os.environ.get("INFERENCE_STAGGER_CAMERA_START", "").lower() == "true"
+            next_tick = [attempt.get("initialCameraDelaySeconds", 0) for _, attempt in starts]
+            self.assertEqual(next_tick, [sid % 2 if stagger else 0 for sid in ids])
+            print("initial camera deferrals", sum(next_tick), flush=True)
         self.assertTrue(self.previous.keys().isdisjoint(ids))
         if self.previous:
             old = next(iter(self.previous))
@@ -245,7 +256,7 @@ class ConcurrentStudents(unittest.TestCase):
                         image = early if tick < gap + 3 else late
                 body, mime = file_body(image, "camera.jpg")
             else:
-                body, mime = file_body(bytes(32000 * (i % 2 + 1)), "audio.pcm")
+                body, mime = file_body(bytes(32000 * audio_seconds[i]), "audio.pcm")
             start = time.monotonic()
             try:
                 connection, lock = connections[i, channel]
@@ -264,8 +275,8 @@ class ConcurrentStudents(unittest.TestCase):
                         # An unprocessed chunk breaks continuity. The next window
                         # must never include PCM from before the gap.
                         if status == 429:
-                            audio_start[i] = tick + i % 2 + 1
-                        window_start = max(audio_start[i], tick + i % 2 + 1 - 10)
+                            audio_start[i] = tick + audio_seconds[i]
+                        window_start = max(audio_start[i], tick + audio_seconds[i] - 10)
             except OSError as error:
                 raise RuntimeError(f"{channel} request failed for student {i} at {tick}s") from error
             if status == 429:
@@ -281,7 +292,7 @@ class ConcurrentStudents(unittest.TestCase):
                 self.assertIn(spacing, (1, 2, 3, 4, 6))
             else:
                 self.assertEqual(data["status"], "processed", (i, tick, data))
-                self.assertEqual(data["window_end"], tick + i % 2 + 1)
+                self.assertEqual(data["window_end"], tick + audio_seconds[i])
                 self.assertEqual(data["window_start"], window_start)
                 self.assertNotIn("speech_detected", data)
                 self.assertNotIn("violation", data)
@@ -347,16 +358,23 @@ class ConcurrentStudents(unittest.TestCase):
             timings.append(round((time.monotonic()-start)*1000))
         latencies = []
         pending = {}
+        last_capture = [None] * count
+        max_gap = [0] * count
+        busy_ticks = {}
         skipped = [0] * count
         deferred = [0] * count
         audio, jobs = set(), set()
         rejected = [0] * count
         scheduled = [0] * count
         def collect_frame(i):
-            elapsed, next_tick[i] = pending.pop(i).result()
+            capture, task = pending.pop(i)
+            elapsed, next_tick[i] = task.result()
             if elapsed is None:
                 rejected[i] += 1
             else:
+                previous = last_capture[i]
+                max_gap[i] = max(max_gap[i], capture - previous if previous is not None else capture)
+                last_capture[i] = capture
                 latencies.append(elapsed)
 
         def collect(wait=False):
@@ -375,7 +393,7 @@ class ConcurrentStudents(unittest.TestCase):
                     audio_times.append(elapsed)
                 audio.remove(job)
             for i in list(pending):
-                if wait or pending[i].done():
+                if wait or pending[i][1].done():
                     collect_frame(i)
         for tick in range(2 * duration):
             time.sleep(max(0, begin + tick - time.monotonic()))
@@ -384,7 +402,7 @@ class ConcurrentStudents(unittest.TestCase):
             for i in range(count):
                 if count > 10:
                     time.sleep(max(0, begin + tick + i / count - time.monotonic()))
-                if i in pending and pending[i].done():
+                if i in pending and pending[i][1].done():
                     collect_frame(i)
                 if adaptive and tick < next_tick[i]:
                     deferred[i] += 1
@@ -392,10 +410,12 @@ class ConcurrentStudents(unittest.TestCase):
                     scheduled[i] += 1
                     if i in pending:
                         skipped[i] += 1
+                        busy_ticks[tick] = busy_ticks.get(tick, 0) + 1
                     else:
-                        pending[i] = pool.submit(analyze, i, "frame", tick)
-                if tick % (i % 2 + 1) == 0:
-                    audio.add(pool.submit(analyze, i, "audio", tick))
+                        pending[i] = (tick, pool.submit(analyze, i, "frame", tick))
+                audio_tick = tick - (audio_seconds[i] - 1) if qt_audio else tick
+                if audio_tick >= 0 and audio_tick % audio_seconds[i] == 0:
+                    audio.add(pool.submit(analyze, i, "audio", audio_tick))
                 if tick % 10 == 0:
                     jobs.add(pool.submit(timed, save, saves, i, tick // 10 + 1))
                 if tick in (0, duration):
@@ -415,11 +435,18 @@ class ConcurrentStudents(unittest.TestCase):
             print("intentional deferrals total/min/max", sum(deferred), min(deferred), max(deferred), flush=True)
             self.assertEqual(sum(scheduled) + sum(deferred), 2 * duration * count)
         print("camera ticks skipped total/min/max", sum(skipped), min(skipped), max(skipped), flush=True)
+        if busy_ticks:
+            print("busy by capture second", json.dumps(busy_ticks), flush=True)
+        for i, last in enumerate(last_capture):
+            max_gap[i] = max(max_gap[i], 2 * duration - (last or 0))
+        fairness = sum(accepted) ** 2 / max(1, count * sum(x * x for x in accepted))
         print("live coverage", json.dumps({
             "students": count, "seconds": 2 * duration, "scheduled": sum(scheduled),
             "processed": len(latencies), "deferred": sum(deferred), "busy": sum(skipped),
             "frame429": sum(rejected), "audio429": audio_rejections, "audioProcessed": len(audio_times),
-            "minProcessed": min(accepted), "maxProcessed": max(accepted)}), flush=True)
+            "audioProfile": "qt-5s" if qt_audio else "stress-1s-2s",
+            "minProcessed": min(accepted), "maxProcessed": max(accepted),
+            "maxGapSeconds": max(max_gap), "jainFairness": round(fairness, 4)}), flush=True)
         self.assertEqual(sum(accepted), len(latencies))
         self.assertGreater(min(accepted), 0)
         print("elapsed", round(time.monotonic()-begin, 2), flush=True)

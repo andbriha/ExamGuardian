@@ -2,7 +2,7 @@
 import json
 import time
 from uuid import uuid4
-from core.outbox import connect
+from core.outbox import connect, write
 
 OBJECT_TYPES = frozenset({"cell_phone", "book", "laptop"})
 VIDEO_TYPES = frozenset({
@@ -155,9 +155,7 @@ def observe(
     state_updater=None,
 ):
     # Separate domain keys prevent video from erasing audio/identity histories.
-    with connect() as db:
-        db.execute("CREATE TABLE IF NOT EXISTS episodes (session INTEGER PRIMARY KEY, state TEXT, touched REAL)")
-        db.execute("BEGIN IMMEDIATE")
+    def persist(db):
         row = db.execute("SELECT state FROM episodes WHERE session=?", (session,)).fetchone()
         state = json.loads(row[0]) if row else {}
         if state_updater is not None:
@@ -183,6 +181,7 @@ def observe(
         db.execute("INSERT OR REPLACE INTO episodes VALUES (?,?,?)", (session, json.dumps(state), time.time()))
         db.execute("DELETE FROM episodes WHERE touched<?", (time.time() - 86400,))
         return updates
+    return write(persist)
 
 
 def face_observations(face):

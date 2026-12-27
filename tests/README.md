@@ -77,6 +77,22 @@ foreach ($size in 10, 20, 30, 50) {
 if ($failed) { throw "Classroom checks failed for $($failed -join ', ')" }
 ```
 
+For the multi-process CPU trial use a fresh PowerShell session and run one group at a time.
+
+```powershell
+$env:INFERENCE_FRAME_WORKERS = '4'
+$env:INFERENCE_FRAME_BUDGET_FPS = '30'
+$env:INFERENCE_STAGGER_CAMERA_START = 'true'
+$env:INFERENCE_CPU_THREADS = '2'
+pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 30 -Questions 30 -ChunkSeconds 15 -AdaptiveFrames -QtAudio -QueueLimit 50
+```
+
+Repeat with `-Students 50`. The optional `-QtAudio` sends five seconds of silent PCM per request, as in the Qt exam client. Omit it to stress the same endpoint with alternating one- and two-second batches. The load generator simulates clients over HTTP. It skips admission and uses test patterns. These results do not measure identity accuracy or the cost of a room full of real faces.
+
+The optional `$env:INFERENCE_FRAME_BUDGET_FPS = '30'` asks the server to share a measured total rate across the recently active students. Set it to `'0'` to use only queue feedback. For a separate timing control replace `-AdaptiveFrames` with `-FrameInterval 2`. This staggers simulated clients across alternating seconds from the first sample. The adaptive trial starts every student at the initial rate and applies each response to the next capture. Set `$env:INFERENCE_STAGGER_CAMERA_START = 'false'` to disable the initial delay from Core and the first two-second spacing hint. The harness checks the hint for every attempt. The Qt `continuous_frame_delivery` test covers the first frame and immediate restart.
+
+Read the `live coverage` line before the averages. `minProcessed` and `maxProcessed` count successful frames per student, including participants with no frames. `maxGapSeconds` includes the start and end of the run. A Jain fairness index near 1 means similar counts across students, even if all counts are low. Check missed ticks, refusals and the longest gap separately. Docker's container memory includes the detector processes. The RSS field covers only the API process.
+
 For two groups on the same services, including the desk camera and question timeline, run separately.
 
 ```powershell

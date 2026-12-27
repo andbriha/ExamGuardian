@@ -35,7 +35,7 @@ async def analyze_audio(
             raise HTTPException(400, "Empty PCM payload")
         session = await require_active_session(user_info, session_id, session_token)
         validate_relative_ts(relative_ts, session)
-        async with audio_gate():
+        async with audio_gate(user_info.get("id")):
             result = await run_in_threadpool(
                 process_audio,
                 session_id,

@@ -27,6 +27,24 @@ class DetectorDevice(unittest.TestCase):
         self.detector = module.ObjectDetector
         self.frame = np.zeros((32, 32, 3), np.uint8)
 
+    def test_worker_loss_reuses_parent_for_current_and_later_frames(self):
+        from concurrent.futures.process import BrokenProcessPool
+        from core.video.detection import ParallelDetector
+
+        resources, fallback = Mock(), Mock()
+        with patch("core.video.detection.ProcessPoolExecutor"):
+            detector = ParallelDetector(resources, 2, fallback, 2)
+        pool = resources.enter_context.return_value
+        pool.submit.side_effect = BrokenProcessPool()
+        with self.assertRaises(BrokenProcessPool):
+            detector.warmup(self.frame)
+        with self.assertLogs("core.video.detection", level="ERROR"):
+            self.assertIs(detector.detect(self.frame), fallback.detect.return_value)
+        self.assertTrue(detector.degraded)
+        detector.detect(self.frame)
+        self.assertEqual(fallback.detect.call_count, 2)
+        self.assertEqual(pool.submit.call_count, 2)
+
     def test_default_preserves_automatic_selection(self):
         self.detector().detect(self.frame)
         self.yolo.return_value.assert_called_once_with(self.frame, verbose=False)

@@ -6,6 +6,7 @@ from models.identity_analyzer  import IdentityAnalyzer
 from models.object_detector    import ObjectDetector
 from models.audio_analyzer     import AudioAnalyzer
 from core.config import settings
+from core.capacity import CapacityGate
 
 @lru_cache
 def get_liveness_analyzer() -> LivenessAnalyzer:
@@ -25,11 +26,12 @@ def get_audio_analyzer() -> AudioAnalyzer:
         aggressiveness=settings.vad_aggressiveness,
         threshold_seconds=settings.vad_threshold_seconds,
     )
-# These shared model instances are not independent inference workers. Increasing
-# semaphore counts alone can race model state or multiply GPU memory use.
-from core.capacity import CapacityGate
-_gates = {name: CapacityGate(name, settings.inference_queue_limit, settings.inference_wait_seconds)
-          for name in ("analysis", "verification", "audio")}
+
+
+_gates = {
+    name: CapacityGate(name, settings.inference_queue_limit, settings.inference_wait_seconds, workers)
+    for name, workers in (("analysis", settings.inference_frame_workers), ("audio", 4), ("verification", 1))
+}
 
 
 def capacity_status():
@@ -71,9 +73,13 @@ async def audio_slot(user: dict = Depends(get_current_user)):
         _audio_active.discard(student)
 
 
-def analysis_slot():
-    return _gates["analysis"].slot()
+def first_camera_turn(student):
+    return settings.inference_stagger_camera_start and not _gates["analysis"].served_recently(student)
 
 
-def audio_gate():
-    return _gates["audio"].slot()
+def analysis_slot(student=None):
+    return _gates["analysis"].slot(student)
+
+
+def audio_gate(student=None):
+    return _gates["audio"].slot(student)

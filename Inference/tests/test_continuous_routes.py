@@ -25,6 +25,7 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
         deps = types.ModuleType('api.deps')
         for name in ('get_identity_analyzer','analysis_slot','audio_slot','audio_gate','get_liveness_analyzer','get_object_detector','get_audio_analyzer'):
             setattr(deps,name,lambda: None)
+        deps.first_camera_turn = lambda student: False
         models = {}
         for module, name in [('liveness_analyzer','LivenessAnalyzer'),('object_detector','ObjectDetector')]:
             stub=types.ModuleType('models.'+module); setattr(stub,name,type(name,(),{})); models['models.'+module]=stub
@@ -55,6 +56,26 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             self.gate.pending = waiting
             result = await self.frame_at(tick)
             self.assertEqual(result["next_frame_interval_seconds"], spacing)
+
+    async def test_parallel_spacing_reacts_before_the_queue_fills(self):
+        spacing = self.frame.recommended_frame_interval
+        self.assertEqual([spacing(n, 50, 4) for n in (0, 3, 4, 23, 24, 40, 56, 0)],
+                         [1, 1, 2, 2, 3, 4, 6, 1])
+
+    async def test_stagger_delays_second_frame_even_with_an_empty_queue(self):
+        with patch.object(self.frame, "first_camera_turn", side_effect=[True, False]):
+            self.assertEqual((await self.frame_at(0))["next_frame_interval_seconds"], 2)
+            self.assertEqual((await self.frame_at(2))["next_frame_interval_seconds"], 1)
+
+    async def test_classroom_budget_tracks_unique_students_and_recovers(self):
+        with patch.object(self.frame.settings, "inference_frame_budget_fps", 2):
+            with patch("core.capacity.monotonic", return_value=5):
+                for name, expected in (("a", 1), ("b", 1), ("a", 1), ("c", 2), ("d", 2), ("e", 3)):
+                    async with self.gate.slot(name):
+                        self.assertEqual(self.frame.camera_interval(self.gate), expected)
+            with patch("core.capacity.monotonic", return_value=14):
+                async with self.gate.slot("a"):
+                    self.assertEqual(self.frame.camera_interval(self.gate), 1)
 
     def rows(self):
         with outbox.connect() as db:

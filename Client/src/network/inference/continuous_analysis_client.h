@@ -15,6 +15,7 @@ public:
     bool gazeEnabled = false;
     void calibrationFrame(const QImage &image, int examId, int ticket);
     void setSessionId(int sessionId);
+    void setInitialCameraDelay(int seconds) { m_deferFirstFrame = seconds == 1; }
     void startContinuousAnalysis();
     void stopContinuousAnalysis();
     void sendAudioForAnalysis(const QByteArray &pcm, int relativeSeconds);
@@ -34,6 +35,7 @@ private:
     QQueue<QPair<QByteArray, int>> m_audioQueue;
     quint64 m_analysisEpoch = 0;
     bool m_analysisActive = false;
+    bool m_deferFirstFrame = false;
     int m_sessionId = 0;
     void postFrame(const QByteArray &imageBytes, int relativeSec, quint64 tick);
     bool m_encodingFrame = false;

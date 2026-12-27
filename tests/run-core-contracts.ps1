@@ -3,7 +3,7 @@ param([switch]$RestartCore, [switch]$NativeOnly, [switch]$DevelopmentTools, [swi
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$QtAudio, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
       [ValidateRange(1024,65535)][int]$ApiPort=55111, [ValidateRange(1024,65535)][int]$AiPort=55112,
       [ValidateRange(1024,65535)][int]$NativeHttpsPort=55113)
 $ErrorActionPreference='Stop'
@@ -30,6 +30,9 @@ if ($PaperActivity) {
     $Students = 2
     $DeskCamera = $true
     $Questions = [Math]::Max(3, $Questions)
+}
+if ($QtAudio -and (!($Students -or $TwoStudents) -or $RestartInference -or $ChunkSeconds % 5 -ne 0)) {
+    throw 'Use -QtAudio with a classroom test and a multiple of five seconds per chunk.'
 }
 if ($AdaptiveFrames -and ($FrameInterval -ne 1 -or $FaceTransitions -or $RestartInference -or !($Students -or $TwoStudents))) {
     throw 'Use -AdaptiveFrames with a classroom test and no fixed interval or scripted face transitions.'
@@ -59,6 +62,7 @@ $api="examguardian-contract-api-$suffix"
 $ai="examguardian-contract-ai-$suffix"
 $images="examguardian-contract-images-$suffix"
 $recordings="examguardian-contract-recordings-$suffix"
+$stateVolume="examguardian-contract-state-$suffix"
 $pgData = "examguardian-contract-pgdata-$suffix"
 $dbStorage = if ($RestartCore) { @('-v', "${pgData}:/var/lib/postgresql/data") } else { @('--tmpfs', '/var/lib/postgresql/data') }
 $media=Join-Path ([IO.Path]::GetTempPath()) "examguardian-contract-$suffix"
@@ -87,6 +91,9 @@ try {
     if ($TwoStudents) {
         docker volume inspect $WeightsVolume | Out-Null
         Check-Exit 'Existing DeepFace model cache'
+        if ($env:INFERENCE_STAGGER_CAMERA_START -eq 'true') {
+            $apiSettings += @('-e', 'AiService__StaggerCameraStart=true')
+        }
         $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
         $apiSettings += @('-v', "${recordings}:/app/ExamVideos", '-e', 'RECORDING_REVIEW=1')
     }
@@ -138,8 +145,8 @@ try {
         }
         if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
         if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
-        docker run -d --name $ai --network $network -p "127.0.0.1:${AiPort}:8000" @mounts @aiSettings -e INFERENCE_CPU_THREADS `
-            -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
+        docker run -d --name $ai --pids-limit 256 --network $network -p "127.0.0.1:${AiPort}:8000" @mounts @aiSettings -e OMP_WAIT_POLICY=PASSIVE -e OPENBLAS_NUM_THREADS=1 -e INFERENCE_CPU_THREADS -e INFERENCE_FRAME_WORKERS -e INFERENCE_FRAME_BUDGET_FPS -e INFERENCE_STAGGER_CAMERA_START `
+            -v "${stateVolume}:/app/state" -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
             -e INFERENCE_IMAGES_PATH=/app/images -e "AI_API_KEY=$aiKey" `
             -e "JWT__ISSUER=$jwtIssuer" -e "JWT__AUDIENCE=$jwtAudience" $AiImage | Out-Null
         Check-Exit 'Test Inference'
@@ -160,6 +167,7 @@ try {
         $env:EXAMGUARDIAN_TEST_QUESTIONS="$Questions"
         $env:EXAMGUARDIAN_TEST_COOLDOWN="$CooldownSeconds"
         $env:EXAMGUARDIAN_TEST_COHORTS="$Cohorts"
+        $env:EXAMGUARDIAN_TEST_QT_AUDIO=[int]$QtAudio.IsPresent
         $env:EXAMGUARDIAN_TEST_ADAPTIVE_FRAMES=[int]$AdaptiveFrames.IsPresent
         $env:EXAMGUARDIAN_TEST_FRAME_INTERVAL="$FrameInterval"
         $env:EXAMGUARDIAN_TEST_FACE_TRANSITIONS=[int]$FaceTransitions.IsPresent
@@ -191,7 +199,7 @@ try {
         if ($TwoStudents) { docker rm --force $ai 2>$null | Out-Null }
         docker rm --force $api $db 2>$null | Out-Null
         if ($RestartCore) { docker volume rm $pgData 2>$null | Out-Null }
-        if ($TwoStudents) { docker volume rm $images $recordings 2>$null | Out-Null }
+        if ($TwoStudents) { docker volume rm $images $recordings $stateVolume 2>$null | Out-Null }
         docker network rm $network 2>$null | Out-Null
         if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
             foreach ($file in 'ca.pem', 'server.pem', 'server.key') {

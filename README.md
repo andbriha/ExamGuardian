@@ -19,7 +19,7 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 
 ## How many students can take an exam together?
 
-In a short synthetic CPU test, **15 simulated students** took the exam at the same time with full camera sampling, and six groups of 15 ran back to back without a restart. **Those synthetic frames contained no human faces**, so periodic identity matching and speech transcription did not load the CPU. Capacity with real participants depends on equipment, recording settings and network; adaptive sampling (`1–6 s`) and 960 px frame caps reduce load, but a real-camera rehearsal is still required before graded use.
+**30 simulated students** completed a short exam on one CPU host with four detector workers. Each had 29–30 live camera samples in 30 seconds. At **50**, staggered uploads gave each participant 15 checks in 30 seconds on an idle host. Other workloads on the same computer caused gaps. The tests used synthetic camera frames and silence. Face matching, speech, recording settings and campus Wi-Fi can all change capacity. Rehearse with real devices before a graded exam.
 
 [See the test results](#classroom-test-results) · [See how interruptions are handled](#what-if-something-goes-wrong)
 
@@ -72,15 +72,15 @@ The launcher prints the local URLs. Wait for the API and AI service to be ready 
 
 ## Classroom test results
 
-The table covers face and screen recordings.
+The table covers face and screen recordings. The 10–20 student trials used an earlier single-worker configuration. The last two used four CPU workers and adaptive sampling.
 
 | Students at once | What we observed |
 |---|---|
 | 10 | In a one-minute run, all 40 camera and screen clips matched the originals. One arrived after a retry. |
 | 15 | In 30 seconds, the system processed all 450 scheduled camera frames. The test also verified 1,500 answers and 60 clips. |
 | 20 | At the same camera rate, the system processed 547 of 600 frames. All 80 clips arrived, but live monitoring missed 53 samples. |
-| 30 | In a separate adaptive test, all 900 answers and 120 clips were verified. Live analysis processed 386 of 435 scheduled frames. |
-| 50 | The overload test verified all 1,500 answers and 200 clips. Live analysis processed only 240 of 797 scheduled frames and missed an expected alert. |
+| 30 | With four CPU workers and five-second audio batches, all 874 scheduled frames, 900 answers and 120 clips were verified. Each participant had 29–30 frames in 30 seconds. |
+| 50 | With [staggered starts](web-site/reference/performance.md#sharing-a-measured-frame-rate), two runs each verified all 750 scheduled frames, 1,500 answers and 200 clips. With queue feedback alone, clients missed 47 of 953 scheduled frames. |
 
 **With a second camera**, 15 simulated students sent 450 live face frames and 90 clips across the face, desk and screen views. All arrived. After the last upload, the test took another 16.68 seconds to finish checking the recordings and analysis. [Compare groups of 5, 10 and 15](web-site/reference/desk-camera.md#classroom-load-with-three-recordings).
 

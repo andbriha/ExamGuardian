@@ -34,6 +34,8 @@ import json, os, pathlib, urllib.request
 with urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=5) as response:
     health = json.load(response)
 report = {name: health[name] for name in ("ready", "delivery", "capacity", "degraded")}
+if "detector_fallback" in health:
+    report["detector_fallback"] = health["detector_fallback"]
 if os.getenv("RECORDING_REVIEW_PATH"):
     queue = pathlib.Path(os.environ["INFERENCE_IMAGES_PATH"]) / "recording-review"
     report["unfinishedReviews"] = sum(1 for _ in queue.glob("*.pending"))

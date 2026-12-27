@@ -64,3 +64,54 @@ class Capacity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gate.snapshot()["admitted"], 513)
         self.assertEqual(len(gate.wait_ms), 512)
         self.assertEqual(len(gate.occupied_ms), 512)
+
+    async def test_longest_unserved_student_precedes_repeat_request(self):
+        gate = CapacityGate("analysis", workers=2)
+        order = []
+
+        async def request(student):
+            async with gate.slot(student):
+                order.append(student)
+
+        async with gate.slot("first"), gate.slot("second"):
+            tasks = []
+            for student in ("first", "new", "another"):
+                tasks.append(asyncio.create_task(request(student)))
+                await asyncio.sleep(0)
+            self.assertEqual(gate.pending, 3)
+        await asyncio.gather(*tasks)
+        self.assertEqual(order, ["new", "another", "first"])
+        self.assertEqual(gate.active, 0)
+
+    async def test_cancel_during_handoff_transfers_reserved_worker(self):
+        gate = CapacityGate("audio")
+        async def run():
+            async with gate.slot("waiting"):
+                return True
+
+        async with gate.slot():
+            first = asyncio.create_task(run())
+            second = asyncio.create_task(run())
+            await asyncio.sleep(0)
+        first.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await first
+        self.assertTrue(await asyncio.wait_for(second, .5))
+        self.assertEqual(gate.pending, 0)
+        self.assertEqual(gate.active, 0)
+
+    async def test_recent_service_is_per_student(self):
+        gate = CapacityGate("analysis")
+        self.assertFalse(gate.served_recently("a"))
+        async with gate.slot("a"):
+            self.assertTrue(gate.served_recently("a"))
+            self.assertFalse(gate.served_recently("b"))
+        self.assertTrue(gate.served_recently("a"))
+
+    async def test_turn_history_is_bounded_and_private(self):
+        gate = CapacityGate("analysis")
+        for i in range(600):
+            async with gate.slot(f"user-{i}"):
+                pass
+        self.assertEqual(len(gate._last_turn), 512)
+        self.assertNotIn("user-", str(gate.snapshot()))

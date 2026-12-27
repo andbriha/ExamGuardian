@@ -4,6 +4,7 @@ from api.auth import close_auth_clients
 from core.model_integrity import verify_weights
 import asyncio
 from core.video.runtime import FrameRuntime
+from core.config import settings
 from contextlib import suppress
 from core.outbox import delivery_loop, status
 from core.recording_review import run_reviews
@@ -17,11 +18,11 @@ from models.phoneme_analyzer import get_phoneme_analyzer
 from fastapi.concurrency import run_in_threadpool
 
 logging.basicConfig(level=logging.INFO)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     verify_weights()
-    # Прогрів усіх моделей до першого запиту
     liveness = get_liveness_analyzer()
     get_identity_analyzer()
     detector = get_object_detector()
@@ -31,9 +32,10 @@ async def lifespan(app: FastAPI):
     app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
 
     try:
-        with FrameRuntime() as runtime:
+        with FrameRuntime(settings.inference_frame_workers) as runtime:
             await runtime.warmup(liveness, detector)
-            app.state.model_hashes=verify_weights(require_all=True)
+            app.state.frame_runtime = runtime
+            app.state.model_hashes = verify_weights(require_all=True)
             worker = asyncio.create_task(delivery_loop())
             reviews = asyncio.create_task(run_reviews(liveness, live_busy, detector))
             try:
@@ -70,6 +72,8 @@ async def root():
 @app.get("/health/ready")
 async def ready():
     delivery = await asyncio.to_thread(status)
-    return {"ready": True, "delivery": delivery, "degraded": delivery["failed"]>0,
+    fallback = app.state.frame_runtime.degraded
+    return {"ready": True, "delivery": delivery, "degraded": delivery["failed"] > 0 or fallback,
+            "detector_fallback": fallback,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "capacity": capacity_status()}

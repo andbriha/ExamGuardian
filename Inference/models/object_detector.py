@@ -33,6 +33,17 @@ class ObjectDetector:
         self._model = YOLO(self.MODEL_NAME)  # завантажить автоматично
         logger.info("[ObjectDetector] YOLOv8n loaded.")
 
+    @property
+    def on_cpu(self):
+        return self._model.predictor.device.type == "cpu"
+
+    def optimize_cpu(self, threads):
+        import torch
+        torch.set_num_threads(threads)
+        cv2.setNumThreads(1)
+        if self.on_cpu:
+            self._model.model.to(memory_format=torch.channels_last)
+
     def detect(self, image_bytes: bytes | np.ndarray) -> dict:
         img = image_bytes if isinstance(image_bytes, np.ndarray) else cv2.imdecode(
             np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)

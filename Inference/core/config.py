@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     vad_aggressiveness:    int   = 2
     vad_threshold_seconds: float = 3.0
     ai_api_key: str = ""
+    inference_stagger_camera_start: bool = False
+    inference_frame_budget_fps: int = Field(default=0, ge=0, le=512)
+    inference_frame_workers: int = Field(default=1, ge=1, le=4)
     inference_queue_limit: int = Field(default=16, ge=1, le=256)
     inference_wait_seconds: float = Field(default=5, gt=0, le=30)
     login_session_cache_seconds: float = Field(default=10.0, ge=0, le=60)

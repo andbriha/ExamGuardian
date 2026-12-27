@@ -12,6 +12,49 @@ For a separate deployment and benchmark on accelerated hardware, see [optional G
 
 ## Adaptive classroom load
 
+### Four CPU workers
+
+A 16-logical-CPU Docker host with 7.57 GiB available to Docker ran one 30-second trial per row. The [runner](../../tests/README.md#classroom-capacity) starts disposable Core, PostgreSQL and Inference containers. Set `INFERENCE_FRAME_WORKERS=4` and `INFERENCE_CPU_THREADS=2`. Use `-QueueLimit 50 -AdaptiveFrames -Questions 30 -ChunkSeconds 15`. Add `-QtAudio` for five-second PCM batches. Without this switch the test alternates one- and two-second batches across students.
+
+| Students | Audio batch | Processed / scheduled | Busy | Min–max per student | Longest gap | Jain index | Frame p95 | Audio p95 |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 5 s | 874 / 874 | 0 | 29–30 | 2 s | 0.9999 | 249 ms | 79 ms |
+| 50 | 5 s | 906 / 953 | 47 | 17–20 | 3 s | 0.9983 | 1,012 ms | 621 ms |
+| 30 | 1–2 s | 846 / 868 | 22 | 28–29 | 2 s | 0.9998 | 400 ms | 472 ms |
+| 50 | 1–2 s | 813 / 994 | 181 | 14–19 | 4 s | 0.9937 | 1,740 ms | 1,912 ms |
+
+Only the 30-person trial with five-second audio passed every assertion. All four trials had zero HTTP 429s and verified all answers, clips, previews and missing-face events. The other three failed on busy ticks. The Jain index measures how evenly successful frames are distributed. An index close to 1 can coexist with poor coverage. Check the minimum and longest gap first.
+
+At 50 students under the original audio stress profile, the earlier configuration processed 240 frames and the least observed student had two. The new profile processed 813 frames with a minimum of 14. This comparison changes the queue limit as well as the execution model. It does not attribute the speedup to a single change. Docker sampled about 2.1 GiB for the Inference container with four detector processes. The API process RSS alone excludes them.
+
+The fixtures use test patterns, silence, simulated HTTP clients and a temporary PostgreSQL data directory in memory. They bypass admission. An independent comparison on 92 local images and video frames gave identical YOLO classes, person counts, returned boxes and confidence scores between the single predictor and the parallel CPU path. This comparison checks implementation consistency. It cannot establish accuracy on a classroom or detect events between samples.
+
+### Sharing a measured frame rate
+
+The optional `INFERENCE_FRAME_BUDGET_FPS=30` setting tells the server to suggest a two-second interval when 31–60 distinct students have used the analysis queue in the last eight seconds. Queue pressure can increase the delay. Two runs of the 50-student Qt audio profile processed 752 and 753 frames. Every participant had 15–16 samples. Both runs missed busy ticks (38 and 48) only in the first two seconds, when the harness also uploads the first video chunks. Neither had server refusals.
+
+The separate `INFERENCE_STAGGER_CAMERA_START=true` switch lets Core ask updated Qt clients with odd attempt IDs to defer the first live frame by one tick. It leaves local recording and the exam clock unchanged. Old clients ignore the hint. The eight-second count is based on admitted requests, so this is a pacing hint, not a guaranteed throughput limit.
+
+When staggering is enabled, Inference also suggests at least two seconds after the first sample. With the complete profile in [the runner instructions](../../tests/README.md#classroom-capacity), an idle-host trial handled 750 of 750 scheduled frames, all 300 audio batches, 1,500 answers and 200 clips. The first 25 students sent a frame immediately and the remaining 25 waited one tick. All 50 had exactly 15 frames. Frame p95 was 620 ms, audio p95 was 374 ms and answer-save p95 was 133 ms. While compiling the Qt application on the same host, another trial still processed 750 frames but missed 92 ticks and had gaps of up to three seconds. Keep build jobs off the exam host.
+
+| Students | Scheduled | Processed | Per student | Busy ticks | Longest gap | Frame p95 | Audio p95 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 829 | 829 | 27–29 | 0 | 2 s | 221 ms | 73 ms |
+| 50, first run | 750 | 750 | 15 | 0 | 2 s | 620 ms | 374 ms |
+| 50, repeat | 750 | 750 | 15 | 0 | 2 s | 666 ms | 597 ms |
+
+All three idle-host checks passed with the same settings. Each checked the complete set of answers, recordings and missing-face observations. The two-second spacing intentionally trades temporal detail for more predictable coverage. A phone visible for less than the gap can escape live analysis.
+
+### Fixed two-second comparison
+
+With `-FrameInterval 2` instead of `-AdaptiveFrames`, the 50 simulated students started on alternating seconds. Each received exactly 15 processed frames. All 750 arrived with a p95 of 394 ms. The test verified all 300 audio uploads, 1,500 answers and 200 clips. A fixed schedule can miss brief events between frames. Starting every client simultaneously may give a different result.
+
+### Face disappearance and return
+
+A separate four-worker trial used `-Students 30 -Questions 30 -ChunkSeconds 15 -FaceTransitions -QtAudio -QueueLimit 50` in place of adaptive sampling. Each simulated camera showed a sample portrait on a distinct background, removed it for five seconds and brought it back. The service processed 900 of 900 frames. The test verified one missing-face episode per participant, the capture timestamp, the full-size evidence image and closure after the face returned. Frame p95 was 522 ms. No student identity comparison was tested.
+
+### Single-worker baseline
+
 **Start with a small rehearsal.** A group of 20 passed this short adaptive run. At 30, requests began to queue for longer than a second and some were refused. At 50, a student with no face visible did not generate the expected live observation. All four groups retained their answers and recordings. A quiet monitor can still mean poor coverage.
 
 ### What reached the teacher
