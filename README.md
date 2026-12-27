@@ -19,7 +19,7 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 
 ## How many students can take an exam together?
 
-**30 simulated students** completed a short exam on one CPU host with four detector workers. Each had 29–30 live camera samples in 30 seconds. At **50**, staggered uploads gave each participant 15 checks in 30 seconds on an idle host. Other workloads on the same computer caused gaps. The tests used synthetic camera frames and silence. Face matching, speech, recording settings and campus Wi-Fi can all change capacity. Rehearse with real devices before a graded exam.
+**Rehearse before relying on live alerts.** With 30 simulated students on one CPU host, all 900 answers and 900 video files arrived during a ten-minute test and its final upload. The teacher received 79 of 88 scripted absence alerts. At 50 students, one participant went 44 seconds before the first usable camera sample. [Compare both runs with faces, speech and two cameras](web-site/reference/performance.md#ten-minutes-with-faces-speech-and-two-cameras).
 
 [See the test results](#classroom-test-results) · [See how interruptions are handled](#what-if-something-goes-wrong)
 
@@ -72,7 +72,7 @@ The launcher prints the local URLs. Wait for the API and AI service to be ready 
 
 ## Classroom test results
 
-The table covers face and screen recordings. The 10–20 student trials used an earlier single-worker configuration. The last two used four CPU workers and adaptive sampling.
+The table covers shorter trials with face and screen recordings, synthetic frames and silent audio. The 10–20 student trials used an earlier single-worker configuration. The last two used four CPU workers and adaptive sampling.
 
 | Students at once | What we observed |
 |---|---|

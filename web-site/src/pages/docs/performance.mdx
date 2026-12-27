@@ -5,11 +5,38 @@ title: "Classroom capacity & load results"
 
 # How many students can take an exam together?
 
-**Fifty simulated students each received one camera check every two seconds in a short trial.** On the same computer, starting every client together or running a build during the exam caused missed samples. Check the least observed participant before deciding how many students to admit.
+**Plan for the busiest minute.** In a ten-minute exam with 30 simulated students, every answer and recording arrived. The teacher still missed all nine scripted absences in the first minute. With 50 students the longest gap between the start and a usable camera sample reached 44 seconds.
 
-These simulations use camera patterns without faces and silent audio. Admission, face matching, speech transcription and real networks can change the result. For other workloads see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
+## What changes with faces, speech and two cameras?
+
+The server used four CPU workers on a Ryzen 7 7735HS. Each seat sent live face images, audio, answers and one-minute recordings of the face, desk and screen. During the exam the server compared faces against reference photos. It analyzed desk footage from the recordings. The script used two people and a repeated speech sample at two volumes. It simulated the clients and the screen. It skipped the admission challenge.
+
+A second person in a frame can trigger both face and object detectors. The counts below give credit once per scripted event. They show what a teacher could find in the session journal. Repeated clips cannot predict accuracy across different people.
+
+| Teacher view | 30 seats | 50 seats |
+|---|---:|---:|
+| Saved answers verified | 900/900 | 1,500/1,500 |
+| Video files verified | 900/900 | 1,500/1,500 |
+| Absence detected | 79/88 | 51/146 |
+| Second person detected | 87/88 | 55/145 |
+| Phone detected in the front view | 31/37 | 34/62 |
+| Speech detected | 151/151 | 251/251 |
+| Longest gap between sampled images | 19 s | 44 s |
+| Camera clips still awaiting review about 90 s later | 553/600 | 962/1,000 |
+
+**Both groups missed visual events.** The 50-seat test missed all 34 scripted visual events during the first minute. Even after startup, a student could leave the frame for ten seconds without enough sampled images to trigger an alert. Neither group triggered a speech alert for the keyboard or cough examples.
+
+**A file can arrive and still leave a gap.** At 50 seats the test client recorded exactly ten minutes, then waited almost six seconds for AI responses before submitting. Core correctly marked all 50 attempts as partial. In a two-minute repeat the client submitted at the recording boundary. All 50 attempts reported delivered with the same three-second tolerance. Some final camera and audio requests still failed around submission.
+
+The AI container peaked at about 3.21 GiB for 30 seats and 2.77 GiB for 50 in Docker samples. File caching differed between runs. The server timed out waiting for live analysis in both groups. Extra RAM alone would not resolve that wait.
+
+**What to do in a rehearsal.** Start the whole class together. Have several volunteers step out of view during the first minute and again later. Check the original footage alongside the alerts. A teacher can review a missed moment in a saved video. Automatic review of the front recording checks faces and image quality. Only the desk recording gets an automatic phone check after upload.
+
+For more examples see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
 
 ## What worked for 50 students?
+
+The following short trials used camera patterns without faces and silent audio. They did not exercise periodic face matching.
 
 On an idle host, Core delayed the first live upload for 25 of 50 participants by one second. Inference then shared a target of 30 frames per second across the class. Every student received 15 checks over 30 seconds. The server processed 750 of 750 scheduled frames and all 300 audio batches. All 1,500 answers and 200 video clips were verified. The longest gap was two seconds.
 

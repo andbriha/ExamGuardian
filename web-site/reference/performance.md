@@ -6,9 +6,131 @@ These are recorded experiments from different stages of development. Each sectio
 
 **Reading the tables.** A p95 of 176 ms means 95% of measured requests finished within 176 ms. HTTP 429 means the service refused a request under load. A skipped tick means the client missed a scheduled sample before sending it. Both reduce live coverage even if every MP4 arrives.
 
-The main classroom benchmark uses face and screen recordings. For a paper exam, start with the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
+Start with the [ten-minute two-camera replays](#ten-minutes-with-faces-speech-and-two-cameras). Compare smaller cohorts in the [three-stream classroom test](desk-camera.md#classroom-load-with-three-recordings). It runs live requests alongside recorded face and desk analysis. The separate [phone detection comparison](desk-camera.md#cpu-model-comparison) measures how often the detector locates a phone in a photograph.
 
 For a separate deployment and benchmark on accelerated hardware, see [optional GPU hosting](gpu-hosting.md).
+
+## Ten minutes with faces, speech and two cameras
+
+**Both groups failed the live coverage and recording review checks.** All expected answers and video files were retrievable. The 50-seat run also failed the recording duration check.
+
+Each group below had one real-time Docker run on an AMD Ryzen 7 7735HS with 16 logical CPUs and 7.57 GiB available to Docker. The services used the CPU, four frame workers, two PyTorch threads, a queue limit of 50, a shared target of 30 frames/s and staggered camera starts. The HTTP driver ran on the same machine. Each cohort started with fresh services and a disposable PostgreSQL database. See [how to run the replay](../../tests/README.md#longer-replay-with-both-cameras-and-audio).
+
+Each participant submitted a 30-answer snapshot every ten seconds and finished after ten minutes. The answer map stayed constant across revisions. Participants alternated between two known scores. The driver compared the teacher's saved answers and the submit result with the expected values. It also downloaded and checked the digest and ordering of every minute of face, desk and simulated screen video. Each file had a unique participant and minute marker.
+
+Live analysis used one outstanding camera request per seat, server pacing and five-second PCM batches. The desk camera was analyzed from recordings. The script repeated two face videos and one recorded speech sample at two volumes. The remaining audio included typing, a cough and silence. The camera alternated between a single face, a ten-second absence, ten seconds with two people and an eight-second phone composite. The desk showed paper, writing, shadow or a phone composite. The screen showed a test pattern.
+
+The driver created fixture admission proofs and separate reference files. Periodic face comparisons ran during the exam. This excludes the lobby, speech transcription, physical Qt clients, browser rendering and campus network conditions. The tests measure repetition under load. They cannot estimate recognition accuracy across different people, camera positions or languages.
+
+### Submission and live sampling
+
+| Measure | 30 seats | 50 seats |
+|---|---:|---:|
+| Answers verified | 900 | 1500 |
+| Clips downloaded and verified | 900 | 1500 |
+| Audio batches processed | 3600 | 6000 |
+| Face frames processed | 12323 | 8907 |
+| Frames per seat | 400–420 | 175–182 |
+| Longest camera gap, s | 19 | 44 |
+| Skipped camera ticks while busy | 3123 | 16195 |
+| Camera request timeouts (HTTP 429) | 55 | 482 |
+| Peak queue length, limit 50 | 26 | 46 |
+| Face frame p95, ms | 2202 | 4445 |
+| Audio batch p95, ms | 192 | 1316 |
+| Answer save p95, ms | 509 | 2005 |
+| Clip upload p95 before submission, ms | 2401 | 4830 |
+
+**Why all 50 attempts showed partial recordings.** The original driver stopped recording at 600 seconds but waited for the last live AI responses before submitting. PostgreSQL showed attempts lasting 605.77–605.96 seconds. All 1,500 files matched. [Core's coverage check](../../Core/Core/Services/Recordings/RecordingCoverage.cs) correctly detected a gap beyond the three-second tolerance. All 30 attempts in the smaller run showed delivered. The updated replay submits at the recording boundary and collects the outstanding AI responses afterwards. The [Qt submission path](../../Client/src/viewmodels/exam_viewmodel.cpp) already gives submission high priority. This was a driver issue. These HTTP runs do not establish how a physical Qt client behaves at submission.
+
+Frame counts use the capture timestamp, including responses that finished later. Busy ticks are skipped locally because the prior request is still in flight. The server can also deliberately defer a sample. Neither category is an HTTP refusal. Latencies cover successful requests only.
+
+| Minute | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 30 seats | 760 | 1049 | 1269 | 1292 | 1386 | 1336 | 1407 | 1391 | 1256 | 1177 |
+| 50 seats | 327 | 659 | 1050 | 966 | 941 | 913 | 964 | 976 | 1019 | 1092 |
+
+### Memory and CPU during the ten minutes
+
+| Measure | 30 seats | 50 seats |
+|---|---:|---:|
+| Inference memory, peak MiB | 3290 | 2841 |
+| Core memory, peak MiB | 602 | 445 |
+| PostgreSQL memory, peak MiB | 183 | 213 |
+| Inference mean CPU, cores | 4.25 | 4.22 |
+| Inference anonymous memory, MiB | 2485 → 2583 → 2619 → 2636 → 2656 | 2535 → 2651 → 2667 → 2671 → 2697 |
+
+Docker was sampled about every 15 seconds. Peaks exclude final uploads and the separate download pass. The last row shows median anonymous memory in successive two-minute windows, measured from the Inference cgroup. File-backed pages varied between runs. The lower Docker reading for 50 seats does not imply that adding seats saves memory. Neither run recorded an Inference OOM kill. Ten minutes cannot establish stability over a full exam or successive classes. During the separate bulk download check, Core reached 1.62 GiB and 1.74 GiB respectively in sampled Docker output. That phase fetched every file with four parallel readers and is different from a single teacher viewing a clip.
+
+### Teacher-visible live observations
+
+| Measure | 30 seats | 50 seats |
+|---|---:|---:|
+| Empty seat | 79/88 | 51/146 |
+| Second person | 87/88 | 55/145 |
+| Phone in front view | 31/37 | 34/62 |
+| Speech | 151/151 | 251/251 |
+| Visual events only | 197/213 | 140/353 |
+| Visual misses with too few samples | 13 | 213 |
+| False-positive minutes across the four types | 0 | 0 |
+
+During minute one the 30-seat run missed all nine absences. The 50-seat run missed all 34 scripted visual events that minute. At 50, all 213 missed visual windows across the exam contained fewer processed frames than required by the event rules. Speech was flagged in both volume settings. None of the 149 and 249 negative audio minutes respectively produced a voice alert. The exercise did not test transcription or speaker identification.
+
+### Periodic identity checks
+
+| Measure | 30 seats | 50 seats |
+|---|---:|---:|
+| Seats with at least one match | 30 | 50 |
+| Fewest matches per seat | 10 | 6 |
+| Face comparisons | 440 | 933 |
+| Matches | 333 | 374 |
+| Inconclusive | 107 | 559 |
+| Mismatches | 0 | 0 |
+
+An inconclusive check is an attempted comparison with neither a match nor a mismatch. The pipeline can retry. Each participant had a matching reference. These runs do not test identity substitution.
+
+### Recorded review progress
+
+| Measure | 30 seats | 50 seats |
+|---|---:|---:|
+| Pending at final upload | 574 | 982 |
+| Seconds to checkpoint | 93 | 91 |
+| Face clips pending at checkpoint | 294 | 500 |
+| Desk clips pending at checkpoint | 259 | 462 |
+| Total pending at checkpoint | 553 | 962 |
+| Desk phone flags among reviewed phone clips | 11/11 | 10/10 |
+| Completed face reviews at read time | 6 | 0 |
+| Completed desk reviews at read time | 42 | 39 |
+
+The checkpoint starts after delivery finalization and the identity snapshot. The teacher API reads clip lists in batches during the download pass. Those later totals may include jobs completed since the checkpoint.
+
+### Why a recording can arrive before its analysis
+
+A live phone alert needs at least three detections. A face alert normally needs four. If too few images land in the event window, the detector cannot meet the threshold. A score counts one event when its episode starts inside the scripted interval. Extra-person and multiple-face alerts for the same incident count once. A voice episode is timed by its first triggered window, allowing up to five seconds after the ten-second sound ends. A false-positive minute has an alert of a given type with no scripted event of that type that minute. A missed alert is missing information.
+
+The first checks for many participants coincide. [Identity comparison](../../Inference/models/identity_analyzer.py) holds one shared lock while [the frame pipeline](../../Inference/core/video/pipeline.py) waits for a result. Several frame workers can therefore be occupied by one serialized operation. In both trials the queue limit exceeded the peak waiting count. The five-second wait expired. Increasing queue length alone would not prevent these refusals. The tests did not isolate the cost of each model.
+
+[Recording review](../../Inference/core/recording_review.py) processes one clip at a time. It checks desk clips first within a batch and yields for up to 250 ms per sample while live work is waiting. Each minute adds two one-minute camera clips per student. Screen files are verified separately. Delivery confirms that a teacher can retrieve a file. Unfinished review means the teacher may still need to watch it manually.
+
+### Controls after correcting the submission clock
+
+In a four-minute, two-seat control all 60 answers and 24 files matched. Both attempts reported delivered. All nine scripted live events were visible, including one phone in the front view. The review queue was empty at the 16-second checkpoint. Both desk phone clips were flagged and the writing loops produced 24 change markers, with none on the clean or shadow controls. Three camera ticks were skipped while a prior request was busy. The strict test reports that loss even though it caught every scripted event.
+
+A separate two-minute repeat with 50 seats verified 1,500 answers and all 300 files. All 50 attempts reported delivered. PostgreSQL measured 120.16–120.53 seconds for 120 seconds of footage. This repeat checks the submission fix only. It does not replace the ten-minute results.
+
+The repeat also exposed an end-of-attempt race. Fifteen camera requests for seconds 118–119 and 24 audio requests for the last five-second batch returned HTTP 403 or 503 around submission. Those responses are not confirmed live coverage. There were also 296 camera queue timeouts. The journal contained 6 of 70 scripted visual events and all 51 speech windows. All scripted speech occurred earlier in each minute. Full file delivery cannot guarantee live analysis of the last seconds.
+
+### Rechecking saved examples after the exam
+
+One saved clip from each of the 11 distinct camera scripts in the 30-seat test was processed separately on the idle host. Each clip was sampled 60 times. A face clip took 0.91–1.02 s and a desk clip took 4.48–4.70 s, excluding initialization.
+
+| Saved example | Result |
+|---|---|
+| Empty seat and second face | Both portraits yielded the expected 10–20 s absence and 25–35 s second-face intervals in the respective clips. Both single-face controls were clear. |
+| Phone in the front view | Recorded front-camera review checks faces and image quality only. The phone did not produce a recorded flag. A teacher can still see it in the file. |
+| Phone on the desk | The full 60 seconds were flagged. No phone appeared in the results for the other three desk scripts. |
+| Paper | The writing loop produced 12 change markers. Clean paper and the shadow loop each produced zero. These markers locate changes, without reading the answer. |
+
+These examples confirm what the recorded pipeline checks. They do not establish that all pending jobs would produce the same results. The temporary services and pending jobs were removed after verification. The test did not measure time to drain the entire queue.
 
 ## Adaptive classroom load
 

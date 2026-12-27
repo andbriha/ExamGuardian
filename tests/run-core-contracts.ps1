@@ -3,7 +3,7 @@ param([switch]$RestartCore, [switch]$NativeOnly, [switch]$DevelopmentTools, [swi
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [switch]$QtAudio, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [ValidateRange(1,15)][int]$ReplayMinutes, [switch]$QtAudio, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
       [ValidateRange(1024,65535)][int]$ApiPort=55111, [ValidateRange(1024,65535)][int]$AiPort=55112,
       [ValidateRange(1024,65535)][int]$NativeHttpsPort=55113)
 $ErrorActionPreference='Stop'
@@ -30,6 +30,17 @@ if ($PaperActivity) {
     $Students = 2
     $DeskCamera = $true
     $Questions = [Math]::Max(3, $Questions)
+}
+if ($ReplayMinutes) {
+    if (!$Students -or $RestartInference -or $RestartCore -or $FaceTransitions -or $PaperActivity -or
+        $Cohorts -gt 1 -or $CooldownSeconds -or ($PSBoundParameters.ContainsKey("ChunkSeconds") -and $ChunkSeconds -ne 60)) {
+        throw 'Use -ReplayMinutes with -Students as a separate classroom replay with 60-second clips.'
+    }
+    $DeskCamera = $true
+    $QtAudio = $true
+    $AdaptiveFrames = $true
+    $ChunkSeconds = 60
+    if (!$PSBoundParameters.ContainsKey("Questions")) { $Questions = 30 }
 }
 if ($QtAudio -and (!($Students -or $TwoStudents) -or $RestartInference -or $ChunkSeconds % 5 -ne 0)) {
     throw 'Use -QtAudio with a classroom test and a multiple of five seconds per chunk.'
@@ -176,6 +187,11 @@ try {
         if ($RestartInference) {
             & $PythonExecutable (Join-Path $PSScriptRoot 'test_inference_restart.py')
             Check-Exit 'Inference restart'
+            return
+        }
+        if ($ReplayMinutes) {
+            & $PythonExecutable (Join-Path $PSScriptRoot 'classroom_replay.py') $ReplayMinutes
+            Check-Exit 'Classroom replay'
             return
         }
         & $PythonExecutable (Join-Path $PSScriptRoot 'test_two_students.py')
