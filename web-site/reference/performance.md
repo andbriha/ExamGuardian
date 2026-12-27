@@ -12,15 +12,95 @@ For a separate deployment and benchmark on accelerated hardware, see [optional G
 
 ## Ten minutes with faces, speech and two cameras
 
-**Both groups failed the live coverage and recording review checks.** All expected answers and video files were retrievable. The 50-seat run also failed the recording duration check.
-
-Each group below had one real-time Docker run on an AMD Ryzen 7 7735HS with 16 logical CPUs and 7.57 GiB available to Docker. The services used the CPU, four frame workers, two PyTorch threads, a queue limit of 50, a shared target of 30 frames/s and staggered camera starts. The HTTP driver ran on the same machine. Each cohort started with fresh services and a disposable PostgreSQL database. See [how to run the replay](../../tests/README.md#longer-replay-with-both-cameras-and-audio).
+Each configuration had one real-time Docker run per group on an AMD Ryzen 7 7735HS with 16 logical CPUs and 7.57 GiB available to Docker. The services used the CPU, four frame workers, two PyTorch threads, a queue limit of 50, a shared target of 30 frames/s and staggered camera starts. The HTTP driver ran on the same machine. Each cohort started with fresh services and a disposable PostgreSQL database. See [how to run the replay](../../tests/README.md#longer-replay-with-both-cameras-and-audio).
 
 Each participant submitted a 30-answer snapshot every ten seconds and finished after ten minutes. The answer map stayed constant across revisions. Participants alternated between two known scores. The driver compared the teacher's saved answers and the submit result with the expected values. It also downloaded and checked the digest and ordering of every minute of face, desk and simulated screen video. Each file had a unique participant and minute marker.
 
 Live analysis used one outstanding camera request per seat, server pacing and five-second PCM batches. The desk camera was analyzed from recordings. The script repeated two face videos and one recorded speech sample at two volumes. The remaining audio included typing, a cough and silence. The camera alternated between a single face, a ten-second absence, ten seconds with two people and an eight-second phone composite. The desk showed paper, writing, shadow or a phone composite. The screen showed a test pattern.
 
 The driver created fixture admission proofs and separate reference files. Periodic face comparisons ran during the exam. This excludes the lobby, speech transcription, physical Qt clients, browser rendering and campus network conditions. The tests measure repetition under load. They cannot estimate recognition accuracy across different people, camera positions or languages.
+
+### What changed when identity checks left the frame workers?
+
+**For 30 seats, the journal contained all 213 scripted visual events, even with fewer frames overall. At 50 it contained only 157 of 353.** The longest gap fell to five and eleven seconds respectively. All saved answers and all three streams matched their expected contents in both repeats. Neither repeat passed the strict replay check.
+
+The original configuration waited for identity matching in the frame worker. The current multi-worker CPU configuration uses a [bounded comparison queue](../../Inference/core/video/identity.py) and a [dedicated model process](../../Inference/core/video/identity_process.py). Face and desk recordings advance independently. Both slow down when live queues grow. Model weights, event thresholds and one-second recorded sampling stayed the same. These are single runs on a shared host, so the results include normal machine variability.
+
+#### What reached the teacher
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Answers verified | 900 | 900 | 1500 | 1500 |
+| Clips downloaded and verified | 900 | 900 | 1500 | 1500 |
+| Empty seat | 79/88 | 88/88 | 51/146 | 57/146 |
+| Second person | 87/88 | 88/88 | 55/145 | 63/145 |
+| Phone in front view | 31/37 | 37/37 | 34/62 | 37/62 |
+| Speech | 151/151 | 151/151 | 251/251 | 251/251 |
+| Visual events only | 197/213 | 213/213 | 140/353 | 157/353 |
+| Visual misses with too few samples | 13 | 0 | 213 | 196 |
+| False-positive minutes across the four types | 0 | 0 | 0 | 0 |
+
+At 50 seats the first minute improved from 0/34 visual events to 33/34. The remaining nine minutes accounted for 195 misses. All 196 missed windows had fewer successful frame responses than the event threshold required. With 30 seats all nine first-minute absences were visible. Speech was detected at both volumes. The keyboard and brief cough controls produced no speech flags.
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Seats with at least one match | 30 | 30 | 50 | 50 |
+| Fewest matches per seat | 10 | 10 | 6 | 6 |
+| Face comparisons | 440 | 469 | 933 | 617 |
+| Matches | 333 | 311 | 374 | 398 |
+| Inconclusive | 107 | 158 | 559 | 219 |
+| Mismatches | 0 | 0 | 0 | 0 |
+
+Each repeat compared the count and presence of a successful match in the examiner API against Inference for every attempt. All 30 and 50 agreed. Peak identity queue occupancy was 29 and 49 attempts. No queue failure or capacity deferral was recorded. The minimum number of matches held steady, though the 30-seat group had fewer successful matches in total. Reusing two portraits does not test resistance to impersonation.
+
+#### How much background work remained
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Pending at final upload | 574 | 536 | 982 | 974 |
+| Seconds to checkpoint | 93 | 95 | 91 | 90 |
+| Face clips pending at checkpoint | 294 | 180 | 500 | 413 |
+| Desk clips pending at checkpoint | 259 | 266 | 462 | 475 |
+| Total pending at checkpoint | 553 | 446 | 962 | 888 |
+| Completed face reviews at read time | 6 | 120 | 0 | 96 |
+| Completed desk reviews at read time | 42 | 34 | 39 | 26 |
+| Desk phone flags among reviewed phone clips | 11/11 | 8/8 | 10/10 | 7/7 |
+
+The checkpoint counts pending jobs out of 600 or 1,000. The last three rows use the later download pass. Face review made most of the progress. Desk review finished fewer clips than before in both groups. Among completed clips, all 70 and 57 scripted face events were found. None of the reviewed clean, writing or shadow clips triggered a phone flag. The job queue was discarded with the disposable test stack. A pending clip has no automatic verdict, and the total time to finish all jobs remains unknown.
+
+An intermediate build with isolated identity and little delay between background samples completed more reviews. It left 362 and 766 pending at comparable checkpoints. On 50 seats it caught only 50 of 353 visual events. Prioritizing live traffic recovered 107 events on that workload, at the cost of a longer review backlog.
+
+#### Request timing and resources
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Audio batches processed | 3600 | 3599 | 6000 | 5973 |
+| Face frames processed | 12323 | 10170 | 8907 | 9626 |
+| Frames per seat | 400–420 | 330–346 | 175–182 | 189–196 |
+| Longest camera gap, s | 19 | 5 | 44 | 11 |
+| Skipped camera ticks while busy | 3123 | 2372 | 16195 | 16447 |
+| Camera request timeouts (HTTP 429) | 55 | 0 | 482 | 90 |
+| Peak queue length, limit 50 | 26 | 26 | 46 | 46 |
+| Face frame p95, ms | 2202 | 1750 | 4445 | 4042 |
+| Audio batch p95, ms | 192 | 1074 | 1316 | 2539 |
+| Answer save p95, ms | 509 | 1661 | 2005 | 3257 |
+| Clip upload p95 before submission, ms | 2401 | 4901 | 4830 | 7865 |
+
+The updated driver submits at the recording boundary. All 80 attempts reported *Delivered*. The old 50-seat driver waited for responses before submission, which explains the earlier *Partial* results. The change in delivery status cannot be attributed to model isolation. The updated runs saw 10 and 34 HTTP 403 or 503 responses around submission. Logs place them at second 599 for camera images and 595 for the final five-second audio batch. These are separate from the queue timeouts above. The strict check counts both unsuccessful requests and busy ticks.
+
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Inference memory, peak MiB | 3290 | 3345 | 2841 | 3367 |
+| Core memory, peak MiB | 602 | 432 | 445 | 576 |
+| PostgreSQL memory, peak MiB | 183 | 164 | 213 | 213 |
+| Inference mean CPU, cores | 4.25 | 6.49 | 4.22 | 5.98 |
+| Inference anonymous memory, MiB | 2485 → 2583 → 2619 → 2636 → 2656 | 2766 → 2812 → 2816 → 2827 → 2838 | 2535 → 2651 → 2667 → 2671 → 2697 | 2782 → 2833 → 2853 → 2863 → 2862 |
+
+Peaks cover the ten live minutes and exclude final uploads and downloads. The last row gives two-minute medians of anonymous memory. No Inference OOM kills were recorded. Compared with the original runs, camera p95 improved but CPU usage rose, and audio, answer saves and clip uploads took longer. Rehearse the complete workload before choosing a class size.
+
+### Original configuration before isolation
+
+Both groups missed live events and had outstanding reviews. All expected answers and video files were retrievable. The 50-seat run also failed the recording duration check.
 
 ### Submission and live sampling
 
@@ -107,9 +187,9 @@ The checkpoint starts after delivery finalization and the identity snapshot. The
 
 A live phone alert needs at least three detections. A face alert normally needs four. If too few images land in the event window, the detector cannot meet the threshold. A score counts one event when its episode starts inside the scripted interval. Extra-person and multiple-face alerts for the same incident count once. A voice episode is timed by its first triggered window, allowing up to five seconds after the ten-second sound ends. A false-positive minute has an alert of a given type with no scripted event of that type that minute. A missed alert is missing information.
 
-The first checks for many participants coincide. [Identity comparison](../../Inference/models/identity_analyzer.py) holds one shared lock while [the frame pipeline](../../Inference/core/video/pipeline.py) waits for a result. Several frame workers can therefore be occupied by one serialized operation. In both trials the queue limit exceeded the peak waiting count. The five-second wait expired. Increasing queue length alone would not prevent these refusals. The tests did not isolate the cost of each model.
+In the original implementation many first checks coincided. [Identity comparison](../../Inference/models/identity_analyzer.py) held one shared lock while [the frame pipeline](../../Inference/core/video/pipeline.py) waited for a result. Several frame workers could therefore be occupied by one serialized operation. In both trials the queue limit exceeded the peak waiting count. The five-second wait expired. Increasing queue length alone would not prevent these refusals. The tests did not isolate the cost of each model.
 
-[Recording review](../../Inference/core/recording_review.py) processes one clip at a time. It checks desk clips first within a batch and yields for up to 250 ms per sample while live work is waiting. Each minute adds two one-minute camera clips per student. Screen files are verified separately. Delivery confirms that a teacher can retrieve a file. Unfinished review means the teacher may still need to watch it manually.
+The original [recording review](../../Inference/core/recording_review.py) processed one clip at a time. It checked desk clips first within a batch and yielded for up to 250 ms per sample while live work is waiting. Each minute adds two one-minute camera clips per student. Screen files are verified separately. Delivery confirms that a teacher can retrieve a file. Unfinished review means the teacher may still need to watch it manually.
 
 ### Controls after correcting the submission clock
 

@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from core.video import pipeline
+from core.video.identity import IdentityQueue
 from core.video.detection import ParallelDetector
 from models.gaze import gaze_features
 
@@ -18,6 +19,8 @@ class FrameRuntime:
 
     def __enter__(self):
         with ExitStack() as resources:
+            self.identity_queue = IdentityQueue()
+            resources.callback(self.identity_queue.close)
             self._faces = resources.enter_context(
                 ThreadPoolExecutor(max_workers=1, thread_name_prefix="landmarks")
             )
@@ -57,7 +60,7 @@ class FrameRuntime:
     async def analyze(self, contents, session, session_id, relative_ts, liveness, detector, identity, sample_interval=1):
         work = asyncio.get_running_loop().run_in_executor(
             self._frames, pipeline.process_frame, contents, session, session_id, relative_ts,
-            liveness, self._detector or detector, identity, self._faces, sample_interval
+            liveness, self._detector or detector, identity, self._faces, sample_interval, None, self.identity_queue
         )
         return await _finish_inference(work)
 

@@ -1,3 +1,5 @@
+import time
+
 import cv2
 import numpy as np
 from core.config import settings
@@ -5,6 +7,7 @@ from core.episodes import observe, read_session_meta, face_observations, VIDEO_T
 from core.observation_policy import apply_policy
 from core.outbox import reschedule_emit, should_emit
 from core.pose_coordinates import evaluate_baseline_pose, frontal_relative, update_pose_baseline
+from core.video.identity import IdentitySample, INCONCLUSIVE, apply_match, compare
 from core.video.storage import FrameStorage
 from models.gaze import gaze_features
 
@@ -31,7 +34,7 @@ def _identity_interval(relative_ts: int, sample_interval: int) -> int:
     return settings.identity_check_interval_seconds
 
 
-def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1, virtual_now=None):
+def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1, virtual_now=None, identity_queue=None):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
     decoded = decode_frame(contents)
     storage = FrameStorage(decoded)
@@ -95,7 +98,10 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         unknown = {"face_missing", "multiple_faces", "looking_down", "looking_away_left",
                    "looking_away_right", "camera_off_center", "identity_uncertain"}
         evaluated -= unknown
+        if identity_queue is not None:
+            unknown.discard("identity_uncertain")  # Only the identity worker advances its watermark.
 
+    eligible = is_frontal = False
     id_interval = _identity_interval(relative_ts, sample_interval)
     identity_checked = False
     identity_verified = False
@@ -115,51 +121,47 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
             and starved_sec >= min(15, max(6, id_interval // 2))
             and abs(float(face_analysis.get("yaw", 0.0) or 0.0)) < 0.42
         )
-        if is_frontal or starvation_fallback:
+        eligible = is_frontal or starvation_fallback
+        if eligible and identity_queue is None:
+            # Offline scripts advance a virtual clock and consume the result inline.
             if should_emit(session_id, "identity_check", min_interval=id_interval, now=virtual_now):
                 coverage["non_frontal_streak"] = 0
-                evaluated.add("identity_uncertain")
                 identity_checked = True
-                coverage["checks"] += 1
-                reference = storage.read_reference(session.get("referenceId"))
-                # Gate/Lobby runs passive MiniFASNet (`check_spoof=True`) on high-quality verification frames;
-                # periodic mid-exam seat-swap checks compare Facenet512 embeddings without recompression spoof FPs.
-                match = (identity.compare(reference, decoded, False) if reference is not None
-                         else {"match": False, "reason": "reference_missing"})
-                reason = match.get("reason")
-                if match.get("match"):
-                    identity_verified = True
-                    coverage["matches"] += 1
-                    coverage["last_verified_ts"] = int(relative_ts)
-                elif reason in ("no_face_in_frame", "face_too_small", "identity_unavailable"):
-                    # OpenCV Haar crop miss on a MediaPipe-confirmed face is inconclusive: retry in ~3s instead of
-                    # either falsely accusing an honest student or letting an impostor skip a 60s check window.
-                    evaluated.discard("identity_uncertain")
-                    coverage["skipped_non_frontal"] += 1
-                    reschedule_emit(
-                        session_id, "identity_check", retry_after=3.0, min_interval=id_interval, now=virtual_now
-                    )
+                match = compare(identity, storage.read_reference(session.get("referenceId")), decoded)
+                violations.extend(apply_match(coverage, match, relative_ts))
+                identity_verified = bool(match.get("match"))
+                if match.get("reason") in INCONCLUSIVE:
+                    reschedule_emit(session_id, "identity_check", retry_after=3.0,
+                                    min_interval=id_interval, now=virtual_now)
                 else:
-                    coverage["mismatches"] += 1
-                    violations.append({
-                        "type": "identity_uncertain",
-                        "confidence": 0.0,
-                        "metadata": {
-                            "distance": match.get("distance"),
-                            "reason": reason,
-                            "score_kind": "uncalibrated",
-                        },
-                    })
+                    evaluated.add("identity_uncertain")
 
     def update_meta(state):
         state["_pose_baseline"] = baseline_state
-        state["_identity_coverage"] = coverage
+        if identity_queue is None:
+            state["_identity_coverage"] = coverage
+            return
+        # The comparison worker may have committed since read_session_meta().
+        current = state.setdefault("_identity_coverage", {})
+        current["face_frames"] = current.get("face_frames", 0) + int(has_clean_face)
+        current["non_frontal_streak"] = coverage["non_frontal_streak"]
+        if has_clean_face and not is_frontal:
+            current["skipped_non_frontal"] = current.get("skipped_non_frontal", 0) + 1
+        coverage.update(current)
 
     storage.save_preview(session_id)
     episodes = observe(
         session_id, violations, relative_ts, evaluated, unknown, storage.save_evidence,
         sample_interval=sample_interval, identity_interval=id_interval, state_updater=update_meta,
     )
+
+    if identity_queue is not None and has_clean_face and eligible:
+        delay = 3 if coverage.get("retry") else id_interval
+        if time.time() - coverage.get("last_check_at", 0) >= delay:
+            identity_queue.submit(IdentitySample(
+                session_id, relative_ts, id_interval, session["studentId"], session.get("referenceId"),
+                session["serverTimeUtc"], contents,
+            ), identity)
 
     return {
         "violation": len(episodes) > 0,

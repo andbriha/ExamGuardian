@@ -1647,6 +1647,40 @@ class CoreContracts(ExamFixture):
         }, self.teacher)
         self.assertEqual((status, accepted1["integrityVerdict"]), (200, "Accepted"))
 
+    def test_periodic_identity_receipts_are_bound_to_the_attempt_and_idempotent(self):
+        ref = uuid4().hex
+        _, session = self.start(0, admissionToken=self.admission(jti=ref))
+        sid = session["id"]
+        student = self.students[0][0]
+        url = f"/api/internal/sessions/{sid}"
+        headers = {"X-Api-Key": AI_KEY, "X-Session-Token": session["attemptToken"]}
+        status, policy = request(f"{url}?studentId={student}", extra_headers=headers)
+        self.assertEqual(status, 200)
+        body = {"studentId": student, "channel": "identity", "identityVerified": True,
+                "identityChecks": 2, "observedAt": policy["serverTimeUtc"], "referenceId": ref}
+
+        def send(**changes):
+            return request(url + "/observed", "POST", {**body, **changes}, extra_headers=headers)[0]
+
+        self.assertEqual(send(referenceId=uuid4().hex), 404)
+        self.assertEqual(send(studentId=str(uuid4())), 404)
+        self.assertEqual(send(observedAt="2100-01-01T00:00:00Z"), 400)
+        self.assertEqual(send(identityChecks=0), 400)
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId": sid, "answers": {}}, self.students[0][1])[0], 200)
+        # A comparison can finish after submission, but the source frame must predate it.
+        _, finished = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        end = datetime.datetime.fromisoformat(finished["endTime"])
+        self.assertEqual(send(observedAt=(end + datetime.timedelta(microseconds=1)).isoformat().replace("+00:00", "Z")), 404)
+        self.assertEqual(send(), 204)
+        self.assertEqual(send(), 204)
+        self.assertEqual(send(identityChecks=1, observedAt=policy["startTime"]), 204)
+        _, view = request(f"/api/ExamSessions/{sid}", token=self.teacher)
+        self.assertEqual(view["identityChecksCount"], 2)
+        self.assertEqual(datetime.datetime.fromisoformat(view["lastIdentityVerifiedAt"]),
+                         datetime.datetime.fromisoformat(policy["serverTimeUtc"]))
+        self.assertIsNone(view.get("lastAnalysisAt"))
+
     def test_students_cannot_read_raw_observations_and_identity_coverage_updates(self):
         headers = {'X-Api-Key': AI_KEY}
         _, session = self.start(0)

@@ -153,6 +153,7 @@ def observe(
     sample_interval=1,
     identity_interval=60,
     state_updater=None,
+    identity_receipt=None,
 ):
     # Separate domain keys prevent video from erasing audio/identity histories.
     def persist(db):
@@ -178,6 +179,10 @@ def observe(
                        "relativeTimestampSeconds": int(update["metadata"].get("window_start", update["relative_ts"])),
                        "evidenceUrl": url, "metadata": json.dumps(update["metadata"])}
             db.execute("INSERT INTO outbox(id,payload) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, attempts=0, next_try=0, error=NULL, dead=0", (update["event_id"], json.dumps(payload)))
+        if identity_receipt is not None:
+            key = f"identity:{session}:{identity_receipt['identityChecks']}"
+            db.execute("INSERT INTO outbox(id,payload) VALUES (?,?)",
+                       (key, json.dumps({**identity_receipt, "examSessionId": session})))
         db.execute("INSERT OR REPLACE INTO episodes VALUES (?,?,?)", (session, json.dumps(state), time.time()))
         db.execute("DELETE FROM episodes WHERE touched<?", (time.time() - 86400,))
         return updates

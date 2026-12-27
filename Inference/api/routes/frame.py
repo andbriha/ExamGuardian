@@ -95,17 +95,10 @@ async def analyze_frame(
             # Slow only the next sample. Reassess on every successful frame so
             # clients recover independently as the shared queue drains.
             eyes = result.get("eyes") if gaze and session.get("estimateGaze") else None
-            coverage = result.get("identity_coverage")
-            identity_verified = bool(result.get("identity_verified"))
-            identity_checks = int(coverage.get("checks", 0)) if isinstance(coverage, dict) else 0
             status = result.get("status", "processed")
-    # Release the model before waiting on Core.
-    ack_kwargs: dict = {}
-    if identity_verified:
-        ack_kwargs["identity_verified"] = True
-    if identity_checks > 0:
-        ack_kwargs["identity_checks"] = identity_checks
-    await acknowledge_analysis(user_info, session_id, "camera", **ack_kwargs)
+    # Identity results arrive independently. A camera heartbeat must never
+    # report a comparison that hasn't finished or renew an old match.
+    await acknowledge_analysis(user_info, session_id, "camera")
     # Never expose raw AI detections, pose angles, or identity schedule to the student client.
     response = {
         "status": status,

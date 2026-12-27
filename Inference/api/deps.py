@@ -2,7 +2,6 @@ from functools import lru_cache
 from fastapi import Depends
 from api.auth import get_current_user
 from models.liveness_analyzer import LivenessAnalyzer
-from models.identity_analyzer  import IdentityAnalyzer
 from models.object_detector    import ObjectDetector
 from models.audio_analyzer     import AudioAnalyzer
 from core.config import settings
@@ -13,7 +12,11 @@ def get_liveness_analyzer() -> LivenessAnalyzer:
     return LivenessAnalyzer(yaw_threshold=settings.yaw_threshold, pitch_threshold=settings.pitch_threshold)
 
 @lru_cache
-def get_identity_analyzer() -> IdentityAnalyzer:
+def get_identity_analyzer():
+    if settings.inference_frame_workers > 1:
+        from core.video.identity_process import IdentityProcess
+        return IdentityProcess(settings.identity_threshold)
+    from models.identity_analyzer import IdentityAnalyzer
     return IdentityAnalyzer(threshold=settings.identity_threshold)
 
 @lru_cache
@@ -38,8 +41,13 @@ def capacity_status():
     return {name: gate.snapshot() for name, gate in _gates.items()}
 
 
-def live_busy():
-    return any(_gates[name].active or _gates[name].pending for name in ("analysis", "verification"))
+def review_delay_ms():
+    """Give live requests priority, without stopping either recording queue."""
+    camera = _gates["analysis"]
+    if (camera.pending >= 3 * camera.workers or _gates["verification"].pending
+            or _gates["audio"].pending >= _gates["audio"].workers):
+        return 600
+    return 100 if any(gate.active or gate.pending for gate in _gates.values()) else 0
 
 
 _verifying = set()

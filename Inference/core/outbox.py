@@ -176,11 +176,15 @@ async def deliver_batch(client):
         error, dead = None, False
         try:
             body = json.loads(payload)
-        except (ValueError, TypeError):
+            url = settings.core_api_url
+            if event_id.startswith("identity:"):
+                session = int(body["examSessionId"])
+                url = url.rsplit("/violations", 1)[0] + f"/internal/sessions/{session}/observed"
+        except (ValueError, TypeError, KeyError):
             error, dead = "Invalid observation JSON", True
         else:
             try:
-                response = await client.post(settings.core_api_url, json=body,
+                response = await client.post(url, json=body,
                                              headers={"X-Api-Key": settings.ai_api_key})
                 if response.status_code >= 300:
                     error = f"HTTP {response.status_code}"

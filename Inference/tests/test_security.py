@@ -84,7 +84,7 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         # These tests exercise the security/state protocol independently of model accuracy.
         deps = types.ModuleType("api.deps")
-        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "first_camera_turn", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "live_busy"]:
+        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "first_camera_turn", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "review_delay_ms"]:
             setattr(deps,name,lambda: None)
         route_modules = {"api.deps": deps}
         # The route annotations reference these two model classes at import time.

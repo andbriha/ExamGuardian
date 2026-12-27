@@ -180,12 +180,22 @@ def verify(students, minutes, teacher, pool):
 
     delivery = Counter(pool.map(finish, students))
     log("answers", verified=sum(len(s.answers) for s in students), delivery=delivery)
-    identity = ai_script("""
+    # Wait for already accepted work, without delaying submission or hiding any tail.
+    start = time.monotonic()
+    until = start + 75
+    while True:
+        identity_queue = checked(call("/health/ready")).get("identity", {})
+        if not identity_queue.get("outstanding") or time.monotonic() >= until:
+            break
+        time.sleep(0.5)
+    log("identityQueue", **identity_queue)
+    per_session = ai_script("""
 import json, sqlite3
 with sqlite3.connect('file:/app/state/observations.sqlite3?mode=ro', uri=True) as db:
-    print(json.dumps([json.loads(row[0]).get('_identity_coverage', {})
-                      for row in db.execute('SELECT state FROM episodes')]))
+    print(json.dumps({str(sid): json.loads(state).get('_identity_coverage', {})
+                      for sid, state in db.execute('SELECT session, state FROM episodes')}))
 """)
+    identity = list(per_session.values())
     log(
         "identity",
         participants=len(identity),
@@ -199,9 +209,18 @@ with sqlite3.connect('file:/app/state/observations.sqlite3?mode=ro', uri=True) a
             for key in ("checks", "matches", "mismatches", "face_frames")
         },
     )
-    start = time.monotonic()
-    while time.monotonic() - start < 30 and checked(call("/health/ready"))["delivery"]["pending"]:
+    while time.monotonic() - start < 80 and checked(call("/health/ready"))["delivery"]["pending"]:
         time.sleep(1)
+
+    def receipt_matches(student):
+        actual = read(f"/api/ExamSessions/{student.sid}")
+        expected = per_session.get(str(student.sid), {})
+        return actual["identityChecksCount"] == expected.get("checks", 0) and bool(
+            actual["lastIdentityVerifiedAt"]
+        ) == bool(expected.get("matches", 0))
+
+    confirmed = sum(pool.map(receipt_matches, students))
+    log("identityReceipts", confirmed=confirmed, expected=len(students))
     quality = score_live(students, minutes, read)
     log("quality", **quality)
     expected = sum(row["expected"] for row in quality["live"].values())
@@ -219,6 +238,8 @@ with sqlite3.connect('file:/app/state/observations.sqlite3?mode=ro', uri=True) a
         unfinishedReviews=scores["camera_pending"] + scores["desk_pending"],
     )
     assert not health["degraded"] and not health["delivery"]["pending"] and not health["delivery"]["failed"]
+    assert not identity_queue.get("outstanding") and not identity_queue.get("failed"), identity_queue
+    assert confirmed == len(students), "Teacher identity telemetry differs from the inference records"
     assert delivery == {"Delivered": len(students)}, delivery
     assert scores["verified"] == len(students) * minutes * 3
     assert not (scores["camera_unavailable"] or scores["desk_unavailable"])

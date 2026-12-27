@@ -5,7 +5,7 @@ title: "Classroom capacity & load results"
 
 # How many students can take an exam together?
 
-**Plan for the busiest minute.** In a ten-minute exam with 30 simulated students, every answer and recording arrived. The teacher still missed all nine scripted absences in the first minute. With 50 students the longest gap between the start and a usable camera sample reached 44 seconds.
+**Start with a rehearsal.** A ten-minute Docker test with 30 simulated students caught all 213 scripted visual events. At 50 seats the journal missed more than half. All answers and recordings arrived in both groups. Automatic review still had hundreds of clips to process.
 
 ## What changes with faces, speech and two cameras?
 
@@ -13,22 +13,26 @@ The server used four CPU workers on a Ryzen 7 7735HS. Each seat sent live face i
 
 A second person in a frame can trigger both face and object detectors. The counts below give credit once per scripted event. They show what a teacher could find in the session journal. Repeated clips cannot predict accuracy across different people.
 
-| Teacher view | 30 seats | 50 seats |
-|---|---:|---:|
-| Saved answers verified | 900/900 | 1,500/1,500 |
-| Video files verified | 900/900 | 1,500/1,500 |
-| Absence detected | 79/88 | 51/146 |
-| Second person detected | 87/88 | 55/145 |
-| Phone detected in the front view | 31/37 | 34/62 |
-| Speech detected | 151/151 | 251/251 |
-| Longest gap between sampled images | 19 s | 44 s |
-| Camera clips still awaiting review about 90 s later | 553/600 | 962/1,000 |
+| Measure | 30 before | 30 now | 50 before | 50 now |
+|---|---:|---:|---:|---:|
+| Answers verified | 900 | 900 | 1500 | 1500 |
+| Clips downloaded and verified | 900 | 900 | 1500 | 1500 |
+| Empty seat | 79/88 | 88/88 | 51/146 | 57/146 |
+| Second person | 87/88 | 88/88 | 55/145 | 63/145 |
+| Phone in front view | 31/37 | 37/37 | 34/62 | 37/62 |
+| Speech | 151/151 | 151/151 | 251/251 | 251/251 |
+| Visual events only | 197/213 | 213/213 | 140/353 | 157/353 |
+| Longest camera gap, s | 19 | 5 | 44 | 11 |
+| Camera request timeouts (HTTP 429) | 55 | 0 | 482 | 90 |
+| Total pending at checkpoint | 553 | 446 | 962 | 888 |
 
-**Both groups missed visual events.** The 50-seat test missed all 34 scripted visual events during the first minute. Even after startup, a student could leave the frame for ten seconds without enough sampled images to trigger an alert. Neither group triggered a speech alert for the keyboard or cough examples.
+**What changed?** The live frame worker now hands periodic identity checks to a separate queue. On this CPU setup a separate process runs the comparison. Recorded face and desk clips have independent queues that slow down when students are waiting for live analysis. In both repeats every participant had a confirmed match, with at least ten per participant at 30 seats and six at 50.
 
-**A file can arrive and still leave a gap.** At 50 seats the test client recorded exactly ten minutes, then waited almost six seconds for AI responses before submitting. Core correctly marked all 50 attempts as partial. In a two-minute repeat the client submitted at the recording boundary. All 50 attempts reported delivered with the same three-second tolerance. Some final camera and audio requests still failed around submission.
+**Why did 50 seats still miss events?** In the first minute, the teacher saw 33 of 34 visual events, up from zero. Over the full exam, all 196 missed windows contained too few successful camera samples to meet the detection rules. A ten-second absence can fit inside an eleven-second gap. Speech detection caught both volumes and stayed quiet for keyboard and cough examples.
 
-The AI container peaked at about 3.21 GiB for 30 seats and 2.77 GiB for 50 in Docker samples. File caching differed between runs. The server timed out waiting for live analysis in both groups. Extra RAM alone would not resolve that wait.
+**When are recordings ready?** About 90 seconds after upload, 446 of 600 camera clips at 30 seats and 888 of 1,000 at 50 seats still awaited analysis. More face clips finished than before, but fewer desk clips did. Teachers could already play the files. The original 50-seat driver submitted late and reported partial coverage. Both repeats submitted at the recording boundary and reported full delivery.
+
+**Both repeats failed the strict check.** Clients skipped busy ticks and some final live requests failed around submission. The recording queues had unfinished work. Camera responses improved, but CPU usage and answer save times rose. The AI container peaked at about 3.3 GiB during each exam. These measurements cover one run per configuration.
 
 **What to do in a rehearsal.** Start the whole class together. Have several volunteers step out of view during the first minute and again later. Check the original footage alongside the alerts. A teacher can review a missed moment in a saved video. Automatic review of the front recording checks faces and image quality. Only the desk recording gets an automatic phone check after upload.
 

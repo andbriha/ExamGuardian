@@ -51,6 +51,24 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
         int updated;
         switch (receipt.Channel)
         {
+            case "identity":
+                // The instant comes from the authenticated Core session lookup, before
+                // the frame was queued. Delayed receipts never refresh camera activity.
+                if (receipt.ObservedAt is not { Kind: DateTimeKind.Utc } observed || observed > now ||
+                    receipt.IdentityChecks is not int count || count <= 0)
+                    return BadRequest();
+                var matched = receipt.IdentityVerified == true;
+                updated = await db.Sessions
+                    .Where(s => s.Id == id && s.StudentId == receipt.StudentId &&
+                                s.AdmissionId == receipt.ReferenceId && s.StartTime <= observed &&
+                                (!s.IsFinished || observed <= s.EndTime))
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(s => s.IdentityChecksCount, s => count > s.IdentityChecksCount ? count : s.IdentityChecksCount)
+                        .SetProperty(s => s.LastIdentityVerifiedAt, s =>
+                            matched && (s.LastIdentityVerifiedAt == null || s.LastIdentityVerifiedAt < observed)
+                                ? observed : s.LastIdentityVerifiedAt),
+                        HttpContext.RequestAborted);
+                break;
             case "camera":
                 var checks = Math.Max(0, receipt.IdentityChecks ?? 0);
                 if (receipt.IdentityVerified == true)
@@ -83,4 +101,4 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
     }
 }
 
-public record ObservationReceipt(Guid StudentId, string Channel, bool? IdentityVerified = null, int? IdentityChecks = null);
+public record ObservationReceipt(Guid StudentId, string Channel, bool? IdentityVerified = null, int? IdentityChecks = null, string? ReferenceId = null, DateTime? ObservedAt = null);

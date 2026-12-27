@@ -19,7 +19,7 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 
 ## How many students can take an exam together?
 
-**Rehearse before relying on live alerts.** With 30 simulated students on one CPU host, all 900 answers and 900 video files arrived during a ten-minute test and its final upload. The teacher received 79 of 88 scripted absence alerts. At 50 students, one participant went 44 seconds before the first usable camera sample. [Compare both runs with faces, speech and two cameras](web-site/reference/performance.md#ten-minutes-with-faces-speech-and-two-cameras).
+**Rehearse before relying on live alerts.** In ten-minute Docker tests on one CPU host, all answers and recordings arrived. With 30 simulated students the teacher saw all 213 scripted visual events. At 50, the journal showed only 157 of 353. Automatic review of the recordings was still running after both exams. [Compare both runs with faces, speech and two cameras](web-site/reference/performance.md#ten-minutes-with-faces-speech-and-two-cameras).
 
 [See the test results](#classroom-test-results) · [See how interruptions are handled](#what-if-something-goes-wrong)
 

@@ -36,8 +36,18 @@ Before the first sample, Core can send `initialCameraDelaySeconds=1` in the star
 
 1. **One request per student per live channel.** A student can send audio while a camera frame is in progress. A repeated camera request cannot occupy a second place. The queue uses the authenticated ID. Once full it returns HTTP 429.
 2. **Give the next turn to a student who has waited longer since their last admission.** The priority advantage is capped at half the queue timeout. Ties follow arrival order. Each queue remembers at most 512 students and publishes aggregate counters only. The client receives a suggested delay of 1, 2, 3, 4 or 6 seconds. When configured, `INFERENCE_FRAME_BUDGET_FPS` divides the host's measured throughput among distinct students served in the last eight seconds. This hint can slow the next capture even after the queue drains. The queue can request a longer delay if necessary. See the [classroom results](/docs/performance).
-3. **Keep model state separate.** By default one worker uses the local predictor. With two to four CPU workers, `core/video/detection.py` runs one YOLO predictor per child process. MediaPipe remains serialized and identity comparisons share a lock. Recorded review keeps the local detector. A broken process pool falls back to that detector and raises `detector_fallback` in health diagnostics. A failure during model warmup prevents readiness.
+3. **Keep model state separate.** By default one worker uses the local predictor. With two to four CPU workers, `core/video/detection.py` runs one YOLO predictor per child process. Live MediaPipe calls remain serialized. A broken detector pool falls back to the local predictor and raises `detector_fallback` in health diagnostics. A failure during model warmup prevents readiness.
 4. **Preserve the observation history.** Four audio slots handle independent voice activity detectors. A ten-second PCM buffer per attempt persists its write position with the samples. A gap resets continuity. Concurrent SQLite writers can share a commit with separate savepoints. A request only receives its result after commit. The episode and its delivery payload still commit together.
+
+## When does the teacher see an identity check?
+
+A camera response means the live frame has been processed. The identity result can arrive later. If the face is usable and a comparison is due, the service queues the original JPEG and releases the frame worker. The queue holds one sample per attempt, up to 64 attempts and 32 MiB of JPEG data in total. At capacity the next eligible frame can try again. An inconclusive comparison can be retried after three seconds.
+
+In the multi-worker CPU configuration a single separate process owns the identity model. Admission still waits for its result and uses anti-spoofing. Periodic comparisons share that model and skip the admission challenge. With one frame worker, including GPU deployments, the comparison queue runs in the service process.
+
+Inference saves the counters and delivery receipt together. Core checks the attempt, student and reference. It uses the time of the original session lookup for a match. A delayed or duplicate result cannot make an old camera feed appear live or move the verified time backwards.
+
+Check `identity` in `/health/ready` for outstanding work, queued bytes, deferred samples and failures. A failed worker makes the service report degraded health. Pending JPEGs are held in memory and are lost on a hard restart. Committed receipts can be retried from the outbox.
 
 ## Modules and workers
 
@@ -46,6 +56,7 @@ Paths below are relative to `Inference/`. Start at `api/main.py` for startup, mo
 | Question | Follow these symbols | What to verify |
 | --- | --- | --- |
 | Why was a live frame slow? | `api/routes/frame.py` → `analyze_frame`, `core/video/runtime.py` → `FrameRuntime.analyze`, `core/video/pipeline.py` → `process_frame` | Separate queue wait time from decoding and model execution. |
+| Where does a periodic match go? | `core/video/identity.py` → `IdentityQueue`, `identity_process.py` → `IdentityProcess`, `core/outbox.py` → `deliver_batch` | Compare the source frame time with delivery time and check the attempt reference. |
 | Why is one alert shown for several frames? | `core/episodes.py` → `observe` and `advance` | Inspect capture times, previous state and evaluated signals. |
 | Why does the preview differ from an event image? | `core/video/storage.py` → `FrameStorage.save_preview` and `save_evidence` | Previews overwrite on each frame; evidence JPEGs are keyed by `event_id`. |
 | Why has Core received no observation? | `core/outbox.py` → `enqueue`, `deliver_batch`, `status` | Check pending outbox delivery separately from model readiness. |
