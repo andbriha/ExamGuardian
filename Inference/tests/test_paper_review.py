@@ -140,6 +140,29 @@ class PaperTests(unittest.TestCase):
             self.assertNotIn("paper", result)
             self.assertEqual(result["intervals"], [{"start": 0, "end": 5, "reason": "cell_phone"}])
 
+    def test_thick_strokes_and_narrow_fingers_on_a_partly_hidden_page(self):
+        base = desk()
+        cv.ellipse(base, (180, 260), (48, 34), 0, 0, 360, (120, 165, 220), -1)
+        # Draw the strokes directly so the test is independent of font rasterization.
+        marked = base.copy()
+        fingers = base.copy()
+        for x in (310, 346, 382):
+            cv.line(marked, (x, 285), (x, 310), (35,) * 3, 6)
+            cv.line(marked, (x - 12, 297), (x + 12, 297), (35,) * 3, 6)
+            cv.line(fingers, (x, 285), (x, 350), (120, 165, 220), 6)
+
+        for name, frame, expected in (
+            ("ink", marked, [{"before": 0, "after": 1}]),
+            ("fingers", fingers, []),
+        ):
+            with self.subTest(name=name):
+                review = PaperReview()
+                for second, image in enumerate([base, frame, frame]):
+                    review.observe(image, second)
+                    self.assertTrue(review.recovered)
+                self.assertEqual(review.compared, 2)
+                self.assertEqual(review.changes, expected)
+
     def test_tilted_and_edge_occluded_sheet_recovers_outline_without_false_marks(self):
         def tilted_sheet(old_ink=False, new_ink=False, hand_shift=None):
             img = np.full((540, 720, 3), (55, 80, 115), np.uint8)

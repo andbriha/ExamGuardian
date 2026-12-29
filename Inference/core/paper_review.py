@@ -46,8 +46,12 @@ def _ink(image, corners, recovered):
         # Mark broad shadows, fingers and objects, leaving a buffer around
         # their edges. Never infer marks on freshly uncovered pixels.
         warm = cv.subtract(rectified[:, :, 2], rectified[:, :, 0]) > 32
-        solid = cv.morphologyEx((warm | (page < median - 33)).astype(np.uint8),
-                               cv.MORPH_OPEN, np.ones((11, 11), np.uint8))
+        # A thick stroke junction can fill the smaller finger window after
+        # perspective correction. Use the same scale as ink extraction for
+        # neutral dark regions so the edge buffer does not erase nearby text.
+        solid = cv.morphologyEx((page < median - 33).astype(np.uint8),
+                                cv.MORPH_OPEN, _STROKE_WINDOW)
+        solid |= cv.morphologyEx(warm.astype(np.uint8), cv.MORPH_OPEN, _FINGER_WINDOW)
         hidden = cv.dilate(solid, np.ones((61, 61), np.uint8))[20:-20, 20:-20]
         if hidden.mean() > .22 or (not recovered and not warm.any()):
             return None
@@ -68,6 +72,7 @@ def _added(current, previous):
 
 
 _STROKE_WINDOW = np.ones((21, 21), np.uint8)
+_FINGER_WINDOW = np.ones((11, 11), np.uint8)
 _MARGIN = np.ones((9, 9), np.uint8)
 _MIN_INK = 380
 
