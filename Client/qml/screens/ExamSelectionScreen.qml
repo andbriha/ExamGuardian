@@ -66,6 +66,12 @@ Page {
         id: cameraCheck
         isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
     }
+    SetupCheckDialog {
+        id: setupCheck
+        objectName: "setupCheckDialog"
+        environmentOverrides: page.chosenExam?.environmentOverrides || []
+        isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
+    }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -79,6 +85,7 @@ Page {
         RowLayout {
             Layout.fillWidth: true
             Label { text: ExamVM.catalogLoading ? "Refreshing…" : "Auto-refresh every 5 seconds" + (page.updatedAt ? " · Updated " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            AppButton { objectName: "setupCheckBtn"; symbol: "shield"; text: qsTr("Check my setup"); onClicked: setupCheck.open() }
             AppButton { symbol: "camera"; text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
             AppButton { symbol: "refresh"; text: "Refresh"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
         }

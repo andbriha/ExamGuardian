@@ -221,10 +221,57 @@ void ExamViewModel::heartbeat() {
         if (status == 200 && attempt == m_attemptToken && body.contains("environmentOverrides"))
             updateEnvironmentOverrides(body["environmentOverrides"].toVariant().toStringList());
         const bool finished = status == 200 && body["isFinished"].toBool();
+        if (status == 200 && attempt == m_attemptToken && !finished && !m_submitted) {
+            const auto parseIso = [](const QString &value) {
+                auto dt = QDateTime::fromString(value, Qt::ISODateWithMs);
+                return dt.isValid() ? dt : QDateTime::fromString(value, Qt::ISODate);
+            };
+            const auto serverTime = parseIso(body["serverTimeUtc"].toString());
+            const auto deadline = parseIso(body["deadlineUtc"].toString());
+            if (serverTime.isValid() && deadline.isValid()) {
+                const int clockElapsed = m_sessionClock.isValid() ? int(m_sessionClock.elapsed() / 1000) : 0;
+                const int updatedBase = qMax(0, clockElapsed + int(serverTime.secsTo(deadline)));
+                if (qAbs(updatedBase - m_durationSeconds) >= 3) {
+                    m_durationSeconds = updatedBase;
+                    emit durationUpdated();
+                }
+            }
+        }
         if (!m_submitted && attempt == m_attemptToken && (finished || status == 403 || status == 409)) {
             m_submitted = true;
             m_answerSync.stop();
             emit sessionTerminated();
+        }
+        reply->deleteLater();
+    });
+}
+
+void ExamViewModel::runConnectionPreflight() {
+    if (m_token.isEmpty()) {
+        emit preflightFinished(false, 0, tr("Sign in first to test the server connection."));
+        return;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    QNetworkRequest req(QUrl(clientServerUrl() + "/api/system/preflight"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+    req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    auto *reply = m_net.post(req, QByteArray(32 * 1024, 'E'));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, timer]() {
+        const int ms = qMax(1, int(timer.elapsed()));
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto body = status == 200 ? QJsonDocument::fromJson(reply->readAll()).object() : QJsonObject{};
+        if (reply->error() == QNetworkReply::NoError && status == 200 && body["ok"].toBool()) {
+            const int proto = body["protocolVersion"].toInt(4);
+            if (proto != 4) {
+                emit preflightFinished(false, ms, tr("Client protocol mismatch (server requires protocol %1). Download the latest installer from the student portal.").arg(proto));
+            } else {
+                emit preflightFinished(true, ms, tr("Connected to exam server (%1 ms round-trip, 32 KB upload verified).").arg(ms));
+            }
+        } else if (status == 401 || status == 403) {
+            emit preflightFinished(false, ms, tr("Session expired. Sign out and sign back in."));
+        } else {
+            emit preflightFinished(false, ms, tr("Could not reach the exam server. Check your internet connection or VPN."));
         }
         reply->deleteLater();
     });

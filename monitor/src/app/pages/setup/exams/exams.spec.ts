@@ -60,4 +60,22 @@ describe('Exam list', () => {
     expect(page.visibleExams.length).toBe(1);
     expect(page.updateStatuses()).toBeFalse();
   });
+
+  it('duplicates an exam and navigates to edit the fresh copy', () => {
+    const duplicate = jasmine.createSpy('duplicate').and.returnValue({
+      subscribe: (obs: { next: (v: unknown) => void }) => {
+        obs.next({ id: 305, title: 'English (Copy)', durationMinutes: 45 });
+        return { unsubscribe() {} };
+      }
+    });
+    const navigate = jasmine.createSpy('navigate').and.returnValue(Promise.resolve(true));
+    const pageWithRouter = new ExamsComponent(
+      { duplicate } as never,
+      jasmine.createSpyObj<ChangeDetectorRef>('ChangeDetectorRef', ['markForCheck']),
+      { navigate } as never,
+    );
+    pageWithRouter.duplicateExam(page.exams[0]);
+    expect(duplicate).toHaveBeenCalledWith(12);
+    expect(navigate).toHaveBeenCalledWith(['/edit-exam', 305]);
+  });
 });

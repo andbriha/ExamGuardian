@@ -19,6 +19,7 @@ QtObject {
     property string disconnectPolicy: "Balanced"
     signal extensionPending()
     signal extensionGranted()
+    signal durationUpdated()
     property bool recordQuestionActivity: false
     property bool estimateGaze: false
     property bool requireDeskCamera: false

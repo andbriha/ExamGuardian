@@ -19,6 +19,7 @@ public:
     Q_INVOKABLE void calibrate(int ticket);
     Q_INVOKABLE void enableGaze(bool enabled, bool local = false);
     Q_INVOKABLE QString lightingStatus() const;
+    Q_INVOKABLE QString frameLighting(QVideoSink *sink) const;
     Q_INVOKABLE void sampleDesk(QVideoSink *sink, bool setup);
     Q_INVOKABLE void resetDeskSample();
     Q_INVOKABLE void checkFaceLighting();

@@ -1,12 +1,13 @@
 import { Confirmation } from '../../../confirmation';
-import { ViewChild, Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { ViewChild, Component, OnInit, OnDestroy, ChangeDetectorRef, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 
 import { ExamService } from '../../../services/exam.service';
 
 export interface ExamSummary {
   id: number;
+  hasAttempts?: boolean;
   title: string;
   description: string;
   startTime: string;
@@ -63,6 +64,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
   constructor(
     private examService: ExamService,
     private cdr: ChangeDetectorRef,
+    @Optional() private router?: Router,
   ) {}
 
   ngOnInit() {
@@ -129,6 +131,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
           : 0;
         this.exams = (data || []).map((e) => ({
           id: e.id,
+          hasAttempts: e.hasAttempts,
           title: e.title,
           description: e.description ?? '',
           startTime: e.scheduledStartTime ?? e.createdAt ?? '',
@@ -157,6 +160,25 @@ export class ExamsComponent implements OnInit, OnDestroy {
         }
         this.exams = [];
         this.cdr.detectChanges();
+      },
+    });
+  }
+
+  duplicateExam(exam: ExamSummary) {
+    this.notice = '';
+    this.examService.duplicate(exam.id).subscribe({
+      next: (copy) => {
+        if (this.router) {
+          void this.router.navigate(['/edit-exam', copy.id]);
+        } else {
+          this.notice = `Created copy #${copy.id} (${copy.title}).`;
+          this.loadExams();
+        }
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.notice = err.error?.message || 'Could not duplicate the exam.';
+        this.cdr.markForCheck();
       },
     });
   }

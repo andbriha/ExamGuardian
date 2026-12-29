@@ -277,4 +277,48 @@ describe('Manual check-in requests', () => {
     expect(page.counts.resume).toBe(0);
     page.ngOnDestroy();
   });
+
+  it('validates and applies group-wide emergency time extensions', () => {
+    const extendTime = jasmine.createSpy('extendTime').and.returnValue(of({
+      examId: 5,
+      addedMinutes: 10,
+      updatedSessions: 3,
+    }));
+    const getLiveAttempts = jasmine.createSpy('getLiveAttempts').and.returnValue(of([
+      { id: 1, studentId: 's1', examId: 5, isFinished: false },
+      { id: 2, studentId: 's2', examId: 5, isFinished: true },
+    ]));
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const page = new MonitorComponent(
+      {} as never,
+      { getById: () => of({ id: 5 }), extendTime } as never,
+      api as never,
+      { getLiveAttempts } as never,
+      { detectChanges: () => {} } as never,
+    );
+    page.examId = '5';
+    page.loadData();
+    expect(page.activeSessionCount).toBe(1);
+
+    page.toggleGroupExtend();
+    expect(page.showGroupExtend).toBeTrue();
+    page.groupExtendMinutes = 45;
+    page.groupExtendReason = 'Power flicker';
+    page.applyGroupExtension();
+    expect(extendTime).not.toHaveBeenCalled();
+    expect(page.groupExtendError).toContain('1 and 30');
+
+    page.groupExtendMinutes = 10;
+    page.groupExtendReason = '   ';
+    page.applyGroupExtension();
+    expect(extendTime).not.toHaveBeenCalled();
+
+    page.groupExtendReason = 'Campus network outage during check-in';
+    page.applyGroupExtension();
+    expect(extendTime).toHaveBeenCalledWith(5, 10, 'Campus network outage during check-in');
+    expect(page.showGroupExtend).toBeFalse();
+    expect(page.savedMessage).toContain('+10 min');
+    expect(page.savedMessage).toContain('3 active attempt(s)');
+    page.ngOnDestroy();
+  });
 });

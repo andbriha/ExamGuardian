@@ -162,4 +162,79 @@ describe('ExamBuilderComponent', () => {
       shuffleQuestions: true, shuffleOptions: true
     }));
   });
+
+  it('loads authoring details for editing, preserves existing audio, and locks when attempts exist', () => {
+    const service = TestBed.inject(ExamService);
+    spyOn(service, 'getAuthoring').and.returnValue({
+      subscribe: (obs: { next: (v: unknown) => void }) => {
+        obs.next({
+          id: 42,
+          title: 'Algorithms Midterm',
+          description: 'Bring scratch paper',
+          scheduledStartTime: '2027-05-10T08:00:00Z',
+          scheduledStartLocal: '2027-05-10T11:00',
+          timeZoneId: 'Europe/Chisinau',
+          durationMinutes: 90,
+          allowedGroup: 'CS-101',
+          maxAttempts: 1,
+          passingScore: 70,
+          entryWindowMinutes: 15,
+          lobbyMinutes: 10,
+          recordScreen: true,
+          estimateGaze: false,
+          disconnectPolicy: 'Balanced',
+          recordQuestionActivity: true,
+          requireDeskCamera: true,
+          allowDigitalScratchpad: true,
+          allowSpeech: false,
+          flagHeadMovement: true,
+          shuffleQuestions: true,
+          shuffleOptions: false,
+          allowedObjects: ['book'],
+          glassesStudentIds: [],
+          hasAttempts: false,
+          questions: [
+            {
+              id: 77,
+              text: 'Listen and choose',
+              points: 2,
+              reportCategory: 'Listening',
+              written: false,
+              multipleAnswers: true,
+              correctIndex: 0,
+              correctIndices: [0, 2],
+              hasAudio: true,
+              audioBytes: 32000,
+              orderIndex: 0,
+              options: ['Alpha', 'Beta', 'Gamma'],
+            },
+          ],
+        });
+        return { unsubscribe() {} };
+      }
+    } as never);
+    const update = spyOn(service, 'update').and.returnValue(EMPTY);
+
+    component.loadForEditing(42);
+    expect(component.editingExamId).toBe(42);
+    expect(component.lockedByAttempts).toBeFalse();
+    expect(component.exam.allowBook).toBeTrue();
+    expect(component.questions[0].kind).toBe('multipleChoice');
+    expect(component.questions[0].correctIndices).toEqual([0, 2]);
+    expect(component.questions[0].existingAudio).toEqual({ questionId: 77, bytes: 32000 });
+    expect(component.isValid()).toBeTrue();
+
+    component.exam.title = 'Algorithms Midterm (Updated)';
+    component.createExam();
+    expect(update).toHaveBeenCalledWith(42, jasmine.objectContaining({
+      title: 'Algorithms Midterm (Updated)',
+      questions: [jasmine.objectContaining({
+        preserveAudioQuestionId: 77,
+        correctIndices: [0, 2],
+      })],
+    }));
+
+    component.lockedByAttempts = true;
+    expect(component.isValid()).toBeFalse();
+  });
 });

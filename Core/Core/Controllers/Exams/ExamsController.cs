@@ -2,6 +2,8 @@ using BusinessLogicLayer.DTOs.Exam;
 using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.ExamSession;
+using BusinessLogicLayer.Services.Exams;
+using Core.Services.Privacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -19,16 +21,19 @@ public class ExamsController : ControllerBase
     private readonly RosterAccess _roster;
     private readonly IExamSessionQueries _queries;
     private readonly IExamSessionService _sessionService;
+    private readonly DataAccessAuditService _audit;
 
     public ExamsController(
         IExamService examService,
         IExamSessionService sessionService, IExamSessionQueries queries,
-        SessionAccess access, RosterAccess roster)
+        SessionAccess access, RosterAccess roster,
+        DataAccessAuditService audit)
     {
         _examService = examService;
         _sessionService = sessionService;
         _queries = queries;
         _access = access; _roster = roster;
+        _audit = audit;
     }
 
     // Студент і викладач можуть отримати список доступних іспитів
@@ -57,6 +62,15 @@ public class ExamsController : ControllerBase
         return exam is null ? NotFound() : Ok(exam);
     }
 
+    [HttpGet("{id:int}/authoring")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> GetAuthoring(int id)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        var exam = await _examService.GetAuthoringAsync(id);
+        return exam is null ? NotFound() : Ok(exam);
+    }
+
     // Створення нового іспиту викладачем
     [HttpPost]
     [Authorize(Roles = SystemRoles.Examiner)]
@@ -74,6 +88,93 @@ public class ExamsController : ControllerBase
             return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
         catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Update(int id, [FromBody] CreateExamDto dto)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        dto.CreatorId = SessionAccess.UserId(User);
+        if (!await _roster.CanGroup(dto.CreatorId, dto.AllowedGroup?.Trim())) return Forbid();
+        if (dto.GlassesStudentIds is null || dto.GlassesStudentIds.Length > 500 ||
+            !await _roster.CanSelectStudents(dto.CreatorId, dto.AllowedGroup?.Trim(), dto.GlassesStudentIds))
+            return BadRequest(new { message = "Select up to 500 students from the permitted exam roster." });
+
+        try
+        {
+            var updated = await _examService.UpdateAsync(id, dto);
+            return Ok(updated);
+        }
+        catch (ExamLockedException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("{id:int}/duplicate")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Duplicate(int id)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        try
+        {
+            var cloned = await _examService.DuplicateAsync(id, SessionAccess.UserId(User));
+            return CreatedAtAction(nameof(GetById), new { id = cloned.Id }, cloned);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("{id:int}/extend")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> ExtendTime(int id, [FromBody] ExtendExamTimeDto dto, CancellationToken ct)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        try
+        {
+            var result = await _examService.ExtendActiveSessionsAsync(id, SessionAccess.UserId(User), dto.Minutes, dto.Reason);
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            if (result.AffectedSessions.Count == 0)
+            {
+                await _audit.RecordAsync(User, "ExamGroupExtended", resource: $"exam:{id};+{result.AddedMinutes}m;sessions:0", ipAddress: ip, ct: ct);
+            }
+            else
+            {
+                foreach (var affected in result.AffectedSessions)
+                {
+                    await _audit.RecordAsync(
+                        User,
+                        "ExamGroupExtended",
+                        subjectStudentId: affected.StudentId,
+                        sessionId: affected.SessionId,
+                        resource: $"exam:{id};+{result.AddedMinutes}m",
+                        ipAddress: ip,
+                        saveChanges: false,
+                        ct: ct);
+                }
+                await HttpContext.RequestServices.GetRequiredService<DataAccessLayer.Data.AppDbContext>().SaveChangesAsync(ct);
+            }
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
         }

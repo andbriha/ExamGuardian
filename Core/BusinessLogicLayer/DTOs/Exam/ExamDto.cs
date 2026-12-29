@@ -4,6 +4,7 @@ public class ExamDto
 {
     public bool? CorrectiveGlassesAllowed { get; set; }
     public int Id { get; set; }
+    public bool HasAttempts { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public string RawContent { get; set; } = null!;

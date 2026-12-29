@@ -1,6 +1,19 @@
 <div class="builder-wrap">
-  <h2>Create exam</h2>
-  <p>Select a group, set the time and add questions. Students will see the schedule before the exam starts.</p>
+  <h2>{{ editingExamId ? 'Edit exam #' + editingExamId : 'Create exam' }}</h2>
+  <p>{{ editingExamId ? 'Update schedule, rules or questions before any student starts an attempt.' : 'Select a group, set the time and add questions. Students will see the schedule before the exam starts.' }}</p>
+  @if (loadingExam) {
+    <div class="surface card"><p role="status">Loading exam details…</p></div>
+  }
+  @if (lockedByAttempts) {
+    <div class="msg error" role="alert">
+      <strong>Editing locked:</strong> At least one attempt has already started for this exam. To run a revised sitting without altering recorded attempts, clone this exam into a new draft.
+      <div style="margin-top: 10px;">
+        <button type="button" class="action" [disabled]="duplicating" (click)="duplicateCurrentExam()">
+          {{ duplicating ? 'Duplicating…' : 'Duplicate into editable copy' }}
+        </button>
+      </div>
+    </div>
+  }
 
   <div class="surface card settings-card">
     <div class="card-header">
@@ -170,15 +183,18 @@
         </label>
 
         <div class="audio">
-          <input hidden type="file" #audioInput accept=".mp3,.wav" [disabled]="saving || q.audioLoading"
+          <input hidden type="file" #audioInput accept=".mp3,.wav" [disabled]="saving || lockedByAttempts || q.audioLoading"
                  (change)="attachAudio(q, audioInput)">
-          <button class="secondary" type="button" [disabled]="saving || q.audioLoading" (click)="audioInput.click()">
-            {{ q.audioLoading ? 'Preparing…' : q.audio ? 'Replace audio' : '+ Attach audio' }}
+          <button class="secondary" type="button" [disabled]="saving || lockedByAttempts || q.audioLoading" (click)="audioInput.click()">
+            {{ q.audioLoading ? 'Preparing…' : (q.audio || q.existingAudio) ? 'Replace audio' : '+ Attach audio' }}
           </button>
           @if (q.audio; as audio) {
             <span>{{ audio.name }}</span>
-            <button type="button" class="remove" [disabled]="saving || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
+            <button type="button" class="remove" [disabled]="saving || lockedByAttempts || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
             <audio controls preload="none" [src]="audio.url"></audio>
+          } @else if (q.existingAudio) {
+            <span>Saved listening clip ({{ (q.existingAudio.bytes / 1024) | number:'1.0-0' }} KB)</span>
+            <button type="button" class="remove" [disabled]="saving || lockedByAttempts || q.audioLoading" (click)="removeAudio(q)">Remove audio</button>
           } @else {
             <small>Optional listening clip · MP3 or WAV · Up to 3 min</small>
           }
@@ -216,7 +232,7 @@
       @if (saving) {
         Saving…
       } @else {
-        Save scheduled exam
+        {{ editingExamId ? 'Save exam changes' : 'Save scheduled exam' }}
       }
     </button>
   </div>

@@ -7,6 +7,7 @@
   <title>Get the student app · ExamGuardian</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <script src="verify.js" defer></script>
 </head>
 <body>
   <header>
@@ -35,10 +36,29 @@
           </a>
           <p class="portable">Prefer a portable copy? <a href="ExamGuardian_Client.zip" download>Download ZIP</a></p>
           <details class="verify-box">
-            <summary>Verify download integrity (SHA-256 manifest)</summary>
-            <p>Windows 64-bit · Protocol 4 · <a href="release-manifest.json">Download release manifest (JSON)</a></p>
-            <p>The manifest served by your school lists the exact SHA-256 hash for this environment’s installer and portable ZIP. Check your download in PowerShell:</p>
-            <pre><code>Get-FileHash .\ExamGuardian_Setup.exe -Algorithm SHA256</code></pre>
+            <summary>Windows SmartScreen &amp; SHA-256 verification</summary>
+            <p><strong>Seeing “Windows protected your PC”?</strong> Self-hosted university builds may not carry a commercial Windows Store certificate. Never disable Windows Defender — instead verify your download comes from your school’s official server:</p>
+            <div class="smartscreen-steps">
+              <span><strong>1.</strong> Compare SHA-256 below</span>
+              <span><strong>2.</strong> Select <strong>More info</strong></span>
+              <span><strong>3.</strong> Select <strong>Run anyway</strong></span>
+            </div>
+            <p>Windows 64-bit · <span id="manifest-protocol">Protocol 4</span> · <a href="release-manifest.json">Release manifest (JSON)</a></p>
+            <dl class="hash-list">
+              <div>
+                <dt>Installer (<code>.exe</code>) SHA-256</dt>
+                <dd><code id="installer-sha256">Loading from server manifest…</code></dd>
+              </div>
+              <div>
+                <dt>Portable (<code>.zip</code>) SHA-256</dt>
+                <dd><code id="portable-sha256">Loading from server manifest…</code></dd>
+              </div>
+            </dl>
+            <div class="cmd-head">
+              <span>Verify in PowerShell (Downloads folder):</span>
+              <button type="button" class="copy-btn" id="copy-hash-cmd">Copy command</button>
+            </div>
+            <pre><code id="powershell-hash-cmd">Get-FileHash .\ExamGuardian_Setup*.exe -Algorithm SHA256</code></pre>
           </details>
         </div>
         <aside id="requirements">
@@ -54,9 +74,9 @@
     <section class="wrap steps" id="instructions">
       <p class="tag">Setup</p><h2>From download to check-in</h2>
       <ol>
-        <li><h3>Install the app</h3>Run the installer. For the ZIP, extract the entire folder and open <code>Online_Proctoring_System_Client.exe</code> inside it. Keep the other files with the app.</li>
-        <li><h3>Find your exam</h3>Open the app and sign in. Check the start time, rules and required devices. If you need two cameras, select <strong>Check two cameras</strong> before the start.</li>
-        <li><h3>Complete the checks</h3>When the exam opens, select it and follow the equipment and identity prompts. Joining late leaves less time to answer.</li>
+        <li><h3>Install the app</h3>Run the installer (if Windows SmartScreen prompts <em>Windows protected your PC</em>, verify the SHA-256 hash above, then select <strong>More info → Run anyway</strong>). For the ZIP, extract the entire folder and open <code>Online_Proctoring_System_Client.exe</code> inside it.</li>
+        <li><h3>Test your setup</h3>Open the app, sign in, and select <strong>Check my setup</strong> to rehearse your environment, lighting, microphone and server upload speed anytime before exam day. For paper exams, also open <strong>Check two cameras</strong>.</li>
+        <li><h3>Complete check-in</h3>When the waiting room or exam opens, select your exam and follow the equipment and identity prompts. If camera verification keeps failing, you can request a live manual check-in from your teacher.</li>
       </ol>
     </section>
     <section id="cameras" aria-labelledby="camera-title">
@@ -179,7 +199,7 @@
     </section>
     <section class="wrap help" id="faq">
       <h2>Need help?</h2>
-      <details><summary>Windows blocked the download. What should I do?</summary><p>Check that the address matches the link from your school and compare the file’s SHA-256 hash against the <strong>Verify download</strong> section above (or ask your school’s IT team to verify the package). Keep Windows protection enabled.</p></details>
+      <details><summary>Windows blocked the download. What should I do?</summary><p>Confirm that the page address matches the link from your school, open <strong>Windows SmartScreen &amp; SHA-256 verification</strong> above, and compare the SHA-256 hash with <code>Get-FileHash</code> in PowerShell. Once it matches, select <strong>More info → Run anyway</strong> on the SmartScreen prompt. Keep Windows Defender enabled.</p></details>
       <details><summary>Why did the computer check block me from starting?</summary><p>Close messaging, remote-access or recording apps (including from the system tray), disconnect extra monitors, and select <strong>Check again</strong>. Built-in Windows 11 security features (VBS / Memory Integrity) are allowed on physical PCs. If a legitimate hardware setup still blocks entry, contact your teacher — they can grant an audited override for your exam.</p></details>
       <details><summary>Why can’t I see my exam?</summary><p>Check the server address and your username, then refresh the exam list. Ask your teacher to confirm your group, schedule and remaining attempts.</p></details>
       <details><summary>What if a camera or identity check fails?</summary><p>Check permissions, close other camera apps and improve the lighting. For a desk view, use two different cameras. Ask your teacher to check your reference photo if verification keeps failing.</p></details>

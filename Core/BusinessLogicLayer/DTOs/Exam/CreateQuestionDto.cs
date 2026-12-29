@@ -9,6 +9,7 @@ public class CreateQuestionDto
     public string ReportCategory { get; set; } = "General";
     public int[]? CorrectIndices { get; set; }
     public byte[]? AudioWav { get; set; }
+    public int? PreserveAudioQuestionId { get; set; }
     public int CorrectIndex { get; set; }
     public int OrderIndex { get; set; }
     public List<string> Options { get; set; } = new();

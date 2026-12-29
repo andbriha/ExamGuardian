@@ -2,6 +2,7 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopedPointer>
@@ -302,6 +303,92 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(model.data(), "manualCheckInApproved", Q_ARG(QString, "Verified student ID")));
         QCOMPARE(page->property("step").toInt(), 5);
         QTRY_COMPARE_WITH_TIMEOUT(passedSpy.count(), 1, 3000);
+    }
+
+    void setupCheckRehearsalAndLiveDeadlineSyncWork() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine);
+        mock.setData(
+            "import QtQuick\n"
+            "QtObject {\n"
+            "  property bool scanning: false\n"
+            "  property bool isEnvironmentSafe: false\n"
+            "  property var suspiciousApps: ['Discord']\n"
+            "  property string pauseReason: 'Close Discord'\n"
+            "  property string advice: ''\n"
+            "  property int scans: 0\n"
+            "  property int preflights: 0\n"
+            "  property var appliedOverrides: []\n"
+            "  signal scanCompleted()\n"
+            "  signal preflightFinished(bool ok, int latencyMs, string message)\n"
+            "  function setTeacherOverrides(list) { appliedOverrides = list }\n"
+            "  function runFullScan() { scans++; scanCompleted() }\n"
+            "  function runConnectionPreflight() { preflights++ }\n"
+            "  function isVirtualCamera(name) { return name.indexOf('OBS') >= 0 }\n"
+            "  function frameLighting(sink) { return 'ready' }\n"
+            "}", QUrl());
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        for (const auto *name : {"ExamVM", "MediaVM", "ProcessVM"})
+            engine.rootContext()->setContextProperty(name, model.data());
+
+        QQuickWindow window;
+        window.resize(1024, 720);
+        QQmlComponent dialogComp(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR) + "/SetupCheckDialog.qml"));
+        const QVariantMap fakeDevices{
+            {"videoInputs", QVariantList{QVariantMap{{"id", "cam1"}, {"description", "HD Webcam"}}}},
+            {"audioInputs", QVariantList{QVariantMap{{"id", "mic1"}, {"description", "USB Microphone"}}}},
+            {"defaultVideoId", "cam1"}
+        };
+        QScopedPointer<QObject> dialog(dialogComp.createWithInitialProperties({
+            {"parent", QVariant::fromValue(window.contentItem())},
+            {"isBlocked", QVariant::fromValue(QJSValue())},
+            {"mediaDevicesOverride", fakeDevices},
+            {"simulatedLighting", QStringLiteral("too_dark")}
+        }));
+        QVERIFY2(dialog, qPrintable(dialogComp.errorString()));
+        // Bind a JS function for isBlocked via QML expression evaluation
+        QQmlExpression setBlocked(engine.rootContext(), dialog.data(), "isBlocked = (name => MediaVM.isVirtualCamera(name))");
+        setBlocked.evaluate();
+        QVERIFY2(!setBlocked.hasError(), qPrintable(setBlocked.error().toString()));
+
+        QVERIFY(QMetaObject::invokeMethod(dialog.data(), "open"));
+        QCOMPARE(model->property("scans").toInt(), 1);
+        QCOMPARE(model->property("preflights").toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "preflightFinished",
+            Q_ARG(bool, true), Q_ARG(int, 18), Q_ARG(QString, "Connected (18 ms)")));
+        QVERIFY(!dialog->property("allReady").toBool());
+
+        // Fix environment and lighting, then re-run checks
+        model->setProperty("isEnvironmentSafe", true);
+        model->setProperty("suspiciousApps", QStringList{});
+        model->setProperty("pauseReason", "");
+        dialog->setProperty("simulatedLighting", "ready");
+
+        auto *rerunBtn = dialog->findChild<QQuickItem *>("rerunSetupChecksBtn");
+        QVERIFY(rerunBtn);
+        QVERIFY(QMetaObject::invokeMethod(rerunBtn, "clicked"));
+        QCOMPARE(model->property("scans").toInt(), 2);
+        QCOMPARE(model->property("preflights").toInt(), 2);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "preflightFinished",
+            Q_ARG(bool, true), Q_ARG(int, 14), Q_ARG(QString, "Connected (14 ms)")));
+        QVERIFY(dialog->property("allReady").toBool());
+
+        // Also verify ExamScreen updates totalSeconds immediately on durationUpdated() without losing draft answers
+        QQmlEngine examEngine;
+        QQmlComponent examMockComp(&examEngine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR) + "/../../tests/quiet_exam_model.qml"));
+        QScopedPointer<QObject> examModel(examMockComp.create());
+        QVERIFY2(examModel, qPrintable(examMockComp.errorString()));
+        for (const auto *name : {"ExamVM", "MediaVM", "ProcessVM", "mainWindow"})
+            examEngine.rootContext()->setContextProperty(name, examModel.data());
+        QQmlComponent examComp(&examEngine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR) + "/ExamScreen.qml"));
+        QScopedPointer<QObject> examScreen(examComp.create());
+        QVERIFY2(examScreen, qPrintable(examComp.errorString()));
+        QVERIFY(QMetaObject::invokeMethod(examModel.data(), "examLoaded"));
+        QCOMPARE(examScreen->property("totalSeconds").toInt(), 1800);
+        examModel->setProperty("durationSeconds", 2100);
+        QVERIFY(QMetaObject::invokeMethod(examModel.data(), "durationUpdated"));
+        QCOMPARE(examScreen->property("totalSeconds").toInt(), 2100);
     }
 };
 QTEST_MAIN(QuietExamTest)

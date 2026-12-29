@@ -32,6 +32,13 @@ summary { cursor: pointer; font-weight: 600; }
 .appeal, [role=status] { margin-top: 12px; background: var(--tint); padding: 12px; border-radius: 8px; }
 .appeal button { margin-right: 6px; }
 .checkin-requests { margin-bottom: 18px; padding: 14px 16px; border: 1px solid #f59e0b; background: #fffbeb; }
+.group-extend-panel { margin-bottom: 18px; padding: 14px 16px; display: grid; gap: 10px; }
+.group-extend-panel small { display: block; margin-top: 2px; }
+.group-extend-fields { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+.group-extend-fields label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.group-extend-fields input { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); font-weight: 400; }
+.group-extend-fields input[type=number] { width: 110px; }
+.group-extend-reason { flex: 1 1 260px; }
 .checkin-header small { display: block; margin-top: 2px; }
 .checkin-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
 .checkin-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: white; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); }

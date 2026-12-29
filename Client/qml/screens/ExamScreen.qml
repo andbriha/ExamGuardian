@@ -192,6 +192,11 @@ Page {
         target: ExamVM
         function onResumeRequired(sessionId) { root.interruptedSession = sessionId }
         function onResumeMessage(message) { root.loadError = message }
+        function onDurationUpdated() {
+            if (!root.resultSuccess && !root.submitting) {
+                root.totalSeconds = ExamVM.durationSeconds
+            }
+        }
         function onExamLoaded() {
             root.interruptedSession = 0
             root.loadError = ""

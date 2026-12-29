@@ -1,14 +1,14 @@
 import { AnswerKeyComponent } from './answer-key';
 import { examAudioLimit, prepareAudio } from './listening-audio';
-import { Component, ChangeDetectorRef, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { StudentDto, StudentService } from '../../../services/student.service';
 import { GroupService } from '../../../services/group.service';
-import { RouterLink } from '@angular/router';
-import { ExamService, QtiPreview } from '../../../services/exam.service';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ExamAuthoringDto, ExamService, QtiPreview } from '../../../services/exam.service';
 
-import { DraftQuestion as Question, QuestionKind, interactionError, interactionKey, createQuestion, importedQuestion } from './question-types';
+import { DraftQuestion as Question, QuestionKind, interactionError, interactionKey, createQuestion, importedQuestion, authoringQuestion } from './question-types';
 
 @Component({
   selector: 'app-exam-builder',
@@ -72,7 +72,106 @@ export class ExamBuilderComponent implements OnInit {
 
   groups: string[] = [];
   groupsError = false;
-  ngOnInit() { this.groupService.getAll().subscribe({next: groups => { this.groups = groups; this.cdr.markForCheck(); }, error: () => { this.groupsError = true; this.cdr.markForCheck(); }}); }
+  editingExamId: number | null = null;
+  loadingExam = false;
+  lockedByAttempts = false;
+  duplicating = false;
+
+  ngOnInit() {
+    this.groupService.getAll().subscribe({
+      next: groups => { this.groups = groups; this.cdr.markForCheck(); },
+      error: () => { this.groupsError = true; this.cdr.markForCheck(); }
+    });
+    const rawId = this.route?.snapshot?.paramMap?.get('id');
+    const parsedId = rawId ? Number(rawId) : NaN;
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      this.loadForEditing(parsedId);
+    }
+  }
+
+  loadForEditing(id: number) {
+    this.editingExamId = id;
+    this.loadingExam = true;
+    this.errorMsg = '';
+    this.successMsg = '';
+    this.examService.getAuthoring(id).subscribe({
+      next: (data: ExamAuthoringDto) => {
+        this.loadingExam = false;
+        this.lockedByAttempts = data.hasAttempts;
+        this.exam = {
+          title: data.title,
+          description: data.description ?? '',
+          startTime: data.scheduledStartLocal,
+          timeZoneId: data.timeZoneId || 'Europe/Chisinau',
+          durationMinutes: data.durationMinutes,
+          lobbyMinutes: data.lobbyMinutes,
+          entryWindowMinutes: data.entryWindowMinutes,
+          disconnectPolicy: data.disconnectPolicy,
+          allowedGroup: data.allowedGroup ?? '',
+          maxAttempts: data.maxAttempts,
+          passingScore: data.passingScore,
+          recordScreen: data.recordScreen,
+          estimateGaze: data.estimateGaze,
+          recordQuestionActivity: data.recordQuestionActivity,
+          requireDeskCamera: data.requireDeskCamera,
+          allowDigitalScratchpad: data.allowDigitalScratchpad,
+          allowSpeech: data.allowSpeech,
+          flagHeadMovement: data.flagHeadMovement,
+          shuffleQuestions: data.shuffleQuestions,
+          shuffleOptions: data.shuffleOptions,
+          allowBook: data.allowedObjects.includes('book'),
+          allowLaptop: data.allowedObjects.includes('laptop'),
+        };
+        this.questions.forEach(q => this.removeAudio(q));
+        this.questions = data.questions.length > 0
+          ? data.questions.map(authoringQuestion)
+          : [createQuestion()];
+        this.approvedStudents = [];
+        if (data.glassesStudentIds?.length) {
+          this.students.getAll().subscribe({
+            next: roster => {
+              this.eyewearRoster = roster;
+              const set = new Set(data.glassesStudentIds);
+              this.approvedStudents = roster.filter(s => set.has(s.id));
+              this.cdr.markForCheck();
+            },
+            error: () => {
+              this.eyewearError = true;
+              this.cdr.markForCheck();
+            }
+          });
+        }
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.loadingExam = false;
+        this.errorMsg = err.error?.message || 'Could not load the exam for editing.';
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  duplicateCurrentExam() {
+    if (!this.editingExamId || this.duplicating) return;
+    this.duplicating = true;
+    this.errorMsg = '';
+    this.examService.duplicate(this.editingExamId).subscribe({
+      next: (copy) => {
+        this.duplicating = false;
+        if (this.router) {
+          void this.router.navigate(['/edit-exam', copy.id]);
+        }
+        this.loadForEditing(copy.id);
+        this.successMsg = `Cloned into exam #${copy.id}. Adjust the schedule and save when ready.`;
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.duplicating = false;
+        this.errorMsg = err.error?.message || 'Could not duplicate the exam.';
+        this.cdr.markForCheck();
+      }
+    });
+  }
   ifBalancedEnableLog(policy: string) {
     if (policy === 'Balanced') this.exam.recordQuestionActivity = true;
   }
@@ -94,7 +193,14 @@ export class ExamBuilderComponent implements OnInit {
   errorMsg = '';
   successMsg = '';
 
-  constructor(private students: StudentService, private groupService: GroupService, private examService: ExamService, private cdr: ChangeDetectorRef) {
+  constructor(
+    private students: StudentService,
+    private groupService: GroupService,
+    private examService: ExamService,
+    private cdr: ChangeDetectorRef,
+    @Optional() private route?: ActivatedRoute,
+    @Optional() private router?: Router,
+  ) {
     this.addQuestion();
   }
 
@@ -112,6 +218,7 @@ export class ExamBuilderComponent implements OnInit {
   removeAudio(q: Question) {
     if (q.audio) URL.revokeObjectURL(q.audio.url);
     q.audio = undefined;
+    q.existingAudio = undefined;
     q.audioError = '';
   }
 
@@ -122,7 +229,7 @@ export class ExamBuilderComponent implements OnInit {
     q.audioLoading = true;
     q.audioError = '';
     try {
-      const used = this.questions.reduce((sum, item) => sum + (item === q ? 0 : item.audio?.bytes ?? 0), 0);
+      const used = this.questions.reduce((sum, item) => sum + (item === q ? 0 : (item.audio?.bytes ?? item.existingAudio?.bytes ?? 0)), 0);
       const audio = await prepareAudio(file, examAudioLimit - used);
       if (this.destroyed || !this.questions.includes(q)) {
         URL.revokeObjectURL(audio.url);
@@ -179,7 +286,8 @@ export class ExamBuilderComponent implements OnInit {
     const minutes = this.exam.lobbyMinutes;
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 60) return false;
     if (!this.exam.title.trim() || !this.exam.startTime || this.exam.durationMinutes < 1 || this.exam.durationMinutes > 480 || this.exam.maxAttempts < 1 || this.exam.maxAttempts > 10 || this.exam.passingScore < 0 || this.exam.passingScore > 100) return false;
-    if (this.questions.reduce((sum, q) => sum + (q.audio?.bytes ?? 0), 0) > examAudioLimit) return false;
+    if (this.lockedByAttempts || this.loadingExam) return false;
+    if (this.questions.reduce((sum, q) => sum + (q.audio?.bytes ?? q.existingAudio?.bytes ?? 0), 0) > examAudioLimit) return false;
     return this.questions.every(q =>
       Number.isInteger(q.points) && q.points >= 1 && q.points <= 10 && !q.audioLoading && !q.audioError &&
       (q.kind !== 'multipleChoice' || (q.correctIndices?.length ?? 0) >= 2) &&
@@ -229,18 +337,26 @@ export class ExamBuilderComponent implements OnInit {
         written: q.kind === 'written' || undefined,
         correctIndices: q.correctIndices,
         audioWav: q.audio?.base64,
+        preserveAudioQuestionId: !q.audio && q.existingAudio ? q.existingAudio.questionId : undefined,
         orderIndex:   i,
         options:      q.options.map(o => o.text),
       })),
     };
 
-    this.examService.create(payload)
+    const request = this.editingExamId
+      ? this.examService.update(this.editingExamId, payload)
+      : this.examService.create(payload);
+
+    request
       .subscribe({
         next: () => {
-          this.successMsg = 'Exam created.';
+          this.successMsg = this.editingExamId ? 'Exam changes saved.' : 'Exam created.';
           this.saving = false; this.cdr.markForCheck();
         },
         error: (err) => {
+          if (err.status === 409) {
+            this.lockedByAttempts = true;
+          }
           this.errorMsg = err.error?.message ?? 'Server error.';
           this.saving = false; this.cdr.markForCheck();
         },

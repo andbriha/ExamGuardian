@@ -59,6 +59,7 @@ public:
     Q_INVOKABLE void noteAnswerEdit(int id) { if (durationSeconds() > 0) m_editTimes[QString::number(id)] = elapsedSeconds(); }
     Q_INVOKABLE void saveAnswers(const QVariantMap &answers);
     Q_INVOKABLE void heartbeat();
+    Q_INVOKABLE void runConnectionPreflight();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
     QVariantList availableExams() const { return m_catalog.exams(); }
     Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
@@ -106,6 +107,8 @@ signals:
     void examScoreReceived(int score, int totalQuestions);
     void extensionPending();
     void extensionGranted();
+    void durationUpdated();
+    void preflightFinished(bool ok, int latencyMs, const QString &message);
     void submitFinished(bool success, const QString &message);
     void prohibitedProcessAlert(const QString &processName);
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);

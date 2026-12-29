@@ -16,10 +16,11 @@ Use the **student portal link from your teacher**. If you received the school’
 ## Before exam day
 
 1. Check that the school address matches the one your teacher gave you.
-2. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
-3. Launch the client and connect to the application origin supplied by the school. Use the same deployment that issued your account.
-4. Check the schedule, time zone and rules. For a paper exam select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
-5. Check microphone permissions and audio output. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
+2. Open **Windows SmartScreen &amp; SHA-256 verification** on `/landing/` and compare the file’s SHA-256 hash using PowerShell (`Get-FileHash`). Self-hosted university builds may display *Windows protected your PC*; once the hash matches your school’s manifest, select **More info → Run anyway** while keeping Windows Defender enabled.
+3. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
+4. Launch the client, sign in to the application origin supplied by the school, and select **Check my setup** to run a two-minute rehearsal of your environment, face lighting, microphone and server upload latency without recording video or consuming an attempt.
+5. Check the schedule, time zone and rules. For a paper exam also select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
+6. Check audio output for listening questions. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
 
 ## Position two cameras for paper exams
 

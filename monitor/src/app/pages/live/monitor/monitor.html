@@ -3,8 +3,38 @@
     <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
     <small>Exam monitor · {{ refreshedAt ? 'Updated ' + (refreshedAt | date:'HH:mm:ss') : 'Waiting for data' }} · Auto-refresh every 8s</small>
   </div>
-  <button class="secondary" (click)="reloadAfterDecision()">↻ Refresh</button>
+  <div class="actions">
+    <button type="button" class="secondary" (click)="toggleGroupExtend()">
+      {{ showGroupExtend ? 'Cancel extension' : '+ Extend group time' }}
+    </button>
+    <button class="secondary" (click)="reloadAfterDecision()">↻ Refresh</button>
+  </div>
 </header>
+@if (showGroupExtend) {
+  <section class="surface group-extend-panel" aria-label="Extend time for active attempts">
+    <div>
+      <strong>Extend active attempts ({{ activeSessionCount }} currently in progress)</strong>
+      <small>Adds extra minutes to every unfinished attempt whose deadline has not expired yet. Finished attempts are unaffected.</small>
+    </div>
+    @if (groupExtendError) { <p role="alert">{{ groupExtendError }}</p> }
+    <div class="group-extend-fields">
+      <label>
+        Extra minutes (1–30)
+        <input type="number" min="1" max="30" step="1" [(ngModel)]="groupExtendMinutes" [disabled]="groupExtendSaving" />
+      </label>
+      <label class="group-extend-reason">
+        Reason (logged in attempt history)
+        <input type="text" maxlength="500" [(ngModel)]="groupExtendReason" [disabled]="groupExtendSaving"
+               placeholder="e.g. Campus Wi-Fi outage during first 5 minutes" />
+      </label>
+      <button type="button" class="action"
+              [disabled]="groupExtendSaving || !groupExtendReason.trim() || groupExtendMinutes < 1 || groupExtendMinutes > 30"
+              (click)="applyGroupExtension()">
+        {{ groupExtendSaving ? 'Applying…' : 'Apply +' + groupExtendMinutes + ' min' }}
+      </button>
+    </div>
+  </section>
+}
 <nav class="filters" aria-label="Filter attempts">
   @for (filter of filters; track filter.key) {
     <button [attr.aria-pressed]="!showQueue && sessionFilter === filter.key"

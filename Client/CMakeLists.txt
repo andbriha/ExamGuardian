@@ -107,6 +107,7 @@ qt_add_qml_module(appClient
         qml/screens/AnswerCard.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
+        qml/screens/SetupCheckDialog.qml
         qml/screens/CameraCheckDialog.qml
         qml/screens/CameraPreview.qml
         qml/screens/AgreementScreen.qml

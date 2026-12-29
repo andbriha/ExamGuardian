@@ -28,6 +28,7 @@ export interface DraftQuestion {
   interaction?: DraftInteraction;
   correctIndices?: number[];
   audio?: {name: string; url: string; base64: string; bytes: number};
+  existingAudio?: {questionId: number; bytes: number};
   audioLoading?: boolean;
   audioError?: string;
   text: string;
@@ -47,4 +48,51 @@ export function importedQuestion(question: {text:string; points:number; correctI
   const labels = question.options.map(option => option.trim().toLowerCase());
   const trueFalse = labels.length === 2 && [['true','false'],['правда','неправда'],['так','ні']].some(pair => pair.every(label => labels.includes(label)));
   return {...question,reportCategory:'General',kind:trueFalse ? 'trueFalse' : 'singleChoice',options:question.options.map(text => ({text}))};
+}
+export function authoringQuestion(q: {
+  id: number;
+  text: string;
+  points: number;
+  reportCategory: string;
+  written: boolean;
+  multipleAnswers: boolean;
+  correctIndex: number;
+  correctIndices?: number[];
+  interaction?: { kind: InteractionKind; rows: { prompt: string; accepted: string[] }[] };
+  hasAudio: boolean;
+  audioBytes: number;
+  options: string[];
+}): DraftQuestion {
+  let kind: QuestionKind = 'singleChoice';
+  let interaction: DraftInteraction | undefined;
+  if (q.interaction) {
+    kind = q.interaction.kind;
+    interaction = {
+      kind: q.interaction.kind,
+      rows: q.interaction.rows.map(r => ({
+        prompt: r.prompt,
+        solution: q.interaction!.kind === 'matching' ? (r.accepted[0] ?? '') : r.accepted.join(' | '),
+      })),
+    };
+  } else if (q.written) {
+    kind = 'written';
+  } else if (q.multipleAnswers) {
+    kind = 'multipleChoice';
+  } else {
+    const labels = q.options.map(o => o.trim().toLowerCase());
+    if (labels.length === 2 && [['true', 'false'], ['правда', 'неправда'], ['так', 'ні']].some(p => p.every(l => labels.includes(l)))) {
+      kind = 'trueFalse';
+    }
+  }
+  return {
+    kind,
+    interaction,
+    ...(kind === 'multipleChoice' ? { correctIndices: [...(q.correctIndices ?? [])] } : {}),
+    ...(q.hasAudio ? { existingAudio: { questionId: q.id, bytes: q.audioBytes || 0 } } : {}),
+    reportCategory: q.reportCategory || 'General',
+    text: q.text,
+    points: q.points,
+    correctIndex: q.correctIndex,
+    options: q.options.map(text => ({ text })),
+  };
 }

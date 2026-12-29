@@ -95,6 +95,12 @@ QString MediaViewModel::lightingStatus() const {
     return MobileGaze::lighting(m_media.calibrationImage());
 }
 
+QString MediaViewModel::frameLighting(QVideoSink *sink) const {
+    if (!sink) return QStringLiteral("waiting");
+    const auto frame = sink->videoFrame();
+    return frame.isValid() ? MobileGaze::lighting(frame.toImage()) : QStringLiteral("waiting");
+}
+
 void MediaViewModel::resetDeskSample() {
     ++m_deskEpoch;
     m_deskFaceFrame = m_media.frameNumber();

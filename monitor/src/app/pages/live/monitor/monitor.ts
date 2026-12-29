@@ -206,6 +206,52 @@ export class MonitorComponent implements OnInit, OnDestroy {
   admissionSaving = false;
   admissionError = '';
 
+  showGroupExtend = false;
+  groupExtendMinutes = 5;
+  groupExtendReason = '';
+  groupExtendSaving = false;
+  groupExtendError = '';
+
+  get activeSessionCount(): number {
+    return this.students.filter(s => !s.isFinished).length;
+  }
+
+  toggleGroupExtend() {
+    this.showGroupExtend = !this.showGroupExtend;
+    this.groupExtendError = '';
+  }
+
+  applyGroupExtension() {
+    const numId = this.examId ? parseInt(this.examId, 10) : NaN;
+    const reason = this.groupExtendReason.trim();
+    if (isNaN(numId) || this.groupExtendSaving) return;
+    if (!Number.isInteger(this.groupExtendMinutes) || this.groupExtendMinutes < 1 || this.groupExtendMinutes > 30) {
+      this.groupExtendError = 'Enter a whole number of minutes between 1 and 30.';
+      return;
+    }
+    if (!reason) {
+      this.groupExtendError = 'Enter a brief reason for extending active attempts.';
+      return;
+    }
+    this.groupExtendSaving = true;
+    this.groupExtendError = '';
+    this.examService.extendTime(numId, this.groupExtendMinutes, reason).pipe(takeUntil(this.destroyed)).subscribe({
+      next: (res) => {
+        this.groupExtendSaving = false;
+        this.showGroupExtend = false;
+        this.groupExtendReason = '';
+        this.savedMessage = `Added +${res.addedMinutes} min to ${res.updatedSessions} active attempt(s). Running student timers update automatically.`;
+        this.loadSessions(numId);
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.groupExtendSaving = false;
+        this.groupExtendError = err.error?.message || 'Could not extend active attempts.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
   // Video & Timeline states
   sessionViolations: ViolationAlertDto[] = [];
   readonly player: EvidencePlayer;
