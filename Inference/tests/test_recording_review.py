@@ -8,8 +8,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 import cv2
+import numpy as np
 
 from core.recording_review import _pending_jobs, _run_desk, inspect_clip, process_job, run_reviews
+from core.recording_quality import RecordingQuality
+
+
+def frame(x=0):
+    image = np.full((48, 64, 3), 80, dtype=np.uint8)
+    image[10:30, x:x + 16] = 210
+    return image
 
 
 class ReviewWorkerTests(unittest.IsolatedAsyncioTestCase):
@@ -51,11 +59,62 @@ class ReviewWorkerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CameraReviewTests(unittest.TestCase):
+    def test_obstruction_does_not_bridge_a_gap_after_a_motion_match(self):
+        check = RecordingQuality(desk=True)
+        for second, offset in enumerate([0, 8, 16, 24] * 2):
+            check.observe(frame(offset), second)
+        for second in (8, 9, 12, 13, 14):
+            check.observe(np.zeros_like(frame()), second)
+        self.assertEqual(check.intervals[-1], {"start": 12, "end": 15, "reason": "desk_obscured"})
+
+    @patch("core.recording_review.cv2.VideoCapture")
+    def test_repeated_motion_is_a_review_hint_with_two_times(self, capture):
+        video = capture.return_value
+        video.get.return_value = 1
+        video.retrieve.side_effect = [(True, frame(x)) for x in [0, 8, 16, 24, 32, 0, 8, 16, 24]]
+        face = Mock()
+        face.analyze_continuous.return_value = {"has_face": True}
+        result = inspect_clip("face.mp4", 9, face, threading.Event())
+        self.assertEqual(result["intervals"], [
+            {"start": 5, "end": 9, "earlierStart": 0, "reason": "repeated_motion"}])
+
+    @patch("core.recording_review.cv2.VideoCapture")
+    def test_static_desk_and_brief_shadow_are_clear_but_sustained_cover_is_marked(self, capture):
+        video = capture.return_value
+        video.get.return_value = 1
+        black = np.zeros_like(frame())
+        frames = [frame()] * 10 + [black] * 2 + [frame()] + [black] * 4
+        video.retrieve.side_effect = [(True, image) for image in frames]
+        detector = Mock()
+        detector.detect.return_value = {"violations": []}
+        result = inspect_clip("desk.mp4", len(frames), None, threading.Event(), desk_detector=detector)
+        self.assertEqual(result["intervals"], [{"start": 13, "end": 17, "reason": "desk_obscured"}])
+
+    @patch("core.recording_review.cv2.VideoCapture")
+    def test_only_isolated_weak_edge_phones_need_confirmation(self, capture):
+        video = capture.return_value
+        video.get.return_value = 1
+        video.retrieve.return_value = (True, frame())
+        edge = dict(type="cell phone", bbox=[0, 0, 15, 6], confidence=.55)
+        strong = dict(edge, confidence=.91)
+        inside = dict(edge, bbox=[10, 7, 30, 40])
+        watch = dict(edge, bbox=[1.2, 5, 18, 20])
+        rows = [[edge], [], [edge], [watch], [], [strong], [], [edge, inside], [], [edge]]
+        detector = Mock()
+        detector.detect.side_effect = [{"violations": row} for row in rows]
+        result = inspect_clip("desk.mp4", len(rows), None, threading.Event(), desk_detector=detector)
+        self.assertEqual(result["intervals"], [
+            {"start": 2, "end": 4, "reason": "edge_candidate"},
+            {"start": 5, "end": 6, "reason": "cell_phone"},
+            {"start": 7, "end": 8, "reason": "cell_phone"},
+        ])
+        self.assertEqual(detector.detect.call_count, len(rows))
+
     @patch("core.recording_review.cv2.VideoCapture")
     def test_desk_checks_phones_without_looking_for_faces(self, capture):
         video = capture.return_value
         video.get.return_value = 1
-        video.retrieve.return_value = (True, object())
+        video.retrieve.return_value = (True, frame())
         face, detector = Mock(), Mock()
         detector.detect.side_effect = [
             {"violations": [{"type": "book"}]},
@@ -80,7 +139,7 @@ class CameraReviewTests(unittest.TestCase):
     def test_live_camera_gets_priority_without_starving_recordings(self, capture):
         video = capture.return_value
         video.get.return_value = 1
-        video.retrieve.return_value = (True, object())
+        video.retrieve.return_value = (True, frame())
         analyzer = Mock()
         analyzer.analyze_continuous.return_value = {"has_face": True}
         stopped = Mock()
@@ -98,7 +157,7 @@ class CameraReviewTests(unittest.TestCase):
     def test_distinguishes_absence_from_poor_visibility(self, capture):
         video = capture.return_value
         video.get.return_value = 2
-        video.retrieve.return_value = (True, object())
+        video.retrieve.return_value = (True, frame())
         analyzer = Mock()
         analyzer.analyze_continuous.side_effect = [
             {"has_face": True}, {"quality_reason": "no_face"},
@@ -154,9 +213,10 @@ class CameraReviewTests(unittest.TestCase):
 
         video.grab.side_effect = grab
         video.get.side_effect = get
-        video.retrieve.side_effect = lambda: (True, timestamps[state["idx"]] / 1000.0)
+        video.retrieve.return_value = (True, frame())
         detector = Mock()
-        detector.detect.side_effect = lambda sec: {"violations": [{"type": "cell phone"}] if 7.5 <= sec < 9.5 else []}
+        detector.detect.side_effect = lambda _: {"violations": [{"type": "cell phone"}]
+                                                 if 7500 <= timestamps[state["idx"]] < 9500 else []}
         report = inspect_clip("vfr.mp4", 10.0, None, threading.Event(), desk_detector=detector)
         self.assertEqual(report["status"], "review")
         self.assertEqual(report["intervals"], [{"start": 8, "end": 10, "reason": "cell_phone"}])
@@ -183,3 +243,29 @@ class CameraReviewTests(unittest.TestCase):
             os.utime(desk_new, (200, 200))
             self.assertEqual(_pending_jobs(root, desk=True), [desk_new])
             self.assertEqual(_pending_jobs(root, desk=False), [cam_old])
+
+    def test_pending_jobs_interleave_sessions_without_starving_later_cohort(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for camera in ("", "desk-"):
+                for name, modified in (
+                    (f"10-{camera}1.pending", 100),
+                    (f"10-{camera}2.pending", 110),
+                    (f"10-{camera}3.pending", 120),
+                    (f"20-{camera}1.pending", 500),
+                    (f"20-{camera}2.pending", 510),
+                ):
+                    path = root / name
+                    path.write_text("5")
+                    os.utime(path, (modified, modified))
+                jobs = _pending_jobs(root, desk=bool(camera))
+                self.assertEqual(
+                    [j.name for j in jobs],
+                    [
+                        f"10-{camera}1.pending",
+                        f"20-{camera}1.pending",
+                        f"10-{camera}2.pending",
+                        f"20-{camera}2.pending",
+                        f"10-{camera}3.pending",
+                    ],
+                )

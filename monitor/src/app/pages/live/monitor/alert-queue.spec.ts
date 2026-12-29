@@ -15,6 +15,16 @@ describe('Alert queue', () => {
     return {getUnreviewed, queue};
   }
 
+  it('finds an exact attempt number and keeps camera placement under device checks', () => {
+    const {getUnreviewed, queue} = setup();
+    getUnreviewed.and.returnValue(of([...observations, {id: 3, examSessionId: 2, violationType: 'camera_off_center'}]));
+    queue.refresh();
+    queue.search.set('#2');
+    expect(queue.visible()).toEqual([]);
+    queue.filter.set('device');
+    expect(queue.visible().map(a => a.id)).toEqual(['3']);
+  });
+
   it('keeps the last queue on failure and separates waiting observations', () => {
     const {getUnreviewed, queue} = setup();
     getUnreviewed.and.returnValues(of(observations), throwError(() => new Error('offline')), of([]));

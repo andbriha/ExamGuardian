@@ -1,10 +1,10 @@
-import { Decision, nextObservation, ObservationReview } from './observation-review';
+import { Decision, nextObservation, ObservationReview } from '../../../review/observation-review';
 import { RecordingContext } from '../../../services/recording-context';
 import { attemptLength } from '../../../services/evidence-timeline';
 import { confidenceLabel, getViolationLabel, getViolationDetail, isClientReported, observationPriority, priorityLabel, episodeLabel, decisionLabel } from '../../../services/observation-presentation';
 import { EvidencePlayer, EvidenceStream } from '../../../services/evidence-player';
 import { Component, OnInit, ViewChild, ChangeDetectorRef, OnDestroy } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ObservationForm } from '../../../review/observation-form';
 import { CommonModule, Location } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
@@ -16,7 +16,7 @@ import { ExamService } from '../../../services/exam.service';
 @Component({
   selector: 'app-violation-detail',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, RecordingContext],
+  imports: [CommonModule, RouterModule, ObservationForm, RecordingContext],
   templateUrl: './violation-detail.html',
   styleUrls: ['./violation-detail.css']
 })

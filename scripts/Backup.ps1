@@ -4,7 +4,8 @@ param(
     [string]$DatabaseUser = 'postgres',
     [string]$ProjectName,
     [string]$EnvFile,
-    [string[]]$ComposeFile
+    [string[]]$ComposeFile,
+    [switch]$MetadataOnly
 )
 $ErrorActionPreference = 'Stop'
 if ($Database -notmatch '^[a-zA-Z0-9_]+$' -or $DatabaseUser -notmatch '^[a-zA-Z0-9_]+$') { throw 'Invalid database identifier.' }
@@ -42,10 +43,12 @@ try {
     Invoke-Compose exec -T db rm -f $archive 2>$null | Out-Null
 }
 
-Invoke-Compose cp 'api:/app/ExamVideos' (Join-Path $target 'videos')
-if ($LASTEXITCODE -ne 0) { throw 'Video backup failed.' }
-Invoke-Compose cp 'api:/app/InferenceImages' (Join-Path $target 'images')
-if ($LASTEXITCODE -ne 0) { throw 'Image backup failed.' }
+if (-not $MetadataOnly) {
+    Invoke-Compose cp 'api:/app/ExamVideos' (Join-Path $target 'videos')
+    if ($LASTEXITCODE -ne 0) { throw 'Video backup failed.' }
+    Invoke-Compose cp 'api:/app/InferenceImages' (Join-Path $target 'images')
+    if ($LASTEXITCODE -ne 0) { throw 'Image backup failed.' }
+}
 Invoke-Compose cp 'api:/app/credential-keys' (Join-Path $target 'credential-keys')
 if ($LASTEXITCODE -ne 0) { throw 'Credential key backup failed. Password documents need both the database and these keys.' }
 
@@ -62,7 +65,7 @@ try {
     Invoke-Compose exec -T ai_service python -c $cleanupCode $stateArchive 2>$null | Out-Null
 }
 
-@{database=$Database; databaseUser=$DatabaseUser; createdUtc=[DateTime]::UtcNow.ToString('O'); format=1} |
+@{database=$Database; databaseUser=$DatabaseUser; createdUtc=[DateTime]::UtcNow.ToString('O'); format=1; metadataOnly=[bool]$MetadataOnly} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $target 'backup.json') -Encoding utf8
 $checksums = @(Get-ChildItem -LiteralPath $target -Recurse -File | ForEach-Object {
     @{Path=$_.FullName.Substring($target.TrimEnd([IO.Path]::DirectorySeparatorChar).Length+1); Hash=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}

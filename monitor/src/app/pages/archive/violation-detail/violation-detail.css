@@ -28,7 +28,6 @@
 }
 .card-header,
 .identity,
-.action-btns,
 .conf-label {
   display: flex;
   align-items: center;
@@ -98,22 +97,11 @@ th {
 .decision p:empty {
   display: none;
 }
-.decision label,
 summary {
   font-weight: 600;
 }
 summary {
   cursor: pointer;
-}
-.decision textarea,
-.decision select {
-  padding: 10px;
-  border: 1px solid #b8c9d8;
-  border-radius: 8px;
-  width: 100%;
-  margin-top: 6px;
-  font-weight: 400;
-  background: white;
 }
 .decision [role='alert'],
 .decision [role='status'],
@@ -145,9 +133,6 @@ summary {
   background: #426ca0;
   border-radius: inherit;
 }
-.action-btns > * {
-  flex: auto;
-}
 @media (max-width: 1160px) {
   .content {
     grid-template-columns: minmax(0, 1fr);
@@ -160,7 +145,8 @@ summary {
   .card-body {
     padding: 12px;
   }
-
+}
+@container (max-width: 670px) {
   tr {
     border-top: 1px solid var(--line);
     padding: 6px;

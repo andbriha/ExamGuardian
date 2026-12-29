@@ -28,6 +28,7 @@ export class QuestionReview implements OnChanges, OnDestroy {
   follow = true;
   private poll?: ReturnType<typeof setInterval>;
   @Output() history = new EventEmitter<{questions: QuestionHistory[]; events: Action[]}>();
+  @Output() reviewed = new EventEmitter<void>();
   @Output() seek = new EventEmitter<number>();
   private readonly http = inject(HttpClient);
   private request?: Subscription;
@@ -67,6 +68,7 @@ export class QuestionReview implements OnChanges, OnDestroy {
         this.deciding.set(false);
         delete this.reasons[id];
         delete this.acknowledged[id];
+        this.reviewed.emit();
         this.refresh();
       },
       error: () => {
@@ -90,6 +92,7 @@ export class QuestionReview implements OnChanges, OnDestroy {
       this.reasons = {};
       this.acknowledged = {};
       this.pending = 0;
+      this.focusPending = false;
       this.follow = true;
       this.request?.unsubscribe();
       this.questions.set([]);
@@ -110,6 +113,24 @@ export class QuestionReview implements OnChanges, OnDestroy {
     this.decision?.unsubscribe();
     clearInterval(this.poll);
     this.request?.unsubscribe();
+  }
+
+  get hasDraft() {
+    return Object.values(this.reasons).some(reason => !!reason?.trim());
+  }
+
+  private focusPending = false;
+
+  reveal(late: boolean) {
+    if (!this.open) this.toggle();
+    this.focusPending = late;
+    if (late && !this.loading()) this.selectPending();
+  }
+
+  private selectPending() {
+    this.focusPending = false;
+    const pending = this.questions().find(q => this.late.has(q.id) && this.late.get(q.id)?.accepted == null);
+    if (pending) this.inspect(pending);
   }
 
   toggle() {
@@ -139,6 +160,7 @@ export class QuestionReview implements OnChanges, OnDestroy {
         if (match) this.selected = match;
         else this.select(rows.find(q => q.number === this.playing) ?? rows[0]);
         this.questions.set(rows);
+        if (this.focusPending) this.selectPending();
         this.history.emit({questions: rows, events: data.events});
         this.loading.set(false);
       },

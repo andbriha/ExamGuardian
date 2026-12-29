@@ -82,7 +82,7 @@ Run tests against disposable data. The command examples assume a local checkout 
 
 Build the `native_core_contract` target with Qt tests enabled. Put its absolute executable path in `EXAMGUARDIAN_NATIVE_CLIENT` and make the Qt libraries available on your path. Install the Python packages in `tests/requirements.txt` and `Inference/requirements-test.txt`. Run `pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment` from the repository root.
 
-The runner starts an isolated PostgreSQL database and API. The Qt test process trusts a short-lived test certificate for a local HTTPS listener on port 55113. The test covers consent, saved answers, refresh after an outage, expiry and approved recovery. It uses test admission tokens and runs without cameras or the interactive exam screens. Add `-NativeOnly` to run just the Qt scenarios. Unset `EXAMGUARDIAN_NATIVE_CLIENT` to run only the API contracts.
+The runner starts an isolated PostgreSQL database and API. The Qt test process trusts a short-lived test certificate for a local HTTPS listener. The runner prefers port 55113 and prints a replacement if the default is unavailable. The test covers consent, saved answers, refresh after an outage, expiry and approved recovery. It uses test admission tokens and runs without cameras or the interactive exam screens. Add `-NativeOnly` to run just the Qt scenarios. Unset `EXAMGUARDIAN_NATIVE_CLIENT` to run only the API contracts.
 
 ## Check cross-component changes
 

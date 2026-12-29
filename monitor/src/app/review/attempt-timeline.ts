@@ -2,6 +2,7 @@ import { Directive, ElementRef, inject, Component, EventEmitter, Input, OnChange
 import { VideoChunkDto, ViolationAlertDto } from '../services/violation.service';
 import { stamp } from '../services/evidence-timeline';
 import { QuestionHistory } from './question-history';
+import type { PairedMotion } from './paired-motion';
 import { buildTracks, lastVisit, Moment, Track, TrackView } from './attempt-tracks';
 
 // A long exam can have thousands of edits. Draw the static tracks once per
@@ -47,6 +48,7 @@ export class AttemptTimeline implements OnChanges {
   @Input() camera: VideoChunkDto[] = [];
   @Input() screen?: VideoChunkDto[];
   @Input() desk?: VideoChunkDto[];
+  @Input() pairedMotion?: PairedMotion;
   @Input() observations: ViolationAlertDto[] = [];
   @Input() questions: QuestionHistory[] = [];
   @Input() duration = 0;

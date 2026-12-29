@@ -38,7 +38,7 @@ In `Core/Core/Controllers/Proctoring/VideoUploadController.cs`, `GetChunks` expo
 
 Start with `test_parallel_paper_attempts_keep_all_streams_separate` in `tests/test_core_contract.py`. It withholds one desk clip and verifies that only its owner has incomplete delivery. A retry must leave a single copy of each index. This contract checks transport and scores without a running model.
 
-For live processing plus recorded review, use the local Inference image and cached weights. From the repository root with Docker and PowerShell available, run the following on a disposable test host. The runner uses localhost ports 55111 and 55112.
+For live processing plus recorded review, use the local Inference image and cached weights. From the repository root with Docker and PowerShell available, run the following on a disposable test host. The runner prefers localhost ports 55111 and 55112 and prints replacement ports when the defaults are unavailable.
 
 ```powershell
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -TwoStudents -DeskCamera

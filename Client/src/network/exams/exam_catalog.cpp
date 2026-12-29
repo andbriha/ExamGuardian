@@ -7,9 +7,11 @@
 
 QVariantMap ExamCatalog::find(int id) const {
     for (const auto &value : m_exams) {
-        const auto exam = value.toMap();
-        if (exam.value("id").toInt() == id)
+        auto exam = value.toMap();
+        if (exam.value("id").toInt() == id) {
+            if (m_deskChecks.contains(id)) exam.insert("deskCheckHands", m_deskChecks.value(id));
             return exam;
+        }
     }
     return {};
 }
@@ -38,10 +40,13 @@ void ExamCatalog::refresh(const QString &token) {
                     m_clock.start();
                 }
             }
-            // Server time changes on every poll; do not rebuild unchanged cards or lose keyboard focus.
+            // Keep per-refresh prompts out of the list model to preserve keyboard focus.
+            m_deskChecks.clear();
             for (auto &value : exams) {
                 auto exam = value.toMap();
                 exam.remove("serverTimeUtc");
+                const int hands = exam.take("deskCheckHands").toInt();
+                if (hands == 1 || hands == 2) m_deskChecks.insert(exam.value("id").toInt(), hands);
                 value = exam;
             }
             if (m_exams != exams) {

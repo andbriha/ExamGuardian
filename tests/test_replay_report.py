@@ -68,7 +68,7 @@ class ReplayScoringTests(unittest.TestCase):
                 review = (
                     {"status": "pending"}
                     if stream == "desk"
-                    else {"status": "clear", "samples": 60, "intervals": []}
+                    else {"status": "clear", "samples": 60, "intervals": [], "motion": {"face": [1, 2]}}
                 )
                 return [dict(chunkIndex=1, url=stream, cameraReview=review)]
             return path.encode()
@@ -77,6 +77,9 @@ class ReplayScoringTests(unittest.TestCase):
             scores = score_recordings([self.student], 1, read, pool)
             self.assertEqual(scores["verified"], 3)
             self.assertEqual(scores["camera_samples"], 60)
+            self.assertEqual(scores["camera_motionClips"], 1)
+            self.assertEqual(scores["face_cues"], 2)
+            self.assertEqual(scores["desk_motionClips"], 0)
             self.assertEqual(scores["desk_pending"], 1)
             self.assertEqual(scores["clean_clips"], 0)
             self.student.hashes["desk", 0] = self.student.hashes["camera", 0]
@@ -97,8 +100,16 @@ class ReplayScoringTests(unittest.TestCase):
 
     def test_clean_replay_with_complete_coverage(self):
         self.student.errors = Counter()
-        scores = Counter(camera_samples=60, desk_samples=60, writing_clips=1, writing_paperChanges=12)
+        scores = Counter(camera_samples=60, desk_samples=60, writing_clips=1, writing_paperChanges=12,
+                         camera_clear=1, desk_clear=1, camera_motionClips=1, desk_motionClips=1)
         check_replay([self.student], 1, {"live": {"voice": Counter(hit=1)}}, scores, [{"matches": 1}])
+
+    def test_completed_review_requires_motion_and_no_hands_in_empty_desk_scenes(self):
+        self.student.errors = Counter()
+        scores = Counter(camera_samples=60, desk_samples=60, camera_clear=1, desk_review=1,
+                         desk_motionClips=1, handMoved_cues=2)
+        with self.assertRaisesRegex(AssertionError, "camera missing paired review.*spurious hand movement"):
+            check_replay([self.student], 1, {"live": {}}, scores, [{"matches": 1}])
 
     def test_counts_empty_seats_and_boundary_frames(self):
         self.student.frames = [0, 59, 60]

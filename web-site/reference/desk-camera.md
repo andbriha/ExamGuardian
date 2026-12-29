@@ -71,7 +71,7 @@ The recording worker normally waits two seconds between scans of its queue. We t
 
 ### Run the test
 
-Use this test to check whether the server keeps up with live requests while it reviews uploaded footage. It requires Docker, PowerShell 7, Python, the local Inference image and cached weights described in the [performance guide](performance.md#repeat-the-test). Run one command at a time from the repository root. The runner uses localhost ports 55111 and 55112.
+Use this test to check whether the server keeps up with live requests while it reviews uploaded footage. It requires Docker, PowerShell 7, Python, the local Inference image and cached weights described in the [performance guide](performance.md#repeat-the-test). Run one command at a time from the repository root. The runner prefers localhost ports 55111 and 55112 and prints replacement ports when the defaults are unavailable.
 
 ```powershell
 $env:INFERENCE_CPU_THREADS = '4'

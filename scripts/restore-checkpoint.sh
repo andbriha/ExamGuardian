@@ -36,9 +36,25 @@ for entry in entries:
         raise SystemExit(f"Backup checksum mismatch: {entry['Path']}")
 PY
 
+METADATA_ONLY="$(python3 - "$BACKUP_DIR" <<'PY'
+import json, pathlib, sys
+meta_path = pathlib.Path(sys.argv[1]) / "backup.json"
+meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+print("1" if meta.get("metadataOnly") else "0")
+PY
+)"
+
 mkdir -p "$TARGET"
-for folder in videos images state; do
-  cp -a "${BACKUP_DIR}/${folder}" "${TARGET}/${folder}"
+cp -a "${BACKUP_DIR}/state" "${TARGET}/state"
+for folder in videos images; do
+  if [ -d "${BACKUP_DIR}/${folder}" ]; then
+    cp -a "${BACKUP_DIR}/${folder}" "${TARGET}/${folder}"
+  elif [ "$METADATA_ONLY" -eq 1 ]; then
+    mkdir -p "${TARGET}/${folder}"
+  else
+    echo "Backup folder missing: ${folder}" >&2
+    exit 1
+  fi
 done
 if [ -d "${BACKUP_DIR}/credential-keys" ]; then
   cp -a "${BACKUP_DIR}/credential-keys" "${TARGET}/credential-keys"
@@ -78,7 +94,7 @@ docker cp "${BACKUP_DIR}/database.dump" "${NAME}:/tmp/database.dump"
 docker exec "$NAME" pg_restore -U restore -d examguardian_restore --no-owner --no-privileges --exit-on-error /tmp/database.dump
 docker exec "$NAME" rm -f /tmp/database.dump >/dev/null 2>&1 || true
 
-python3 - "$TARGET" "$NAME" "$PORT" "$BACKUP_DIR" <<'PY'
+python3 - "$TARGET" "$NAME" "$PORT" "$BACKUP_DIR" "$METADATA_ONLY" <<'PY'
 import json, pathlib, sys
 
 target = pathlib.Path(sys.argv[1])
@@ -89,6 +105,7 @@ meta = {
     "database": "examguardian_restore",
     "user": "restore",
     "sourceBackup": sys.argv[4],
+    "metadataOnly": sys.argv[5] == "1",
 }
 (target / "restore.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 PY

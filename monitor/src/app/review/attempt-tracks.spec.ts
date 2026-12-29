@@ -12,6 +12,13 @@ const sources: Sources = {
 };
 
 describe('Attempt tracks', () => {
+  it('uses the clip offset for both moments when motion repeats', () => {
+    const camera: VideoChunkDto = {...face, cameraReview: {status: 'review',
+      intervals: [{start: 7, end: 11, reason: 'repeated_motion', earlierStart: 1}]}};
+    const {marks} = buildTracks({...sources, camera: [camera]});
+    expect(marks[0].start).toBe(12);
+    expect(marks[0].label).toContain('Similar motion repeated · compare 0:06');
+  });
   it('projects desk marks and paper changes from the desk clock and separates pending analysis', () => {
     const desk: VideoChunkDto = {...face, metadata: {stream: 'desk', startOffsetSeconds: 11, durationSeconds: 7},
       cameraReview: {status: 'review', intervals: [{start: 4, end: 9, reason: 'unclear'}],

@@ -12,7 +12,7 @@ services:
       - app_network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-postgres} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -44,6 +44,7 @@ services:
       - Bootstrap__ExaminerPassword=${BOOTSTRAP_EXAMINER_PASSWORD:-}
       - Seed__DemoExam=${SEED_DEMO_EXAM:-false}
       - Privacy__RequireExplicitConsent=${PRIVACY_REQUIRE_EXPLICIT_CONSENT:-false}
+      - Retention__Days=${RETENTION__DAYS:-0}
     volumes:
       - shared_images:/app/InferenceImages
       - exam_videos:/app/ExamVideos

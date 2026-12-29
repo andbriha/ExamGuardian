@@ -15,6 +15,11 @@ export class App implements OnInit, OnDestroy {
   private authSubscription?: Subscription;
   userLogin: string | null = null;
   menuOpen = false;
+  private readonly laptop = window.matchMedia('(max-width: 1180px)');
+  private sidebarChoice?: boolean;
+  get compact() { return this.sidebarChoice ?? this.laptop.matches; }
+  toggleSidebar() { this.sidebarChoice = !this.compact; }
+  private readonly onResize = () => this.cdr.markForCheck();
   isLoggedIn: boolean = false;
 
   constructor(
@@ -24,6 +29,7 @@ export class App implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit() {
+    this.laptop.addEventListener('change', this.onResize);
     this.authSubscription = this.authService.stateChanged.subscribe(() => {
       this.checkAuth();
       this.cdr.markForCheck();
@@ -31,6 +37,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.laptop.removeEventListener('change', this.onResize);
     this.authSubscription?.unsubscribe();
   }
 

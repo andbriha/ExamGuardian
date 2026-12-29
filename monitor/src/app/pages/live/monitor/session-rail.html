@@ -1,0 +1,62 @@
+<div class="tabs" role="group" aria-label="Browse exam">
+  <button [attr.aria-pressed]="!showQueue" (click)="showQueueChange.emit(false)">Students</button>
+  <button [attr.aria-pressed]="showQueue" (click)="showQueueChange.emit(true)">
+    Open events · {{ queue.alerts().length }}{{ queue.error ? ' !' : '' }}
+  </button>
+</div>
+@if (requests) {
+  <button class="requests" (click)="seeRequests.emit()" aria-live="polite">
+    {{ requests === 1 ? '1 student request' : requests + ' student requests' }} · Review now →
+  </button>
+}
+@if (!showQueue) {
+  <input type="search" aria-label="Search by student or session ID" placeholder="Name or attempt #"
+         [ngModel]="search" (ngModelChange)="searchChange.emit($event)">
+  <div class="list">
+    @for (s of sessions; track s.sessionId) {
+      <button class="student-card" [attr.aria-pressed]="selected === s.sessionId"
+          [class.selected]="selected === s.sessionId" (click)="pick.emit(s)">
+        <span class="initial" aria-hidden="true" [class.urgent]="filters.resume(s) || filters.connection(s)"
+          [class.done]="s.verdict && !filters.decision(s)">{{ s.name.trim().charAt(0).toUpperCase() }}</span>
+        <span class="description">
+          <strong>{{ s.name }}</strong>
+          <span [class.request]="filters.resume(s) || filters.connection(s)">{{ nextStep(s) }}
+            @if (s.extensionUntil) { · by {{ s.extensionUntil | date:'HH:mm:ss' }} }
+          </span>
+        </span>
+        <small>#{{ s.sessionId }}</small>
+      </button>
+    } @empty {
+      <p>{{ filtered || search ? 'No matching attempts.' : 'Waiting for students to start.' }}</p>
+    }
+  </div>
+  @if (filtered || search) {
+    <button class="reset" (click)="reset.emit()">Show all attempts</button>
+  }
+} @else {
+  <input type="search" [(ngModel)]="queue.search" aria-label="Search open events" placeholder="Student, # or event">
+  <select aria-label="Event queue" [(ngModel)]="queue.filter">
+    <option value="new">New observations</option>
+    <option value="device">Device checks ({{ queue.deviceCount() }})</option>
+    <option value="waiting">Awaiting evidence</option>
+    <option value="all">All open</option>
+  </select>
+  @if (queue.error) {
+    <p role="alert">{{ queue.error }} <button class="secondary" (click)="queue.refresh()" [disabled]="queue.loading">Retry</button></p>
+  }
+  <div class="list">
+    @for (a of queue.visible(); track a.id) {
+      <button class="alert-card" [class.selected]="eventId === a.raw.id" [attr.aria-pressed]="eventId === a.raw.id" (click)="jump.emit(a)">
+        <small>{{ device(a.raw.violationType) ? 'Device check' : priority(a.raw) }} · {{ a.time }}</small>
+        <strong>{{ a.studentName }} · #{{ a.sessionId }}</strong>
+        <span>{{ stamp(a.relativeSec) }} · {{ a.type }}</span>
+      </button>
+    } @empty {
+      <p>{{ queue.loading ? 'Loading events…' : 'No matching events in this queue.' }}</p>
+      @if (queue.filter() !== 'all' && queue.alerts().length) {
+        <button class="reset" (click)="queue.filter.set('all')">See all open events</button>
+      }
+    }
+  </div>
+  @if (queue.updatedAt) { <small>Events updated {{ queue.updatedAt | date:'HH:mm:ss' }}</small> }
+}

@@ -39,7 +39,7 @@ Acceptance (`Accepted`) requires completed grading, delivered evidence (or expli
 
 ## AI and operational boundaries
 
-Identity checks use DeepFace (`Facenet512` + `Fasnet` anti-spoofing, downscaled to `<= 640 px`), landmarks use MediaPipe, objects use YOLOv8n and speech uses WebRTC VAD (live Vosk STT is off by default). Episode windows scale with `sample_interval` (`1..6 s`) and close after 10 s of quiet hysteresis. Nginx starts independently of Inference readiness so exam access and grading survive AI restarts.
+Identity checks use DeepFace (`Facenet512` + `Fasnet` anti-spoofing, downscaled to `<= 640 px`). MediaPipe estimates landmarks and YOLOv8n detects objects. WebRTC screens live audio and the Docker image includes Silero VAD for confirmation. Live Vosk transcription is off by default. Episode timing depends on the observation type and sampling interval. Nginx starts independently of Inference readiness so exam access and grading survive AI restarts.
 
 Development and production Compose profiles isolate secrets, databases, media volumes, signing keys and client queues. DEV attempts using identity bypass (`dev_`) are permanently marked and excluded from `Accepted` verdicts and grade exports.
 

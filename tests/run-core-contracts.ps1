@@ -14,6 +14,12 @@ if ($RestartCore -and (!$ProductionEnvironment -or $DevelopmentTools -or $Native
     throw 'Run -RestartCore separately with -ProductionEnvironment.'
 }
 $protectedPorts=@(4200,4321,5000,5432,8000,8080,8081)
+. (Join-Path $PSScriptRoot 'disposable-ports.ps1')
+$ApiPort = Resolve-DisposablePort $ApiPort ($protectedPorts + @($AiPort, $NativeHttpsPort)) -Explicit:($PSBoundParameters.ContainsKey('ApiPort'))
+$AiPort = Resolve-DisposablePort $AiPort ($protectedPorts + @($ApiPort, $NativeHttpsPort)) -Explicit:($PSBoundParameters.ContainsKey('AiPort'))
+if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+    $NativeHttpsPort = Resolve-DisposablePort $NativeHttpsPort ($protectedPorts + @($ApiPort, $AiPort)) -Explicit:($PSBoundParameters.ContainsKey('NativeHttpsPort'))
+}
 if (($protectedPorts -contains $ApiPort) -or ($protectedPorts -contains $AiPort) -or ($ApiPort -eq $AiPort)) {
     throw 'ApiPort and AiPort must be distinct disposable loopback ports outside standard dev/prod ports.'
 }
@@ -85,7 +91,7 @@ try {
     docker network create $network | Out-Null; Check-Exit 'Test network'
     docker run -d --name $db --network $network --network-alias db @dbStorage -e POSTGRES_USER=tester -e POSTGRES_PASSWORD=examguardian-test-only -e POSTGRES_DB=examguardian_test postgres:16-alpine | Out-Null; Check-Exit 'Test database'
     $ready=$false
-    for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
+    for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -h 127.0.0.1 -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
     if (!$ready) {throw 'Test database not ready.'}
     $runtimeEnvironment=if($ProductionEnvironment){'Production'}else{'Development'}
     $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', "Jwt__Key=$jwtKey", '-e', "Jwt__Issuer=$jwtIssuer", '-e', "Jwt__Audience=$jwtAudience", '-e', "AiService__ApiKey=$aiKey", '-e', 'Bootstrap__ExaminerLogin=admin', '-e', "Bootstrap__ExaminerPassword=$bootstrapPassword", '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
@@ -147,7 +153,11 @@ try {
     if ($TwoStudents) {
         $source = Join-Path $root 'Inference'
         $mounts = @('-v', "${recordings}:/app/recordings:ro", '-e', 'RECORDING_REVIEW_PATH=/app/recordings')
-        foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
+        $parts = @('api','core','main.py','model-manifest.json','download_motion_models.py')
+        foreach ($model in 'motion','silero') {
+            if (Test-Path -LiteralPath "$source/models/$model" -PathType Container) { $parts += "models/$model" }
+        }
+        foreach ($part in $parts + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
         $aiSettings = @()

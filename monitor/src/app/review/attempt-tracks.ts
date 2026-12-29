@@ -3,6 +3,7 @@ import { captureRange, stamp } from '../services/evidence-timeline';
 import { VideoChunkDto, ViolationAlertDto } from '../services/violation.service';
 import { getViolationLabel } from '../services/observation-presentation';
 import { QuestionHistory } from './question-history';
+import { PairedMotion } from './paired-motion';
 
 export type TrackView = 'camera' | 'desk' | 'screen';
 export interface Moment {
@@ -17,6 +18,7 @@ export interface Moment {
 export interface Track { label: string; spans: Moment[]; view?: TrackView; }
 export interface Sources {
   camera: VideoChunkDto[];
+  pairedMotion?: PairedMotion;
   desk?: VideoChunkDto[];
   screen?: VideoChunkDto[];
   observations: ViolationAlertDto[];
@@ -25,8 +27,9 @@ export interface Sources {
   duration: number;
 }
 
-const reasons = {no_face: 'Face missing', multiple_faces: 'Multiple faces',
-  cell_phone: 'Possible phone', unclear: 'Unclear image'};
+export const recordingReasons = {no_face: 'Face missing', multiple_faces: 'Multiple faces',
+  repeated_motion: 'Similar motion repeated', desk_obscured: 'Desk view unclear',
+  cell_phone: 'Possible phone', edge_candidate: 'Unidentified object at frame edge', unclear: 'Unclear image'};
 
 export function visitMoments(questions: QuestionHistory[]): Moment[] {
   return questions.flatMap(q => q.intervals.map(span => ({
@@ -43,6 +46,7 @@ export function buildTracks(sources: Sources) {
   const actions: Moment[] = [];
   const samples: Moment[] = [];
   const paper: Moment[] = [];
+  const paired = sources.desk?.length ? sources.pairedMotion ?? new PairedMotion(sources.camera, sources.desk) : null;
   const marks: Moment[] = [];
   const point = (time: number, label: string): Moment => ({start: time, end: time, label});
 
@@ -63,12 +67,17 @@ export function buildTracks(sources: Sources) {
       if (checked) {
         for (const item of review.intervals) {
           if (item.start < 0 || item.start >= range.duration || item.end < item.start) continue;
+          const earlier = item.earlierStart;
+          const compare = earlier != null && earlier >= 0 && earlier < item.start
+            ? ' · compare ' + stamp(start + earlier) : '';
           marks.push({start: start + item.start, end: Math.min(end, start + item.end),
-            label: label + ' · ' + reasons[item.reason], view, kind: 'review'});
+            label: label + ' · ' + recordingReasons[item.reason] + compare, view, kind: 'review'});
         }
         for (const change of review.paper?.changes ?? []) {
-          if (change.after >= 0 && change.after < range.duration)
-            paper.push({...point(start + change.after, 'Paper change'), view});
+          if (change.after >= 0 && change.after < range.duration) {
+            const detail = paired?.describe({before: start + change.before, after: start + change.after});
+            paper.push({...point(start + change.after, detail ? 'Paper change · ' + detail : 'Paper change'), view});
+          }
         }
       }
       samples.push({start, end, label: label + ' · ' + (checked ? 'Frames sampled' : review.status),

@@ -75,7 +75,8 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
                 }
                 await db.SaveChangesAsync();
             }
-            if (stream is "camera" or "desk") RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream);
+            if (stream is "camera" or "desk")
+                RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream, attempt.RequiresDeskCamera());
             await transaction.CommitAsync();
             return new(RecordingOutcome.Saved, new { status = "saved", sessionId, chunkIndex, stream, sha256 = hash, sizeBytes = file.Length });
         }

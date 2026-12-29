@@ -323,7 +323,8 @@ def run_real_mini_dataset_evaluation(
         "schema_version": "2026-12-real-dataset-eval-v1",
         "dataset": "ExamGuardian mixed-media regression set",
         "catalog_sha256": registry.catalog_sha256,
-        "backend": "real (MediaPipe FaceLandmarker + YOLOv8n + DeepFace Facenet512 + MiniFASNet + WebRTC VAD)",
+        "backend": "real (MediaPipe FaceLandmarker + YOLOv8n + DeepFace Facenet512 + MiniFASNet + "
+                   + ("WebRTC and Silero VAD" if models.audio.confirmation else "WebRTC VAD") + ")",
         "frames_evaluated": len(frame_latencies_ms),
         "frame_latency_ms": {"p50": p50_ms, "p95": p95_ms},
         "scenarios_passed": passed_count,

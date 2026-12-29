@@ -70,6 +70,26 @@ def _voiced_pcm_chunk(duration_sec: float, rate: int = 16000) -> bytes:
 
 
 class AdversarialPipelineRegressionTests(unittest.TestCase):
+    def test_only_sustained_candidates_need_neural_confirmation(self):
+        with patch("models.speech_confirmation.SpeechConfirmation") as confirm:
+            analyzer = AudioAnalyzer(confirmation=confirm)
+            self.assertFalse(analyzer.analyze(bytes(320000))["violation"])
+            confirm.confirms.assert_not_called()
+            pcm = _voiced_pcm_chunk(6)
+            confirm.confirms.return_value = False
+            self.assertIsNone(analyzer.analyze(pcm)["type"])
+            confirm.confirms.assert_called_once_with(pcm, 16000, 3.0)
+            confirm.confirms.return_value = True
+            self.assertEqual(analyzer.analyze(pcm)["type"], "voice_activity")
+
+    def test_permitted_speech_keeps_receipt_without_running_a_detector(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(outbox, "STATE_PATH", Path(tmp) / "speech.db"):
+            result = process_audio(252, {"allowSpeech": True}, bytes(64000), 16000, 0, None, None)
+            self.assertFalse(result["violation"])
+            self.assertEqual(result["window_end"], 2)
+            with outbox.connect() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 0)
+
     def test_downward_lap_stare_does_not_poison_pitch_baseline(self):
         state = {}
         emitted_types: set[str] = set()

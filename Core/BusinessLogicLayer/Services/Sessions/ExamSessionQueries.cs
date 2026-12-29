@@ -24,6 +24,11 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         var attempt = await Details.SingleOrDefaultAsync(s => s.Id == id);
         if (attempt == null) return null;
         var detail = attempt.ToDto(forExaminer: forExaminer);
+        if (forExaminer)
+        {
+            detail.EvidenceManifestJson = attempt.EvidenceManifestJson;
+            detail.LateAnswerCount = LateAnswerReview.PendingCount(attempt.LateAnswersJson);
+        }
         detail.RecordScreen = attempt.RecordsScreen();
         detail.EstimateGaze = attempt.EstimatesGaze();
         detail.RecordQuestionActivity = attempt.RecordsQuestionActivity();

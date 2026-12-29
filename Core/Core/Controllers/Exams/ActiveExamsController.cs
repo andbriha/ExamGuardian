@@ -1,6 +1,7 @@
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
+using Core.Services.Recordings;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Controllers.Exams;
 
 [ApiController, Route("api/Exams"), Authorize(Roles = SystemRoles.Examiner)]
-public sealed class ActiveExamsController(AppDbContext db, Core.Services.Sessions.LobbyPresence lobby) : ControllerBase
+public sealed class ActiveExamsController(AppDbContext db, Core.Services.Sessions.LobbyPresence lobby,
+    RecordingChecklistService checklist) : ControllerBase
 {
     [HttpGet("active-summary")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -59,6 +61,8 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                 LateAnswerCount = BusinessLogicLayer.Services.Sessions.LateAnswerReview.PendingCount(s.LateAnswersJson),
                 s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt,
                 s.LastIdentityVerifiedAt, s.IdentityChecksCount, s.EvidenceStatus,
+                s.EvidenceRevision, s.EvidenceManifestJson, s.IntegrityHistoryJson, s.IntegrityVerdict, s.AcceptedWithGap,
+                IdentityVerificationSkipped = s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"),
                 s.MeasuredOutageSeconds, s.LastOutageSeconds, s.LastOutageStartedAt,
                 Score = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut")
                     ? (double?)s.Score : null,
@@ -80,9 +84,14 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                 : 0;
             return new
             {
+                recordingChecks = a.IsFinished && a.EvidenceStatus != "Expired" &&
+                    a.IntegrityVerdict is not ("Accepted" or "Rejected" or "Retake")
+                    ? checklist.ForRoster(a.Id, a.EvidenceRevision, a.StartTime, a.IntegrityHistoryJson, a.EvidenceManifestJson)
+                    : null,
                 a.CorrectiveGlassesAllowed, a.Id, a.ExamId, a.StudentId, a.StudentName,
                 a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount,
-                a.IsFinished, a.Status, a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt,
+                a.IsFinished, a.Status, a.IntegrityVerdict, a.AcceptedWithGap, a.IdentityVerificationSkipped,
+                a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt,
                 a.LastIdentityVerifiedAt, a.IdentityChecksCount, a.EvidenceStatus,
                 a.MeasuredOutageSeconds, a.LastOutageSeconds, concurrentOutageCount = concurrent,
                 a.Score, a.ViolationCount, a.PendingObservationCount, a.BlockingPendingObservationCount,

@@ -3,7 +3,16 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
+export interface RecordingChecklist {
+  pending: number;
+  interruption: boolean;
+  clips: { stream: 'camera' | 'desk'; index: number; reason: string; startSeconds: number | null }[];
+  version: string;
+}
+
 export interface ExamSessionDto {
+  recordingReview?: RecordingChecklist;
+  recordingChecks?: { pending: number; required: number } | null;
   recordScreen?: boolean;
   estimateGaze?: boolean;
   recordQuestionActivity?: boolean;
@@ -23,6 +32,7 @@ export interface ExamSessionDto {
   passingScoreAtStart: number;
   isFinished: boolean;
   violationCount: number;
+  lateAnswerCount?: number;
   pendingObservationCount?: number;
   blockingPendingObservationCount?: number;
   confirmedObservationCount?: number;
@@ -45,9 +55,10 @@ export interface ExamSessionDto {
 }
 
 export type LiveAttempt = Pick<ExamSessionDto,
-  'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount'
+  'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount' | 'recordingChecks' | 'identityVerificationSkipped' | 'acceptedWithGap'
 > & {
   status?: string;
+  integrityVerdict?: string;
   lateAnswerCount?: number;
   deadlineUtc?: string;
   startTime?: string;
@@ -109,5 +120,14 @@ export class SessionService {
   gradeWritten(id: number, awards: Record<number, number>, expectedVersion: string) {
     return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/written`, {awards, expectedVersion});
   }
-  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false, acceptIncompleteEvidence = false): Observable<ExamSessionDto> { return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`,{verdict,notes,...(recordingChecked ? {recordingChecked} : {}),...(acceptIncompleteEvidence ? {acceptIncompleteEvidence} : {}),...(expectedVersion ? {expectedVersion} : {})}); }
+  review(id: number, verdict: string, notes: string, expectedVersion?: string, recordingChecked = false,
+         acceptIncompleteEvidence = false, recordingVersion?: string): Observable<ExamSessionDto> {
+    return this.http.post<ExamSessionDto>(`${this.apiUrl}/${id}/review`, {
+      verdict, notes,
+      ...(expectedVersion ? {expectedVersion} : {}),
+      ...(recordingVersion ? {recordingVersion} : {}),
+      ...(recordingChecked ? {recordingChecked} : {}),
+      ...(acceptIncompleteEvidence ? {acceptIncompleteEvidence} : {}),
+    });
+  }
 }

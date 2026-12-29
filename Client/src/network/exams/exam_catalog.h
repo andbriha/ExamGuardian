@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QNetworkAccessManager>
 #include <QVariantList>
 
@@ -24,6 +25,7 @@ class ExamCatalog final : public QObject {
   private:
     QNetworkAccessManager &m_network;
     QVariantList m_exams;
+    QHash<int, int> m_deskChecks;
     bool m_loading = false;
     qint64 m_serverTime = 0;
     QElapsedTimer m_clock;

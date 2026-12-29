@@ -3,6 +3,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
+import { ReportArchiveService } from '../group-results/report-archive.service';
+import { buildQueue, ReviewQueue } from './review-queue';
 import { ReportsHubComponent } from './reports-hub';
 import { By } from '@angular/platform-browser';
 import { GroupResultsComponent } from '../group-results/group-results';
@@ -111,6 +113,39 @@ describe('Teacher review workflow', () => {
     expect(component.reviewBlock('Accepted')).toContain('recording');
     fixture.nativeElement.querySelector('.decision input[type=checkbox]').click();
     expect(component.reviewBlock('Accepted')).toBe('');
+  });
+  it('shows desk checks before accepting even with no observations and binds the decision to the clips', () => {
+    const {fixture, component} = setup();
+    component.openReview('2');
+    const session = {
+      id: 2, examId: 7, isFinished: true, evidenceStatus: 'Delivered', pendingObservationCount: 0,
+      confirmedObservationCount: 0, integrityVerdict: 'UnderReview', reviewVersion: 'attempt-2',
+      recordingReview: {pending: 0, interruption: false, version: 'clips-2', clips: [
+        {stream: 'desk', index: 2, startSeconds: 22, reason: 'cell_phone'},
+      ]},
+    };
+    http.expectOne(r => r.url.endsWith('/ExamSessions/2')).flush(session);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('.recording-checks a');
+    expect(link.getAttribute('href')).toContain('/monitor/7?session=2&stream=desk&at=22');
+    expect(link.textContent).toContain('0:22');
+    expect(fixture.nativeElement.textContent).toContain('Possible phone');
+    expect(component.reviewBlock('Accepted')).toContain('recording');
+    fixture.nativeElement.querySelector('.decision input[type=checkbox]').click();
+    component.reviewVerdict = 'Accepted';
+    component.reviewNotes = 'Checked both streams';
+    component.saveReview();
+    const save = http.expectOne(r => r.method === 'POST');
+    expect(save.request.body.recordingVersion).toBe('clips-2');
+    expect(save.request.body.recordingChecked).toBeTrue();
+    save.flush({code: 'recording_changed'}, {status: 409, statusText: 'Changed'});
+    expect(component.recordingChecked).toBeFalse();
+    component.refreshReview();
+    http.expectOne(r => r.url.endsWith('/ExamSessions/2')).flush({
+      ...session, recordingReview: {...session.recordingReview, pending: 1},
+    });
+    expect(component.reviewBlock('Accepted')).toContain('in progress');
+    expect(component.reviewNotes).toBe('Checked both streams');
   });
 
   it('preserves a zero mark when the examiner cancels a refresh', () => {
@@ -223,5 +258,95 @@ describe('Teacher review workflow', () => {
     http.expectOne(r => r.url.endsWith('/report-archive/catalog')).flush(catalog);
     http.expectOne(r => r.url.endsWith('/grade-exports')).flush([]);
     expect(component.reviewSuccess).toBe('Decision saved.');
+  });
+
+  const completed = {
+    id: 7, studentId: 'a', examId: 42, status: 'Completed', isFinished: true,
+    evidenceStatus: 'Delivered', integrityVerdict: 'UnderReview', reviewVersion: 'v1'
+  };
+
+  it('collects the latest finished attempts across pages without falling back to an older attempt', () => {
+    let result: ReviewQueue | undefined;
+    TestBed.inject(ReportArchiveService).queue('A', 42, 'pending', 'ann', false)
+      .subscribe(queue => result = queue);
+    const request = (page: string) => http.expectOne(r => r.url.endsWith('/report-archive') &&
+      r.params.get('page') === page && r.params.get('search') === 'ann' && r.params.get('pageSize') === '100');
+    request('1').flush({...pageData, matched: 101, total: 101, sessions: [
+      completed, {...completed, id: 8, isFinished: false}
+    ]});
+    expect(result).toBeUndefined();
+    request('2').flush({...pageData, matched: 101, total: 101, sessions: [
+      {...completed, id: 9, status: 'PendingGrading', pendingObservationCount: 1, blockingPendingObservationCount: 0}
+    ]});
+    expect(result!.items.map(item => item.id)).toEqual([9]);
+    expect(result!.current.written).toBeTrue();
+    expect(result!.current.evidence).toBeFalse();
+    expect(buildQueue([result!.current, result!.current], 'written').items.length).toBe(1);
+  });
+
+  const queueForTwo = () => new ReviewQueue('pending', [7, 8].map(id => ({
+    id, name: 'Student ' + id, login: 's' + id, pending: true, evidence: false, written: false, task: ''
+  })));
+
+  it('stays on conflict and advances once only after acknowledgement, clearing the previous draft', () => {
+    const {component} = setup();
+    const queue = queueForTwo();
+    component.startQueue(queue);
+    http.expectOne(r => r.url.endsWith('/ExamSessions/7')).flush(completed);
+    component.reviewVerdict = 'Accepted';
+    component.reviewNotes = 'Checked recordings';
+    component.saveReview();
+    component.navigate(1);
+    expect(component.canLeave()).toBeFalse();
+    http.expectOne(r => r.method === 'POST').flush({message: 'Changed'}, {status: 409, statusText: 'Conflict'});
+    expect(queue.current.id).toBe(7);
+    expect(component.reviewNotes).toBe('Checked recordings');
+    expect(queue.saved.size).toBe(0);
+    component.refreshReview();
+    http.expectOne(r => r.url.endsWith('/ExamSessions/7')).flush({...completed, reviewVersion: 'v2'});
+    component.saveReview();
+    const retry = http.expectOne(r => r.method === 'POST');
+    expect(retry.request.body.expectedVersion).toBe('v2');
+    retry.flush({});
+    http.expectOne(r => r.url.endsWith('/ExamSessions/8')).flush({...completed, id: 8});
+    expect(queue.current.id).toBe(8);
+    expect([...queue.saved]).toEqual([7]);
+    expect(component.reviewVerdict).toBe('');
+    expect(component.reviewNotes).toBe('');
+    expect(component.canLeave()).toBeTrue();
+  });
+
+  it('waits for a decision on late answers before requesting the responses to grade', () => {
+    const {component} = setup();
+    component.startQueue(queueForTwo());
+    http.expectOne(r => r.url.endsWith('/ExamSessions/7')).flush({
+      ...completed, status: 'PendingGrading', lateAnswerCount: 1
+    });
+    expect(component.reviewBlock('Accepted')).toContain('late answers');
+    http.expectNone(r => r.url.endsWith('/7/written'));
+    component.refreshReview();
+    http.expectOne(r => r.url.endsWith('/ExamSessions/7')).flush({
+      ...completed, status: 'PendingGrading', lateAnswerCount: 0
+    });
+    http.expectOne(r => r.url.endsWith('/7/written')).flush([{id: 12, maximum: 2}]);
+    component.responses[0].mark = 0;
+    const confirm = spyOn(window, 'confirm').and.returnValue(false);
+    expect(component.canLeave()).toBeFalse();
+    expect(confirm).toHaveBeenCalled();
+  });
+
+  it('keeps the mark and offers refresh after a grading conflict in the written list', () => {
+    const {fixture, component} = setup();
+    component.startQueue(new ReviewQueue('written', queueForTwo().items));
+    http.expectOne(r => r.url.endsWith('/ExamSessions/7')).flush({...completed, status: 'PendingGrading'});
+    http.expectOne(r => r.url.endsWith('/7/written')).flush([{id: 12, maximum: 2}]);
+    component.responses[0].mark = 1;
+    component.gradeWritten();
+    http.expectOne(r => r.method === 'POST').flush({}, {status: 409, statusText: 'Conflict'});
+    fixture.detectChanges();
+    expect(component.responses[0].mark).toBe(1);
+    expect(component.queue?.index).toBe(0);
+    expect(fixture.nativeElement.querySelector('#review-verdict')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Refresh attempt status');
   });
 });

@@ -1,206 +1,142 @@
-<div class="monitor-wrap">
-  <div class="page-heading">
-    <div class="h-left">
-      <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
-      <div class="h-sub">Session list and review queue update every 8 seconds</div>
-    </div>
-    <div class="stats" role="group" aria-label="Filter participant sessions">
-      @for (filter of filters; track filter.key) {
-        <button [attr.aria-pressed]="sessionFilter === filter.key" (click)="filterSessions(filter.key)">
-          {{ filter.label }} <strong>{{ counts[filter.key] }}</strong>
-        </button>
-      }
-    </div>
+<header class="page-heading">
+  <div>
+    <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
+    <small>Exam monitor · {{ refreshedAt ? 'Updated ' + (refreshedAt | date:'HH:mm:ss') : 'Waiting for data' }} · Auto-refresh every 8s</small>
   </div>
-
-  <p *ngIf="rosterError" role="alert">{{ rosterError }}</p>
-  <p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
-  <div class="grid-layout">
-    <!-- 1. Left Panel: Students & Sessions -->
-    <div class="surface panel students-panel">
-      <h3>Participant sessions</h3>
-      <input #searchBox type="search" class="session-search" aria-label="Search by student or session ID"
-             placeholder="Student or session ID" (input)="sessionSearch = searchBox.value">
-      <div class="list">
-        @for (s of matchingSessions; track s.sessionId) {
-          <div class="student-card" role="button" tabindex="0" (keydown.enter)="selectSession(s)" (keydown.space)="$event.preventDefault(); selectSession(s)"
-               [attr.aria-pressed]="selectedSession?.sessionId === s.sessionId"
-               [class.selected]="selectedSession?.sessionId === s.sessionId"
-               (click)="selectSession(s)">
-            <div class="s-top">
-              <div class="s-info">
-                <span class="dot" [class]="s.status"></span>
-                <span class="name">{{ s.name }}</span>
-              </div>
-              <span class="badge-v" *ngIf="s.pending">{{ s.pending }} pending</span>
-            </div>
-            @if (s.lateAnswerCount) { <span class="badge-v">Late answers to review · {{ s.lateAnswerCount }}</span> }
-            <div class="s-bottom">
-              <span class="progress">Session #{{ s.sessionId }} &bull; {{ s.progress }}<br>{{ evidenceLabel(s.evidenceStatus) }}</span>
-              <span class="score" *ngIf="s.score !== undefined && s.progress === 'Finished'">{{ s.score }}/100</span>
-            </div>
-          </div>
-        } @empty {
-          <div class="empty-msg">
-            {{ students.length ? 'No matching sessions' : 'No sessions for this exam' }}
-          </div>
-        }
-      </div>
-      <details class="overrides-panel">
-        <summary>Admission overrides ({{ overrides.length }})</summary>
-        <p class="override-hint">Grant a reason-required exception for a single student. Findings are still logged.</p>
-        <p *ngIf="overrideError" role="alert">{{ overrideError }}</p>
-        @if (overrides.length) {
-          <ul class="override-list">
-            @for (o of overrides; track o.id) {
-              <li>
-                <strong>{{ o.studentName }}</strong> ({{ o.scopes.join(', ') }})
-                <br /><small>{{ o.reason }}</small>
-                <button type="button" class="secondary" [disabled]="overrideSaving" (click)="revokeOverride(o.studentId)">Revoke</button>
-              </li>
-            }
-          </ul>
-        }
-        <label>Student
-          <select [(ngModel)]="overrideStudentId" [disabled]="overrideSaving">
-            <option value="">Select student</option>
-            @for (st of overrideStudents; track st.id) {
-              <option [value]="st.id">{{ st.fullName }} ({{ st.login }})</option>
-            }
-          </select>
-        </label>
-        <div class="override-scopes">
-          @for (scope of overrideScopeKeys; track scope) {
-            <label><input type="checkbox" [(ngModel)]="overrideScopes[scope]" [disabled]="overrideSaving" /> {{ scopeLabel(scope) }}</label>
+  <button class="secondary" (click)="reloadAfterDecision()">↻ Refresh</button>
+</header>
+<nav class="filters" aria-label="Filter attempts">
+  @for (filter of filters; track filter.key) {
+    <button [attr.aria-pressed]="!showQueue && sessionFilter === filter.key"
+      [class.urgent]="filter.key === 'resume' && counts.resume" (click)="filterSessions(filter.key)">
+      {{ filter.label }} <b>{{ counts[filter.key] }}</b>
+    </button>
+  }
+</nav>
+<p *ngIf="rosterError" role="alert">{{ rosterError }}</p>
+<p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
+<div class="workspace">
+  <app-session-rail class="surface" [sessions]="matchingSessions" [queue]="queue"
+    [requests]="counts.resume" (seeRequests)="sessionSearch = ''; filterSessions('resume')"
+    [selected]="selectedSession?.sessionId" [eventId]="activeViolationMarker?.id" [(showQueue)]="showQueue" [(search)]="sessionSearch"
+    [filtered]="sessionFilter !== 'all'" (reset)="sessionSearch = ''; filterSessions('all')"
+    (pick)="choose($event)" (jump)="onAlertClicked($event)" />
+  <section #attempt tabindex="-1" class="surface evidence-player" aria-label="Selected attempt">
+    @if (selectedSession; as session) {
+      <header class="person">
+        <div>
+          <h3>{{ session.name }}</h3>
+          <small>Attempt #{{ session.sessionId }} · {{ session.progress }}
+            @if (session.verdict) { · {{ session.verdict }} }
+          </small>
+        </div>
+        <div class="actions">
+          @if (session.isFinished) {
+            <button class="action" [disabled]="!!rosterError" (click)="openDecision()">
+              {{ session.needsMarks ? 'Grade work' : session.needsVerdict ? 'Review attempt' : 'View decision' }}
+            </button>
+          }
+          @if (!showQueue && nextSession; as next) {
+            <button class="secondary" (click)="choose(next)" [title]="next.name + ' · #' + next.sessionId">Next →</button>
           }
         </div>
-        <label>Reason (required)
-          <input type="text" [(ngModel)]="overrideReason" maxlength="1000" placeholder="e.g. Verified physical laptop with host virtualization" [disabled]="overrideSaving" />
-        </label>
-        <button type="button" class="secondary" [disabled]="overrideSaving || !overrideStudentId || !selectedOverrideScopes().length || !overrideReason.trim()" (click)="grantOverride()">
-          {{ overrideSaving ? 'Saving…' : 'Grant override' }}
-        </button>
-      </details>
-    </div>
-
-    <!-- 2. Center Panel: Video Player & Timeline -->
-    <div class="surface panel player-panel evidence-player">
-      <div class="pp-header">
-        <div>
-          <h3>Attempt · {{ selectedSession ? selectedSession.name : 'Select a session' }}</h3>
-      @if (selectedSession?.correctiveGlassesAllowed != null) {
-        <div><small>{{ selectedSession?.correctiveGlassesAllowed ? 'Corrective glasses approved' : 'No glasses approved' }} · No smart glasses · Mirrors must be removed or covered</small></div>
+      </header>
+      @if (outsideFilter) { <small>Still viewing #{{ session.sessionId }} outside the filtered list.</small> }
+      @if (switchMessage) { <p role="status">{{ switchMessage }}</p> }
+      @if (savedMessage) { <p role="status">{{ savedMessage }}</p> }
+      @if (session.extensionUntil) {
+        <app-extension-decision [student]="session" [unavailable]="!!rosterError" (changed)="reloadAfterDecision()" />
       }
-          <span class="session-meta" *ngIf="selectedSession">
-            Session #{{ selectedSession.sessionId }} &bull; Observations in session: {{ sessionViolations.length }}
-          </span>
+      @if (session.resumeRequested) {
+        <div class="appeal">
+          <button class="action" [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(session.sessionId)">Review interruption</button>
+          @if (decisions.appeal && decisions.appeal.id === session.sessionId) {
+            <p>{{ decisions.appeal.at | date:'medium' }} · {{ decisions.appeal.reason }}</p>
+            @if (decisions.appeal.photo) { <img [src]="'data:image/jpeg;base64,' + decisions.appeal.photo" alt="Student attachment" class="attachment"> }
+            <button class="action" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, true)">Allow continuation</button>
+            <button class="stop-attempt" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, false)">Fail and close access</button>
+          }
         </div>
-        <div *ngIf="selectedSession && sessionViolations.length > 0">
-          <a [routerLink]="['/violation', activeViolationMarker?.id || sessionViolations[0].id]" class="secondary">
-            Full review →
-          </a>
-        </div>
-      </div>
+      }
 
-      <button *ngIf="selectedSession && !selectedSession.resumeRequested && !selectedSession.isFinished" [disabled]="decisions.saving || !!rosterError" class="stop-attempt" (click)="terminateSelected()">Stop attempt</button>
-      <p class="evidence-error" *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
-      @if (selectedSession; as student) {
-        @if (student.extensionUntil) {
-          <app-extension-decision [student]="student" [unavailable]="!!rosterError" (changed)="reloadAfterDecision()" />
+      <div class="tools">
+        @if (session.evidenceStatus !== 'Expired') {
+          <button (click)="context?.showJournal(!!session.lateAnswerCount)" [class.late]="!!session.lateAnswerCount">
+            {{ session.lateAnswerCount ? 'Review late answers · ' + session.lateAnswerCount : 'Questions & answers' }} ↓
+          </button>
         }
-      }
-      @if (selectedSession?.resumeRequested) {
-        <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decisions.showAppeal(selectedSession!.sessionId)">Review interruption</button>
-        @if (decisions.appeal && decisions.appeal.id === selectedSession?.sessionId) {
-          <p>{{ decisions.appeal.at | date:'medium' }} · {{ decisions.appeal.reason }}</p>
-          @if (decisions.appeal.photo) { <img [src]="'data:image/jpeg;base64,' + decisions.appeal.photo" alt="Student attachment" class="attachment"> }
-          <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, true)">Allow continuation</button>
-          <button class="secondary" [disabled]="decisions.saving || !!rosterError" (click)="decideAppeal(decisions.appeal.id, false)">Fail and close access</button>
-        }
-      }
-      @if (selectedSession; as session) {
         <details class="diagnostics">
           <summary>{{ evidenceLabel(session.evidenceStatus) }} · Device status</summary>
-          {{ session.analysisStatus }}. {{ session.audioStatus }}. {{ session.identityStatus }}.
+          <p>{{ session.analysisStatus }}. {{ session.audioStatus }}. {{ session.identityStatus }}.</p>
+          @if (session.correctiveGlassesAllowed != null) {
+            <p>{{ session.correctiveGlassesAllowed ? 'Corrective glasses approved' : 'No glasses approved' }} · No smart glasses · Mirrors must be removed or covered</p>
+          }
+          @if (!session.resumeRequested && !session.isFinished) {
+            <button [disabled]="decisions.saving || !!rosterError" class="stop-attempt" (click)="terminateSelected()">Stop attempt</button>
+          }
         </details>
+      </div>
+      @if (observationError) { <p role="alert">{{ observationError }}</p> }
+      @if (sessionViolations.length || activeViolationMarker) {
+        <app-attempt-events [events]="sessionViolations" [selected]="activeViolationMarker" [pending]="session.pending"
+          [unavailable]="!!rosterError" (decide)="reviewEvent($event)" (seek)="seekToViolation($event)" (leaving)="pausePlayback()" />
+      }
+      <p *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
         <app-recording-context [player]="player" [sessionId]="session.sessionId"
+          [preferredView]="linkedView"
           [screen]="exam?.recordScreen !== false" [gaze]="!!exam?.estimateGaze" [desk]="!!exam?.requireDeskCamera"
           [logging]="!!exam?.recordQuestionActivity" [live]="!session.isFinished" [duration]="session.duration"
           [expired]="session.evidenceStatus === 'Expired'" [marker]="activeViolationMarker"
           [observation]="activeViolationMarker?.violationType" [observations]="sessionViolations"
-          (navigated)="activeViolationMarker = null" (review)="seekToViolation($event)" />
-      }
-
-      <!-- Quick Session Violations List -->
-      <div class="quick-violations" *ngIf="sessionViolations.length > 0">
-        <h4>Observations ({{ sessionViolations.length }}):</h4>
-        <div class="qv-tags">
-          @for (v of sessionViolations; track v.id) {
-            <button class="qv-tag" 
-                    [class.active]="activeViolationMarker?.id === v.id"
-                    (click)="seekToViolation(v)">
-              <span class="qvt-time">{{ formatTime(v.relativeTimestampSeconds) }}</span>
-              <span class="qvt-type">{{ getViolationLabel(v.violationType) }}</span>
-            </button>
-          }
-        </div>
+          (answerReviewed)="reloadAfterDecision()" (navigated)="activeViolationMarker = null" (review)="seekToViolation($event)" />
+    } @else {
+      <div class="blank">
+        <h3>{{ students.length ? 'Select an attempt' : 'No attempts yet' }}</h3>
+        <p>{{ students.length ? 'Choose a student to see their recordings and work.' : 'Students will appear here when they start the exam.' }}</p>
       </div>
-    </div>
-
-    <!-- 3. Right Panel: AI Feed -->
-    <div class="surface panel alert-panel review-queue">
-      <h3>Observations for review · {{ queue.alerts().length }}</h3>
-      <p>Review the recording and the exam rules before deciding.</p>
-      <label>Search<input [(ngModel)]="queue.search" placeholder="Student or observation"></label>
-      <label>Queue
-        <select [(ngModel)]="queue.filter">
-          <option value="new">New observations</option>
-          <option value="device">Device checks ({{ queue.deviceCount() }})</option>
-          <option value="waiting">Awaiting evidence</option>
-          <option value="all">All open</option>
-        </select>
-      </label>
-      @if (queue.deviceCount() && queue.filter() === 'new') {
-        <button class="secondary" (click)="queue.filter.set('device')">Device checks · {{ queue.deviceCount() }}</button>
-      }
-      <p *ngIf="queue.error" role="alert">{{ queue.error }} <button class="secondary" (click)="queue.refresh()" [disabled]="queue.loading">Retry</button></p>
-      <p *ngIf="queue.updatedAt">Updated: {{ queue.updatedAt | date:'HH:mm:ss' }}</p>
-      <p *ngIf="queue.loading && !queue.updatedAt" role="status">Loading queue…</p>
-      <div class="list">
-        @for (a of queue.visible(); track a.id) {
-          <div class="alert-card" [attr.data-priority]="observationPriority(a.raw)" (click)="onAlertClicked(a)">
-            <div class="priority-label">{{ a.studentName }} · {{ priorityLabel(a.raw) }}</div>
-            <div class="a-top">
-              <span class="time">{{ a.time }} &bull; {{ formatTime(a.relativeSec) }}</span>
-              <span class="conf">{{ confidenceLabel(a.raw) }}</span>
-            </div>
-            <div class="a-title">{{ a.type }}</div><p>{{ decisionLabel(a.raw.reviewDecision) }}</p>
-            <p *ngIf="episodeLabel(a.raw)">{{ episodeLabel(a.raw) }}</p>
-            @if (deviceContext(a.raw.violationType); as explanation) {
-              <p>{{ explanation }}</p>
-              @if (getViolationDetail(a.raw)) {
-                <details class="diagnostics" (click)="$event.stopPropagation()">
-                  <summary>Technical details</summary>{{ getViolationDetail(a.raw) }}
-                </details>
-              }
-            } @else if (getViolationDetail(a.raw)) {
-              <div class="observation-detail">{{ getViolationDetail(a.raw) }}</div>
-            }
-            <div class="a-actions">
-              <button class="action" (click)="$event.stopPropagation(); onAlertClicked(a)">View in player</button>
-              <a [routerLink]="['/violation', a.id]" class="secondary" (click)="$event.stopPropagation()">
-                Details ➔
-              </a>
-            </div>
-          </div>
-        }
-        @if (queue.visible().length === 0 && !queue.error && !queue.loading) {
-          <div class="empty-msg">
-            No matching observations in this queue.
-          </div>
-        }
-      </div>
-    </div>
-  </div>
+    }
+  </section>
 </div>
+<details class="overrides-panel">
+  <summary>Admission overrides ({{ overrides.length }})</summary>
+  <p class="override-hint">Grant a reason-required exception for a single student. Findings are still logged.</p>
+  <p *ngIf="overrideError" role="alert">{{ overrideError }}</p>
+  @if (overrides.length) {
+    <ul class="override-list">
+      @for (o of overrides; track o.id) {
+        <li>
+          <strong>{{ o.studentName }}</strong> ({{ o.scopes.join(', ') }})
+          <br /><small>{{ o.reason }}</small>
+          <button type="button" class="secondary" [disabled]="overrideSaving" (click)="revokeOverride(o.studentId)">Revoke</button>
+        </li>
+      }
+    </ul>
+  }
+  <label>Student
+    <select [(ngModel)]="overrideStudentId" [disabled]="overrideSaving">
+      <option value="">Select student</option>
+      @for (st of overrideStudents; track st.id) {
+        <option [value]="st.id">{{ st.fullName }} ({{ st.login }})</option>
+      }
+    </select>
+  </label>
+  <div class="override-scopes">
+    @for (scope of overrideScopeKeys; track scope) {
+      <label><input type="checkbox" [(ngModel)]="overrideScopes[scope]" [disabled]="overrideSaving" /> {{ scopeLabel(scope) }}</label>
+    }
+  </div>
+  <label>Reason (required)
+    <input type="text" [(ngModel)]="overrideReason" maxlength="1000" placeholder="e.g. Verified physical laptop with host virtualization" [disabled]="overrideSaving" />
+  </label>
+  <button type="button" class="secondary" [disabled]="overrideSaving || !overrideStudentId || !selectedOverrideScopes().length || !overrideReason.trim()" (click)="grantOverride()">
+    {{ overrideSaving ? 'Saving…' : 'Grant override' }}
+  </button>
+</details>
+<dialog #decisionDialog aria-label="Review selected attempt" (keydown.escape)="escapeReview($event)" (cancel)="escapeReview($event)">
+  @if (decisionAttemptId) {
+    @if (counts.resume) { <p role="status">Student requests waiting · {{ counts.resume }}. Return to the monitor to respond.</p> }
+    <app-reports-hub [attemptId]="decisionAttemptId" (closed)="closeDecision($event)" />
+  }
+</dialog>
+<app-event-decision (saved)="eventSaved($event)" />
 <app-confirmation />
