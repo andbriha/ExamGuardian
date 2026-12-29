@@ -31,6 +31,18 @@ summary { cursor: pointer; font-weight: 600; }
 .diagnostics p, .appeal p { margin: 8px 0; }
 .appeal, [role=status] { margin-top: 12px; background: var(--tint); padding: 12px; border-radius: 8px; }
 .appeal button { margin-right: 6px; }
+.checkin-requests { margin-bottom: 18px; padding: 14px 16px; border: 1px solid #f59e0b; background: #fffbeb; }
+.checkin-header small { display: block; margin-top: 2px; }
+.checkin-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.checkin-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: white; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); }
+.checkin-review { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.checkin-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.checkin-photos figure { margin: 0; background: white; padding: 10px; border-radius: 8px; border: 1px solid var(--line); }
+.checkin-photos figcaption { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--ink); }
+.checkin-photos img { display: block; max-width: 100%; max-height: 280px; border-radius: 6px; object-fit: contain; }
+.ref-warning { color: #92400e; background: #fef3c7; padding: 8px; border-radius: 6px; font-size: 13px; }
+.checkin-note-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.checkin-note-field input { padding: 8px; border-radius: 6px; border: 1px solid var(--line); font-weight: 400; }
 .attachment { display: block; max-width: 100%; max-height: 340px; margin-bottom: 10px; }
 .overrides-panel { margin: 22px 0; font-size: 13px; color: var(--muted); }
 .overrides-panel[open] { background: white; padding: 16px; border-radius: 12px; }

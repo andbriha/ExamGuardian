@@ -25,6 +25,23 @@ describe('ExamBuilderComponent', () => {
     fixture.detectChanges();
   });
 
+  it('defaults to a fixed deadline and sends only valid entry windows', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    expect(component.exam.entryWindowMinutes).toBe(0);
+    component.exam.title = 'Pilot';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.questions = [];
+    component.addQuestion('written');
+    component.questions[0].text = 'Explain your answer';
+    for (const minutes of [-1, 0.5, 181]) {
+      component.exam.entryWindowMinutes = minutes;
+      expect(component.isValid()).toBeFalse();
+    }
+    component.exam.entryWindowMinutes = 15;
+    component.createExam();
+    expect(create.calls.mostRecent().args[0].entryWindowMinutes).toBe(15);
+  });
+
   it('requires activity logging for balanced review only', async () => {
     await fixture.whenStable();
     const policy = fixture.nativeElement.querySelector('#disconnect-policy') as HTMLSelectElement;

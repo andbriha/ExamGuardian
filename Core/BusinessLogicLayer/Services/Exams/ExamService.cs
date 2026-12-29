@@ -81,6 +81,8 @@ public class ExamService : IExamService
             throw new ArgumentException("Balanced review requires question activity logging.");
         if (policy is not ("Strict" or "Balanced" or "Lenient"))
             throw new ArgumentException("Unknown disconnect policy.");
+        if (dto.EntryWindowMinutes is < 0 or > 180)
+            throw new ArgumentException("The entry window must be between 0 and 180 minutes.");
         if (dto.LobbyMinutes is < 0 or > 60)
             throw new ArgumentException("The waiting room must open between 0 and 60 minutes before the exam.");
         if (string.IsNullOrWhiteSpace(dto.Title) || dto.DurationMinutes is < 1 or > 480 || dto.Questions.Count == 0 || dto.Questions.Count > 500 || dto.MaxAttempts is < 1 or > 10 || dto.PassingScore is < 0 or > 100)
@@ -109,6 +111,7 @@ public class ExamService : IExamService
             Title = dto.Title,
             Description = dto.Description,
             LobbyMinutes = dto.LobbyMinutes,
+            EntryWindowMinutes = dto.EntryWindowMinutes,
             RecordScreen = dto.RecordScreen,
             EstimateGaze = dto.EstimateGaze,
             GlassesStudentIds = dto.GlassesStudentIds.Distinct().ToArray(),
@@ -155,15 +158,23 @@ public class ExamService : IExamService
         await _unitOfWork.CompleteAsync();
     }
 
-    public async Task<IEnumerable<ExamDto>> GetAvailableAsync(Guid? studentId = null)
+    public async Task<IEnumerable<ExamDto>> GetAvailableAsync(Guid userId, bool forStudent)
     {
-        var repo = (IExamRepository)_unitOfWork.Repository<Exam>();
-        var exams = await repo.GetCatalogAsync();
+        var now = DateTime.UtcNow;
+        var query = forStudent ? ExamAvailability.ForStudent(_db, userId, now)
+                               : _db.Exams.Where(e => e.CreatorId == userId);
+        // A catalog refresh needs counts and deadlines, never question text or answer keys.
+        var exams = await query.AsNoTracking().OrderByDescending(e => e.CreatedAt)
+            .Select(e => new {
+                Exam = e, QuestionCount = e.Questions.Count,
+                ActiveDeadline = e.Sessions.Where(s => !s.IsFinished && (s.StudentId == userId || !forStudent))
+                    .Max(s => s.DeadlineUtc)
+            }).ToListAsync();
         Dictionary<int, string[]> overridesByExam = new();
-        if (studentId.HasValue)
+        if (forStudent)
         {
             var rows = await _db.EnvironmentOverrides.AsNoTracking()
-                .Where(o => o.StudentId == studentId.Value && o.RevokedAt == null)
+                .Where(o => o.StudentId == userId && o.RevokedAt == null)
                 .OrderByDescending(o => o.GrantedAt).ThenByDescending(o => o.Id)
                 .Select(o => new { o.ExamId, o.ControlsJson })
                 .ToListAsync();
@@ -173,19 +184,22 @@ public class ExamService : IExamService
                     overridesByExam[row.ExamId] = EnvironmentOverridePolicy.ParseScopes(row.ControlsJson);
             }
         }
-        return exams.Select(e =>
+        return exams.Select(row =>
         {
+            var e = row.Exam;
             var dto = MapToDto(e);
-            if (studentId.HasValue)
+            dto.QuestionCount = row.QuestionCount;
+            dto.ActiveDeadlineUtc = row.ActiveDeadline;
+            dto.ServerTimeUtc = now;
+            if (forStudent)
             {
                 // Vary the local framing exercise. This is never an admission credential.
                 if (e.RequireDeskCamera)
                     dto.DeskCheckHands = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 3);
-                dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(studentId.Value);
+                dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(userId);
                 if (overridesByExam.TryGetValue(e.Id, out var scopes))
                     dto.EnvironmentOverrides = [.. scopes];
             }
-            dto.Questions.Clear();
             dto.RawContent = string.Empty;
             return dto;
         });
@@ -204,6 +218,7 @@ public class ExamService : IExamService
         Title = e.Title,
         Description = e.Description,
         LobbyMinutes = e.LobbyMinutes,
+        EntryWindowMinutes = e.EntryWindowMinutes,
         RecordScreen = e.RecordScreen,
         EstimateGaze = e.EstimateGaze,
         DisconnectPolicy = e.DisconnectPolicy,
@@ -213,7 +228,8 @@ public class ExamService : IExamService
         RawContent = e.RawContent, AllowSpeech = e.AllowSpeech, FlagHeadMovement = e.FlagHeadMovement, ShuffleQuestions = e.ShuffleQuestions, ShuffleOptions = e.ShuffleOptions, AllowedObjects = JsonSerializer.Deserialize<List<string>>(e.AllowedObjectsJson) ?? new(),
         CreatedAt = e.CreatedAt,
         ScheduledStartTime = e.ScheduledStartTime ?? e.CreatedAt,
-        ScheduledEndTime = (e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.DurationMinutes),
+        EntryClosesUtc = ExamSchedule.For(e).EntryClosesUtc,
+        ScheduledEndTime = ExamSchedule.For(e).LatestScheduledEndUtc,
         ServerTimeUtc = DateTime.UtcNow,
         TimeZoneId = _config["Exam:TimeZone"] ?? "Europe/Chisinau",
         QuestionCount = e.Questions.Count,

@@ -23,6 +23,7 @@ internal static class SessionSnapshot
             exam.Title,
             exam.Description,
             exam.DurationMinutes,
+            exam.EntryWindowMinutes,
             exam.PassingScore,
             exam.RecordScreen,
             exam.EstimateGaze,

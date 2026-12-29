@@ -426,6 +426,30 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(admission["sub"],user["id"])
         with self.assertRaises(HTTPException): await verify(b"replayed")
 
+    async def test_later_checkin_preserves_used_reference_but_cannot_replay_challenge(self):
+        from pathlib import Path
+        from core.verification import challenges
+        user = str(uuid4())
+        photo = Path(_temporary.name, user + ".jpg")
+        photo.write_bytes(b"original")
+        key, expires = challenges.create(user, 9, ["turn_left"], "")
+        reference = photo.parent / "references" / (key + ".jpg")
+        with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
+            db.execute("UPDATE challenges SET used=1 WHERE id=?", (key,))
+            db.execute("INSERT INTO challenge_frames VALUES (?,?)", (key, "sample"))
+            db.commit()
+        photo.write_bytes(b"changed")
+        with patch.object(challenges.time, "time", return_value=expires + 600):
+            challenges.create(str(uuid4()), 10, ["turn_left"], "")
+        self.assertEqual(reference.read_bytes(), b"original")
+        with self.assertRaises(challenges.ChallengeConflict):
+            challenges.active(key, user)
+        with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
+            self.assertIsNone(db.execute("SELECT id FROM challenges WHERE id=?", (key,)).fetchone())
+            self.assertIsNone(db.execute("SELECT hash FROM challenge_frames WHERE challenge=?", (key,)).fetchone())
+        challenges.cleanup_expired(expires + 10 * 3600)
+        self.assertFalse(reference.exists())
+
     async def test_new_challenge_replaces_previous_unused_challenge_and_reference(self):
         from pathlib import Path
         user = {"id": str(uuid4()), "login": "test"}

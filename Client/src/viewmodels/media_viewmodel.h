@@ -6,6 +6,7 @@
 #include "media_validator.h"
 #include "ml_api_client.h"
 #include "core_api_client.h"
+#include "exams/manual_admission_client.h"
 #include "exam_audio_session.h"
 #include "gaze_worker.h"
 
@@ -27,6 +28,9 @@ public:
     }
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
+    Q_INVOKABLE void prepareManualCheckIn();
+    Q_INVOKABLE void submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote);
+    Q_INVOKABLE void cancelManualCheckIn();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
     Q_INVOKABLE void playPronunciation() { m_audio.playPronunciation(); }
 
@@ -75,6 +79,12 @@ signals:
     void verificationError(const QString &message);
     void admissionReceived(const QString &token);
     void verificationAudioStatus(const QString &message);
+    void manualCheckInPrepared(int requestId, const QString &promptText, const QString &code);
+    void manualCheckInPending(int requestId);
+    void manualCheckInWaitingRoom(const QString &reviewerNotes);
+    void manualCheckInApproved(const QString &reviewerNotes);
+    void manualCheckInDenied(const QString &message);
+    void manualCheckInError(const QString &message);
 
 private:
     bool m_deskBusy = false;
@@ -86,6 +96,7 @@ private:
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;
+    ManualAdmissionClient m_manualAdmission;
     GazeWorker m_gaze;
     int            m_sessionId = 0;
     int m_examId=0;

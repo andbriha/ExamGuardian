@@ -39,7 +39,16 @@
       <div class="input-group">
         <label for="exam-durationMinutes">Duration (min) <span class="required">*</span></label>
         <input type="number" id="exam-durationMinutes" [(ngModel)]="exam.durationMinutes" min="1" max="480">
-        <small>All students finish at the same time, even if they join late.</small>
+        <small>{{ exam.entryWindowMinutes ? 'Each student gets the full duration once their attempt starts.' : 'Everyone has the same deadline. Late arrivals have less time.' }}</small>
+      </div>
+      <div class="input-group">
+        <label for="exam-entry">Entry window after start (minutes)</label>
+        <input id="exam-entry" type="number" min="0" max="180" step="1" required
+               aria-describedby="entry-help" [(ngModel)]="exam.entryWindowMinutes">
+        <small id="entry-help">Use 0 for a shared deadline. With 15, students must complete check-in and start before the first 15 minutes are up. Returning students keep their original deadline.</small>
+        @if (exam.entryWindowMinutes == null || exam.entryWindowMinutes < 0 || exam.entryWindowMinutes > 180 || exam.entryWindowMinutes % 1 !== 0) {
+          <small role="alert">Enter a whole number from 0 to 180.</small>
+        }
       </div>
       <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup" (ngModelChange)="approvedStudents = []"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
       <div class="input-group"><label for="exam-maxAttempts">Allowed attempts</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>

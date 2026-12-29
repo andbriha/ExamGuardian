@@ -9,6 +9,8 @@ public class ExamDto
     public string RawContent { get; set; } = null!;
     public DateTime CreatedAt { get; set; }
     public DateTime? ScheduledStartTime { get; set; }
+    public DateTime EntryClosesUtc { get; set; }
+    public DateTime? ActiveDeadlineUtc { get; set; }
     public DateTime ScheduledEndTime { get; set; }
     public DateTime ServerTimeUtc { get; set; }
     public string TimeZoneId { get; set; } = "UTC";
@@ -17,6 +19,7 @@ public class ExamDto
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int EntryWindowMinutes { get; set; }
     public int LobbyMinutes { get; set; }
     public bool RecordScreen { get; set; } = true;
     public bool EstimateGaze { get; set; }

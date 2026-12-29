@@ -13,6 +13,7 @@ public class Exam
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int EntryWindowMinutes { get; set; }
     public int LobbyMinutes { get; set; }
     public bool RecordScreen { get; set; } = true;
     public bool EstimateGaze { get; set; }

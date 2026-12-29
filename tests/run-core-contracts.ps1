@@ -213,6 +213,8 @@ try {
         Check-Exit 'Native Qt login, consent and recovery contracts'
         if ($NativeOnly) { return }
     }
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_entry_window.py'); Check-Exit 'Entry window contracts'
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_manual_checkin_contract.py'); Check-Exit 'Manual check-in contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_core_contract.py'); Check-Exit 'Core contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_group_workflow.py'); Check-Exit 'Group workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_security_workflow.py'); Check-Exit 'Security workflow contracts'

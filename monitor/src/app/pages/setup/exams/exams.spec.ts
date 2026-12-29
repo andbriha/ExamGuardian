@@ -30,6 +30,21 @@ describe('Exam list', () => {
     expect(page.count('active')).toBe(1);
   });
 
+  it('keeps a flexible exam active while personal deadlines are still running', () => {
+    const now = Date.now();
+    page.exams = [{
+      ...page.exams[0],
+      startTime: new Date(now - 70 * 60000).toISOString(),
+      scheduledEndTime: new Date(now - 60000).toISOString(),
+      activeDeadlineUtc: new Date(now + 60000).toISOString(),
+    }];
+    page.updateStatuses();
+    expect(page.exams[0].status).toBe('active');
+    page.exams[0].activeDeadlineUtc = undefined;
+    page.updateStatuses();
+    expect(page.exams[0].status).toBe('completed');
+  });
+
   it('matches an exact ID with or without a hash', () => {
     for (const query of ['12', '#12']) {
       page.query = query;

@@ -73,7 +73,12 @@
         <div class="schedule">
           @if (exam.startTime) {
             <strong>{{ formatStart(exam) }}</strong>
-            <span>Ends {{ formatEnd(exam) }}</span>
+            @if (exam.entryWindowMinutes && exam.entryClosesUtc) {
+              <span>Start before {{ formatStart(exam, exam.entryClosesUtc) }}</span>
+              <span>Latest finish {{ formatEnd(exam) }}</span>
+            } @else {
+              <span>Ends {{ formatEnd(exam) }}</span>
+            }
             <span>{{ exam.timeZoneId || 'Europe/Chisinau' }}</span>
           } @else {
             No date set

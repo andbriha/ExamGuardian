@@ -150,6 +150,8 @@ qt_add_qml_module(appClient
         src/viewmodels/process_viewmodel.cpp
         src/viewmodels/media_viewmodel.h
         src/viewmodels/media_viewmodel.cpp
+        src/network/exams/manual_admission_client.h
+        src/network/exams/manual_admission_client.cpp
         ${exam_sources}
 )
 

@@ -219,6 +219,90 @@ private slots:
             }
         }
     }
+
+    void manualCheckInFallbackAppearsAndProceedsOnApproval() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine);
+        mock.setData(
+            "import QtQuick\n"
+            "QtObject {\n"
+            "  property var selectedExam: ({ estimateGaze: false, requireDeskCamera: false, scheduledStartTime: new Date(Date.now() - 60000).toISOString() })\n"
+            "  property var environmentOverrides: []\n"
+            "  property var gazeModel: null\n"
+            "  property bool deskReady: true\n"
+            "  property int prepareCalls: 0\n"
+            "  property int submitCalls: 0\n"
+            "  property int cancelCalls: 0\n"
+            "  signal lightingChecked(string quality)\n"
+            "  signal syllablesChanged(string value)\n"
+            "  signal pronunciationPlayingChanged(bool playing)\n"
+            "  signal verificationAudioStatus(string message)\n"
+            "  signal verificationProgress(int current, int total)\n"
+            "  signal verificationError(string message)\n"
+            "  signal verificationPhaseChanged(string phase)\n"
+            "  signal instructionReceived(string instruction)\n"
+            "  signal checkResult(bool passed, string message)\n"
+            "  signal progressUpdated(string hint)\n"
+            "  signal manualCheckInPrepared(int requestId, string promptText, string code)\n"
+            "  signal manualCheckInPending(int requestId)\n"
+            "  signal manualCheckInWaitingRoom(string reviewerNotes)\n"
+            "  signal manualCheckInApproved(string reviewerNotes)\n"
+            "  signal manualCheckInDenied(string message)\n"
+            "  signal manualCheckInError(string message)\n"
+            "  function catalogTimeMs() { return Date.now() }\n"
+            "  function startPreview(output) { return 'Integrated Webcam' }\n"
+            "  function isVirtualCamera(name) { return false }\n"
+            "  function setVideoSink(sink) {}\n"
+            "  function lightingStatus() { return 'waiting' }\n"
+            "  function startVerificationSession() {}\n"
+            "  function stopVerificationSession() {}\n"
+            "  function prepareManualCheckIn() { prepareCalls++ }\n"
+            "  function submitManualCheckIn(id, failure, note) { submitCalls++ }\n"
+            "  function cancelManualCheckIn() { cancelCalls++ }\n"
+            "  function playPronunciation() {}\n"
+            "}", QUrl());
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        for (const auto *name : {"ExamVM", "MediaVM", "mainWindow"})
+            engine.rootContext()->setContextProperty(name, model.data());
+
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR) + "/MediaCheckScreen.qml"));
+        QScopedPointer<QObject> page(component.createWithInitialProperties({{"preview", QVariant::fromValue(model.data())}}));
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QSignalSpy passedSpy(page.data(), SIGNAL(mediaCheckPassed()));
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "verificationError", Q_ARG(QString, "Face mismatch")));
+        QCOMPARE(page->property("step").toInt(), 6);
+        QVERIFY(!page->property("manualFallbackAvailable").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "verificationError", Q_ARG(QString, "Face mismatch again")));
+        QVERIFY(page->property("manualFallbackAvailable").toBool());
+
+        auto *manualBtn = page->findChild<QQuickItem *>("manualCheckInBtn");
+        QVERIFY(manualBtn);
+        QVERIFY(QMetaObject::invokeMethod(manualBtn, "click"));
+        QCOMPARE(model->property("prepareCalls").toInt(), 1);
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "manualCheckInPrepared",
+            Q_ARG(int, 42), Q_ARG(QString, "Show 3 fingers (code 7391)."), Q_ARG(QString, "7391")));
+        QCOMPARE(page->property("step").toInt(), 10);
+
+        auto *submitBtn = page->findChild<QQuickItem *>("submitManualCheckInBtn");
+        QVERIFY(submitBtn);
+        QVERIFY(QMetaObject::invokeMethod(submitBtn, "click"));
+        QCOMPARE(model->property("submitCalls").toInt(), 1);
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "manualCheckInPending", Q_ARG(int, 42)));
+        QCOMPARE(page->property("step").toInt(), 11);
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "manualCheckInDenied", Q_ARG(QString, "ID photo unclear")));
+        QCOMPARE(page->property("step").toInt(), 6);
+        QVERIFY(page->property("errorMessage").toString().contains("ID photo unclear"));
+
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "manualCheckInApproved", Q_ARG(QString, "Verified student ID")));
+        QCOMPARE(page->property("step").toInt(), 5);
+        QTRY_COMPARE_WITH_TIMEOUT(passedSpy.count(), 1, 3000);
+    }
 };
 QTEST_MAIN(QuietExamTest)
 #include "quiet_exam_test.moc"

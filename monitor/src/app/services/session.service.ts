@@ -54,6 +54,22 @@ export interface ExamSessionDto {
   integrityHistoryJson?: string;
 }
 
+export interface PendingAdmissionRequest {
+  id: number;
+  examId: number;
+  studentId: string;
+  studentName: string;
+  studentLogin: string;
+  studentGroup: string;
+  hasReferencePhoto: boolean;
+  promptText: string;
+  verificationCode: string;
+  failureReason?: string | null;
+  studentNote?: string | null;
+  submittedAtUtc: string;
+  expiresAtUtc: string;
+}
+
 export type LiveAttempt = Pick<ExamSessionDto,
   'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount' | 'recordingChecks' | 'identityVerificationSkipped' | 'acceptedWithGap'
 > & {
@@ -102,6 +118,18 @@ export class SessionService {
   }
   getLiveAttempts(examId: number): Observable<LiveAttempt[]> {
     return this.http.get<LiveAttempt[]>(`${environment.apiUrl}/Exams/${examId}/live-attempts`);
+  }
+  pendingAdmissionRequests(examId: number): Observable<PendingAdmissionRequest[]> {
+    return this.http.get<PendingAdmissionRequest[]>(`${environment.apiUrl}/Exams/${examId}/admission-requests/pending`);
+  }
+  admissionRequestPhoto(requestId: number): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}/admission-requests/${requestId}/photo`, { responseType: 'blob' });
+  }
+  studentReferencePhoto(studentId: string): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}/Students/${studentId}/photo`, { responseType: 'blob' });
+  }
+  decideAdmissionRequest(requestId: number, approve: boolean, notes: string) {
+    return this.http.post(`${environment.apiUrl}/admission-requests/${requestId}/decision`, { approve, notes });
   }
   appeal(id: number) {
     return this.http.get<{reason: string; at: string; photo?: string}>(`${this.apiUrl}/${id}/interruption`);

@@ -29,6 +29,7 @@ export interface ExamDto {
   allowedGroup?: string;
   allowedObjects?: string[];
   lobbyMinutes?: number;
+  entryWindowMinutes?: number;
   recordScreen?: boolean;
   estimateGaze?: boolean;
   disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';
@@ -45,6 +46,8 @@ export interface ExamDto {
   timeZoneId?: string;
   scheduledEndTime?: string;
   serverTimeUtc?: string;
+  entryClosesUtc?: string;
+  activeDeadlineUtc?: string;
   createdAt?: string;
   creatorId?: string;
   questionCount?: number;
@@ -56,6 +59,8 @@ export interface ActiveExamSummary {
   title: string;
   allowedGroup: string | null;
   durationMinutes: number;
+  entryWindowMinutes?: number;
+  entryClosesUtc?: string;
   lobbyOpen?: boolean;
   lobbyStudents?: string[];
   scheduledStartTime?: string;
@@ -77,6 +82,7 @@ export interface CreateExamDto {
   allowedGroup?: string;
   allowedObjects?: string[];
   lobbyMinutes?: number;
+  entryWindowMinutes?: number;
   recordScreen?: boolean;
   estimateGaze?: boolean;
   disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';

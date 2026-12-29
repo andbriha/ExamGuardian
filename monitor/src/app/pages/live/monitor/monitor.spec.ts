@@ -221,3 +221,60 @@ describe('Teacher workflow', () => {
     page.ngOnDestroy();
   });
 });
+
+describe('Manual check-in requests', () => {
+  it('counts pending manual check-ins in Requests even before any session starts and submits approval', () => {
+    const req = {
+      id: 12,
+      examId: 5,
+      studentId: 's-1',
+      studentName: 'Ada Lovelace',
+      studentLogin: 'ada',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      promptText: 'Show 3 fingers (code 4829).',
+      verificationCode: '4829',
+      failureReason: 'Face mismatch',
+      studentNote: 'Glasses glare',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const pendingAdmissionRequests = jasmine.createSpy().and.returnValues(of([req]), of([]));
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['live'], { type: 'image/jpeg' })));
+    const studentReferencePhoto = jasmine.createSpy().and.returnValue(throwError(() => ({ status: 404 })));
+    const decideAdmissionRequest = jasmine.createSpy().and.returnValue(of({ id: 12, status: 'Approved' }));
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests,
+      admissionRequestPhoto,
+      studentReferencePhoto,
+      decideAdmissionRequest,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges: () => {} } as never);
+    page.examId = '5';
+    page.loadData();
+
+    expect(page.pendingAdmissions.length).toBe(1);
+    expect(page.counts.resume).toBe(1);
+
+    page.reviewAdmission(req);
+    expect(admissionRequestPhoto).toHaveBeenCalledWith(12);
+    expect(studentReferencePhoto).toHaveBeenCalledWith('s-1');
+    expect(page.admissionRefMissing).toBeTrue();
+    expect(page.admissionLivePhotoUrl).toBeTruthy();
+
+    page.admissionNotes = '   ';
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).not.toHaveBeenCalled();
+
+    page.admissionNotes = 'Verified student ID card and 3 fingers';
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).toHaveBeenCalledWith(12, true, 'Verified student ID card and 3 fingers');
+    expect(page.activeAdmission).toBeNull();
+    expect(page.pendingAdmissions.length).toBe(0);
+    expect(page.counts.resume).toBe(0);
+    page.ngOnDestroy();
+  });
+});

@@ -67,6 +67,16 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     connect(&m_mlApi,&MlApiClient::admissionReceived,this,[this](const QString &token){
         emit admissionReceived(token);
     });
+    connect(&m_manualAdmission, &ManualAdmissionClient::prepared, this, &MediaViewModel::manualCheckInPrepared);
+    connect(&m_manualAdmission, &ManualAdmissionClient::pending, this, &MediaViewModel::manualCheckInPending);
+    connect(&m_manualAdmission, &ManualAdmissionClient::approvedWaitingRoom, this, &MediaViewModel::manualCheckInWaitingRoom);
+    connect(&m_manualAdmission, &ManualAdmissionClient::approved, this, [this](const QString &token, const QString &notes) {
+        stopVerificationSession();
+        emit admissionReceived(token);
+        emit manualCheckInApproved(notes);
+    });
+    connect(&m_manualAdmission, &ManualAdmissionClient::denied, this, &MediaViewModel::manualCheckInDenied);
+    connect(&m_manualAdmission, &ManualAdmissionClient::failed, this, &MediaViewModel::manualCheckInError);
     connect(&m_coreApi, &CoreApiClient::pendingUploadsChanged, this, &MediaViewModel::pendingUploadsChanged);
     connect(&m_coreApi, &CoreApiClient::videoUploadFailed, this, &MediaViewModel::videoUploadFailed);
     connect(&m_coreApi, &CoreApiClient::evidenceFinalized, this, &MediaViewModel::evidenceFinalized);
@@ -159,6 +169,19 @@ void MediaViewModel::stopVerificationSession() {
     m_mlApi.cancelVerification();
 }
 
+void MediaViewModel::prepareManualCheckIn() {
+    stopVerificationSession();
+    m_manualAdmission.prepare(m_examId);
+}
+
+void MediaViewModel::submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote) {
+    m_manualAdmission.submit(m_examId, requestId, m_media.calibrationImage(), failureReason, studentNote);
+}
+
+void MediaViewModel::cancelManualCheckIn() {
+    m_manualAdmission.cancel();
+}
+
 void MediaViewModel::setVideoSink(QVideoSink *sink) {
     m_media.setVideoSink(sink);
 }
@@ -180,6 +203,7 @@ void MediaViewModel::stopContinuousProctoring() {
 void MediaViewModel::setAuthToken(const QString &token) {
     m_mlApi.setAuthToken(token);
     m_coreApi.setAuthToken(token);
+    m_manualAdmission.setAuthToken(token);
 }
 
 void MediaViewModel::setSessionId(int sessionId) {

@@ -50,13 +50,10 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("This exam is not assigned to your group.");
         if (await db.Sessions.AnyAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && s.IntegrityVerdict == ExamSession.Retake))
             throw new InvalidOperationException("Access to this exam has been closed.");
-        var now = DateTime.UtcNow;
         if (dto.QuestionFormatVersion < 1 && exam.Questions.Any(q =>
             q.Options.Count == 0 || q.MultipleAnswers || q.AudioHash != null))
             throw new InvalidOperationException("Update the desktop client to use this exam's question formats.");
-        var scheduledStart=exam.ScheduledStartTime ?? exam.CreatedAt;
-        var scheduledEnd=scheduledStart.AddMinutes(exam.DurationMinutes);
-        if (scheduledStart > now) throw new InvalidOperationException("The exam has not started yet.");
+        var schedule = ExamSchedule.For(exam);
         var session = await Details.FirstOrDefaultAsync(s => s.StudentId == dto.StudentId && s.ExamId == dto.ExamId && !s.IsFinished);
         if (session is not null) {
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{session.Id})");
@@ -65,13 +62,28 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 throw new InvalidOperationException("Access to this exam has been closed.");
             if (session.IsFinished) session=null;
         }
-        if (session is null && now >= scheduledEnd) throw new InvalidOperationException("The exam window has ended.");
+        // Match PostgreSQL microsecond precision on the first receipt and every resume.
+        var now = DateTime.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        if (now < schedule.Start) throw new InvalidOperationException("The exam has not started yet.");
+        if (session is null && !schedule.AllowsStart(now)) throw new InvalidOperationException("The exam window has ended.");
         if (string.IsNullOrWhiteSpace(dto.AdmissionId))
             throw new InvalidOperationException("A fresh identity verification is required.");
         var admissionId = dto.AdmissionId;
         if (await db.ConsumedAdmissions.AnyAsync(a => a.AdmissionId == admissionId)
             || await db.Sessions.AnyAsync(s => s.AdmissionId == admissionId))
             throw new InvalidOperationException("This verification has already been used.");
+        AdmissionRequest? manualRequest = null;
+        if (admissionId.StartsWith("manual_", StringComparison.Ordinal))
+        {
+            manualRequest = await db.AdmissionRequests
+                .SingleOrDefaultAsync(r => r.AdmissionId == admissionId && r.StudentId == dto.StudentId && r.ExamId == dto.ExamId);
+            if (manualRequest is null || manualRequest.Status != "Approved"
+                || manualRequest.AuthSessionId != dto.LoginSession
+                || manualRequest.ConsumedAtUtc is not null
+                || manualRequest.ExpiresAtUtc <= now)
+                throw new InvalidOperationException("Manual check-in approval is invalid, expired, or belongs to another login session.");
+        }
         var activeOverride = await ActiveOverrideAsync(exam.Id, dto.StudentId);
         var overrideScopes = EnvironmentOverridePolicy.ParseScopes(activeOverride?.ControlsJson);
         if (session is null)
@@ -81,7 +93,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             if (exam.DurationMinutes is < 1 or > 480 || exam.Questions.Count == 0) throw new InvalidOperationException("The exam is not ready.");
             session = new ExamSession { Student = student, StudentId = student.Id, Exam = exam, ExamId = exam.Id,
                 CorrectiveGlassesAllowed = exam.GlassesStudentIds.Contains(student.Id),
-                PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = scheduledEnd, AdmissionId = dto.AdmissionId,
+                PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = schedule.DeadlineFor(now), AdmissionId = dto.AdmissionId,
                 ExamSnapshotJson = SessionSnapshot.Create(exam), LastSeenAt = now };
             if (dto.ConsentAccepted == true)
             {
@@ -101,6 +113,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         }
         else
         {
+            session.DeadlineUtc ??= schedule.DeadlineFor(session.StartTime);
             if (session.DeadlineUtc <= now) throw new InvalidOperationException("The attempt has expired.");
             var wasExtended = ExtraTime.WasExtended(session);
             var approvedInterruption = session.Status == "ResumeApproved"
@@ -130,15 +143,27 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.EvidenceClientId ??= Guid.NewGuid().ToString("N");
         // Once bypassed, a resumed attempt remains marked even after a normal verification.
         if (dto.AdmissionId?.StartsWith("dev_") == true) session.AdmissionId = dto.AdmissionId;
+        else if (manualRequest is not null && session.AdmissionId?.StartsWith("dev_") != true) session.AdmissionId = admissionId;
         session.AdmissionId ??= dto.AdmissionId;
-        var preserveExtended = ExtraTime.WasExtended(session);
-        if (session.DeadlineUtc is null) session.DeadlineUtc = scheduledEnd;
-        else if (!preserveExtended && session.DeadlineUtc > scheduledEnd) session.DeadlineUtc = scheduledEnd;
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
         if (!dto.SupportsRecordingOptions && !session.RecordsScreen())
             throw new InvalidOperationException("Update the desktop client before starting an exam with screen recording disabled.");
         if (session.RequiresDeskCamera() && !dto.DeskCameraReady)
             throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
+        if (manualRequest is not null)
+        {
+            manualRequest.ConsumedAtUtc = now;
+            var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? new();
+            history.Add(new
+            {
+                verdict = "ManualCheckInApproved",
+                at = now,
+                reviewerId = manualRequest.ReviewedBy,
+                verificationCode = manualRequest.VerificationCode,
+                notes = manualRequest.ReviewerNotes
+            });
+            session.IntegrityHistoryJson = JsonSerializer.Serialize(history);
+        }
         db.ConsumedAdmissions.Add(new ConsumedAdmission
         {
             AdmissionId = admissionId,

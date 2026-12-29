@@ -36,10 +36,7 @@ public class ExamsController : ControllerBase
     [Authorize(Roles = $"{SystemRoles.Examiner},{SystemRoles.Student}")]
     public async Task<IActionResult> GetAll()
     {
-        var exams = await _examService.GetAvailableAsync(User.IsInRole(SystemRoles.Student) ? SessionAccess.UserId(User) : null);
-        if (User.IsInRole(SystemRoles.Examiner)) return Ok(exams.Where(e => e.CreatorId == SessionAccess.UserId(User)));
-        var available = await _access.AvailableExamsAsync(User);
-        return Ok(exams.Where(e => available.Contains(e.Id)));
+        return Ok(await _examService.GetAvailableAsync(SessionAccess.UserId(User), User.IsInRole(SystemRoles.Student)));
     }
 
     // Отримати конкретний іспит з питаннями

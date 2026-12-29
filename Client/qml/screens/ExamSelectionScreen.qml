@@ -17,7 +17,25 @@ Page {
         return null
     }
     function startMs(exam) { return Date.parse(exam.scheduledStartTime) }
-    function endMs(exam) { return Date.parse(exam.scheduledEndTime) }
+    function endMs(exam) {
+        return Date.parse(exam.activeDeadlineUtc || exam.entryClosesUtc || exam.scheduledEndTime)
+    }
+    function scheduleText(exam) {
+        if (exam.activeDeadlineUtc)
+            return qsTr("Attempt in progress · Your deadline is %1").arg(dateText(exam.activeDeadlineUtc))
+        if (exam.entryWindowMinutes > 0)
+            return qsTr("Start at %1 or later, before %2 · Full %3 min once started")
+                .arg(dateText(exam.scheduledStartTime)).arg(dateText(exam.entryClosesUtc)).arg(exam.durationMinutes)
+        return dateText(exam.scheduledStartTime) + "  –  " + dateText(exam.scheduledEndTime)
+    }
+    function nextStep(exam) {
+        if (!exam) return qsTr("Select an exam from the list.")
+        if (!canStart(exam)) return qsTr("Entry is closed. Check the waiting room time, exam schedule and connection.")
+        if (exam.activeDeadlineUtc) return qsTr("Resume your attempt after system checks. Your deadline stays the same.")
+        return exam.entryWindowMinutes > 0
+            ? qsTr("Complete system checks and start before the entry window closes.")
+            : qsTr("Next: system checks. Joining late does not extend the exam time.")
+    }
     function lobbyMs(exam) { return startMs(exam) - (exam.lobbyMinutes || 0) * 60000 }
     function canStart(exam) { return !!exam && nowMs >= lobbyMs(exam) && nowMs < endMs(exam) && !errorText }
     function dateText(value) { return Qt.formatDateTime(new Date(value), "dd.MM.yyyy HH:mm t") }
@@ -27,7 +45,8 @@ Page {
             let minutes = Math.ceil((startMs(exam) - nowMs) / 60000)
             return minutes > 60 ? "Scheduled" : "Starts in " + minutes + " min."
         }
-        return nowMs < endMs(exam) ? "Ready to start" : "The exam time has ended"
+        if (nowMs >= endMs(exam)) return qsTr("Entry closed")
+        return exam.activeDeadlineUtc ? qsTr("Resume attempt") : qsTr("Ready to start")
     }
     Component.onCompleted: ExamVM.loadAvailableExams()
     Timer { interval: 5000; repeat: true; running: page.visible; onTriggered: ExamVM.loadAvailableExams() }
@@ -116,8 +135,8 @@ Page {
                         }
                     }
                     Label {
-                        text: page.dateText(card.modelData.scheduledStartTime) + "  –  " + page.dateText(card.modelData.scheduledEndTime)
-                              + (card.modelData.lobbyMinutes ? qsTr(" · Waiting room from %1").arg(page.dateText(page.lobbyMs(card.modelData))) : "")
+                        text: page.scheduleText(card.modelData)
+                              + (!card.modelData.activeDeadlineUtc && card.modelData.lobbyMinutes ? qsTr(" · Waiting room from %1").arg(page.dateText(page.lobbyMs(card.modelData))) : "")
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                         color: "#304b66"
@@ -172,7 +191,7 @@ Page {
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        Label { text: page.chosenExam ? (page.canStart(page.chosenExam) ? "Next: system checks. Joining late does not extend the exam time." : "Entry is closed. Check the waiting room time, exam schedule and connection.") : "Select an exam from the list."; wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
+        Label { text: page.nextStep(page.chosenExam); wrapMode: Text.WordWrap; Layout.fillWidth: true; color: "#475569" }
         AppButton {
             Layout.alignment: Qt.AlignRight
             symbol: "next"

@@ -84,6 +84,7 @@ export class ExamBuilderComponent implements OnInit {
     timeZoneId: 'Europe/Chisinau',
     durationMinutes: 60,
     lobbyMinutes: 15,
+    entryWindowMinutes: 0,
     disconnectPolicy: 'Strict' as 'Strict' | 'Balanced' | 'Lenient',
     allowedGroup: '', maxAttempts: 1, passingScore: 60, recordScreen: true, estimateGaze: false, recordQuestionActivity: false, requireDeskCamera: false, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, shuffleQuestions: false, shuffleOptions: false, allowBook: false, allowLaptop: false,
   };
@@ -173,6 +174,8 @@ export class ExamBuilderComponent implements OnInit {
   readonly questionKinds = Object.keys(this.questionLabels) as QuestionKind[];
 
   isValid(): boolean {
+    const window = this.exam.entryWindowMinutes;
+    if (!Number.isInteger(window) || window < 0 || window > 180) return false;
     const minutes = this.exam.lobbyMinutes;
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 60) return false;
     if (!this.exam.title.trim() || !this.exam.startTime || this.exam.durationMinutes < 1 || this.exam.durationMinutes > 480 || this.exam.maxAttempts < 1 || this.exam.maxAttempts > 10 || this.exam.passingScore < 0 || this.exam.passingScore > 100) return false;
@@ -207,6 +210,7 @@ export class ExamBuilderComponent implements OnInit {
       timeZoneId: this.exam.timeZoneId,
       durationMinutes: this.exam.durationMinutes,
       lobbyMinutes: this.exam.lobbyMinutes,
+      entryWindowMinutes: this.exam.entryWindowMinutes,
       allowedGroup: this.exam.allowedGroup.trim() || undefined, maxAttempts: this.exam.maxAttempts, passingScore: this.exam.passingScore,
       recordScreen: this.exam.recordScreen,
       estimateGaze: this.exam.estimateGaze,
