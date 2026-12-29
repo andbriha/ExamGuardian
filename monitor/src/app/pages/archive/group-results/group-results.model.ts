@@ -19,7 +19,8 @@ export function groupResults(students: StudentDto[], sessions: ExamSessionDto[],
   });
 }
 
-export function resultVerdict(session?: ExamSessionDto): string {
+export function resultVerdict(session?: Pick<ExamSessionDto,
+  'isFinished' | 'integrityVerdict' | 'identityVerificationSkipped' | 'acceptedWithGap' | 'evidenceStatus'>): string {
   if (!session) return 'Not started';
   if (!session.isFinished) return 'In progress';
   if (session.integrityVerdict === 'Retake') return 'Failed · access closed';

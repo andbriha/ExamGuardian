@@ -23,6 +23,7 @@ public class ExamDto
     public string DisconnectPolicy { get; set; } = "Balanced";
     public bool RecordQuestionActivity { get; set; }
     public bool RequireDeskCamera { get; set; }
+    public int? DeskCheckHands { get; set; }
     public bool AllowDigitalScratchpad { get; set; }
     public bool AllowSpeech { get; set; }
     public bool FlagHeadMovement { get; set; } = true;

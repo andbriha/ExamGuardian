@@ -27,13 +27,20 @@ Check the recorded analysis for the selected clip. Compare any possible phone in
 
 An observation concerns one moment in a recording. The teacher can confirm a violation, dismiss a recognition error, record that the event was allowed or ask for more evidence. The player maps the observation time to the camera or screen clip and reports missing intervals.
 
-The panel keeps separate drafts for each observation. After a successful save it fetches the updated version before accepting another decision. When two teachers edit the same record, a conflict requires a refresh. The draft remains available for comparison.
+The detail page keeps a separate draft for each observation. In the monitor, **Review event** pauses playback and opens a dialog with a copy of the selected observation. Roster updates cannot replace its version while the teacher is writing. Both views share the same form and save logic. After a successful save it fetches the updated version before accepting another decision. When two teachers edit the same record, a conflict requires a refresh. The draft remains available for comparison.
 
 The attempt verdict is a separate decision. Core checks evidence delivery and observation status when the examiner saves it. Neither the observation nor the verdict deducts points from the answer score.
 
+## Following a review list
+
+1. `GroupResultsComponent` passes the selected group, exam, search and pending filter to `ReportArchiveService.queue()`. It requests matching roster pages in batches of 100. The visible table still pages by 50.
+2. `reviewItem()` classifies the latest attempt per student. `buildQueue()` filters by review type and deduplicates attempt IDs. `ReviewQueue` holds the order, current position and saved IDs in browser memory. Reloading rebuilds the workspace from the server and ends that list.
+3. `ReportsHubComponent` fetches the current attempt on entry. It cancels stale written-answer requests and clears drafts on a student change. `ReviewEvents` loads observations for that attempt only. Core supplies the blocking count and each observation’s `blocksAcceptance` flag.
+4. A successful save advances the list after a verdict, or after grading in the written-only workflow. A conflict leaves the current attempt open. Refresh to obtain the current review version before trying again. Previous marks, checklist confirmations and notes must never carry over to another student.
+
 ## Marking a written response
 
-In Reports, open an attempt marked **Awaiting marks**. Read each prompt and answer together. The form allows whole numbers from zero through the question maximum. Check the values before saving. The API accepts a single complete set of marks and rejects a stale review version. If a conflict appears, reopen the attempt to see whether another authorized review has already saved the marks.
+Select **Grade work** in the monitor or open an attempt marked **Awaiting marks** in Reports. Read each prompt and answer together. The form allows whole numbers from zero through the question maximum. Check the values before saving. The API accepts a single complete set of marks and rejects a stale review version. If a conflict appears, reopen the attempt to see whether another authorized review has already saved the marks.
 
 ## Reports for large groups
 
@@ -48,6 +55,9 @@ Start in `monitor/src/app/pages/live/monitor/`. Use `MonitorComponent` in `monit
 | Symbol | Source | Regression check |
 | --- | --- | --- |
 | `liveRoster` | `pages/live/monitor/live-roster.ts` | Compare student IDs and timestamps after refresh in `monitor.spec.ts`. |
+| `SessionRail` | `pages/live/monitor/session-rail.ts` | Check namesakes, exact attempt numbers and the filtered list after a request arrives. |
+| `EventDecision` | `pages/live/monitor/event-decision.ts` | Edit an event in two tabs, then verify the older draft cannot overwrite the newer decision. |
+| `ObservationForm` and `ObservationReview` | `review/observation-form.ts` and `review/observation-review.ts` | Run `violation-detail.spec.ts` and `monitor.spec.ts` to verify refresh and advancement within one attempt. |
 | `AlertQueue` | `pages/live/monitor/alert-queue.ts` | Use `alert-queue.spec.ts` when changing which notification appears next. |
 | `AttemptDecisions` | `pages/live/monitor/attempt-decisions.ts` | Follow `showAppeal`, `decide` and `terminate` in `attempt-decisions.spec.ts`. |
 | `EvidencePlayer` | `services/evidence-player.ts` | Check `load`, `seekToEvent` and `clear` in `evidence-player.spec.ts`. |

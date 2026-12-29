@@ -178,6 +178,9 @@ public class ExamService : IExamService
             var dto = MapToDto(e);
             if (studentId.HasValue)
             {
+                // Vary the local framing exercise. This is never an admission credential.
+                if (e.RequireDeskCamera)
+                    dto.DeskCheckHands = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 3);
                 dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(studentId.Value);
                 if (overridesByExam.TryGetValue(e.Id, out var scopes))
                     dto.EnvironmentOverrides = [.. scopes];

@@ -64,6 +64,11 @@
         <p class="tag">Paper exams · Two cameras</p>
         <h2 id="camera-title">One view of you, one of your work</h2>
         <p class="camera-intro">Use two different cameras connected to the same computer. Open <strong>Check two cameras</strong> in the app before exam day. The left preview should show you and the right preview should show your desk.</p>
+        <fieldset class="hand-choice">
+          <legend>Which hand do you write with?</legend>
+          <label><input type="radio" name="hand" value="right" checked> Right hand</label>
+          <label><input type="radio" name="hand" value="left"> Left hand</label>
+        </fieldset>
         <div class="camera-pair">
           <article>
             <svg class="viewfinder" viewBox="0 0 440 208" role="img" aria-label="Front view with the camera centred above the screen and the face and shoulders inside the frame">
@@ -83,7 +88,7 @@
             <p>Use soft light from the front. If approved to wear corrective glasses, adjust the lamp to remove reflections. Smart glasses are prohibited.</p>
           </article>
           <article>
-            <svg class="viewfinder" viewBox="0 0 440 208" role="img" aria-label="Top view for a right-handed writer. A camera on the left points down at the full page, both hands and the keyboard edge.">
+            <svg class="viewfinder overhead" viewBox="0 0 440 208" role="img" aria-label="A camera opposite your writing hand points down at the full page, both hands and keyboard edge.">
               <rect x="75" y="12" width="320" height="184" rx="12" fill="#d3e5ec" stroke="none"/>
               <path d="M57 60 333 12v184Z" fill="#71caba" opacity=".42" stroke="none"/>
               <rect x="125" y="24" width="218" height="158" rx="9" stroke-dasharray="6 5"/>
@@ -97,22 +102,77 @@
               <path d="M58 52l15-7v28l-15-7Z" fill="#08766d"/>
               <path d="M83 68l79 23m-12-14 12 14-17 5" stroke-width="3"/>
             </svg>
-            <h3>2 · Desk camera above the opposite side</h3>
-            <p>Write with your right hand? Mount the camera on your left, as shown. Left-handed? Use the right side. Secure it above the desk and tilt it down so your arm does not hide the pen tip.</p>
+            <h3>2 · Desk camera on your <span class="right-writer">left</span><span class="left-writer">right</span></h3>
+            <p>Use a stable stand or clamp above the desk, opposite your writing hand. Tilt the camera down towards the page. Your forearm should stay behind the pen tip from this angle.</p>
             <p>Include all four corners of the sheet, both hands, the front edge of the keyboard and clear space around the page. Raise the camera if any edge is cut off.</p>
+          </article>
+        </div>
+        <h3>Compare your desk preview</h3>
+        <p class="camera-intro">Sit as you will during the exam. Check the picture while you write on the last line of the page.</p>
+        <div class="examples">
+          <article>
+            <svg class="example" viewBox="0 0 300 172" aria-hidden="true">
+              <defs>
+                <g id="workspace">
+                  <rect x="53" y="-9" width="194" height="40" rx="7" fill="#193c56"/>
+                  <path d="M65 7h173M65 15h173M96 23h104" stroke="#bbdbe4" stroke-dasharray="8 4" stroke-width="4"/>
+                  <rect x="102" y="42" width="96" height="116" rx="2" fill="#fff" stroke="#a2bbc5"/>
+                  <path d="M117 64h29m10 0h18m-56 12h56m-56 12h35m-35 29h25m7 0h15" stroke="#698099" stroke-width="3"/>
+                  <path d="M51 183l19-60-5-27q3-9 9-1l6 12 5-36q4-6 8 1v25l7-21q5-5 8 2l-5 25 6-9q6-2 6 5l-5 31-23 53" fill="#fad0aa" stroke="#cd9066"/>
+                  <path d="M255 186l-20-65-26-28q-12-8-13 4l10 13-18-6q-9 1-4 10l20 12-9-1q-8 3-2 9l20 10 12 42" fill="#fad0aa" stroke="#cd9066"/>
+                  <path d="M169 118l64-42" stroke="#183952" stroke-width="5"/>
+                </g>
+              </defs>
+              <use href="#workspace" stroke="none"/>
+              <path d="M87 50V37h14m98 0h14v13m0 100v13h-14m-98 0H87v-13" stroke="#08766d" stroke-width="3"/>
+            </svg>
+            <h4>Ready · Room to write</h4>
+            <p>Both wrists enter the picture. You can follow the pen all the way from the keyboard to the bottom of the sheet.</p>
+          </article>
+          <article>
+            <svg class="example" viewBox="0 0 300 172" aria-hidden="true">
+              <use href="#workspace" transform="translate(-77 -68) scale(1.54)" stroke="none"/>
+              <path d="M56 169h188M56 3h188" stroke="#b84625" stroke-width="6" stroke-dasharray="8 6"/>
+            </svg>
+            <h4>Too close · Corners cut off</h4>
+            <p>Raise the camera until you see all four corners and the keyboard edge. Leave a margin for your hands.</p>
+          </article>
+          <article>
+            <svg class="example" viewBox="0 0 300 172" aria-hidden="true">
+              <use href="#workspace" transform="translate(91 50) scale(.39)" stroke="none"/>
+              <path d="M123 71V60h13m28 0h11v11m0 34v11h-11m-28 0h-13v-11" stroke="#b84625" stroke-width="3"/>
+            </svg>
+            <h4>Too far · Pen hard to see</h4>
+            <p>Lower the camera. Keep the area between the keyboard and the near edge of the desk in view. Leave the rest of the room out.</p>
           </article>
         </div>
         <div class="rehearsal">
           <h3>Try one line before you start</h3>
           <p>Put your phone away, remove or cover mirrors and clear private items. Write a line, reach for the keyboard and return to the page. Check both previews throughout. If the paper looks washed out, move the lamp to the side.</p>
-          <p>At check-in, leave the sheet uncovered so the app can look for all four edges. Then hold both open hands beside it, palms towards the desk camera. Check the preview yourself if the app misses a hand or the sheet. The face lighting check follows. Keep both cameras in place until you finish.</p>
+          <p>At check-in, leave a light sheet uncovered on a darker surface. Hold both open hands beside it, palms towards the desk camera. Follow the prompt to raise one or both hands beside your face, then return them to the desk. Watch the left preview for your face and the right for your hands and page.</p>
+          <p>If the gesture is difficult or the app misses it, check both live previews manually. Select <strong>Check again</strong> after moving a camera. Face lighting comes next.</p>
         </div>
+        <details>
+          <summary>What can the app check for me?</summary>
+          <p>During the desk check the app estimates exposure, looks for the page outline and, when available, detects open palms. It also compares the two views. If both show the same scene, check the selected cameras. A dark or covered lens needs attention. Move a bright lamp to the side if the paper looks white and the ink disappears.</p>
+          <p>Check the keyboard edge, pen tip and surrounding area yourself. If the outline or palms are missed, continue manually only when the view is clear. Ask your teacher for help if you cannot meet the setup requirements.</p>
+        </details>
+        <details>
+          <summary>Can I look down to work on paper?</summary>
+          <p>Yes, when paper is allowed. Keep your face in the front view and your work in the desk view. The cameras cannot show what is under the desk. Your teacher can compare both recordings with the question timeline. If recording analysis is enabled, movement of your head, shoulders and hands can appear alongside changes on the page. These cues cannot tell where you looked or decide your grade.</p>
+        </details>
+        <details>
+          <summary>What if the picture freezes or there is noise?</summary>
+          <p>Use direct camera feeds without filters or virtual backgrounds. If a view stops updating, check the connection and tell your teacher. Your teacher can review unclear video or repeated motion. These can also result from camera problems.</p>
+          <p>Test your microphone in Windows before opening the app. Speak normally, play the test back and check that your voice is clear. Use headphones for listening questions if allowed. Speech detection cannot identify a speaker.</p>
+        </details>
       </div>
     </section>
     <section class="rules" id="rules">
       <div class="wrap">
         <h2>What gets recorded?</h2>
-        <p>Before starting, the app compares your face with the reference photograph enrolled by your school. During the exam, it records your face camera and microphone and checks for voice activity. <strong>Screen recording is optional</strong> and runs only if your teacher enabled it for this exam. Paper exams also record a second desk camera. All recordings stay on your school’s server; your school sets the retention and deletion schedule. Close private windows and remove personal items before starting.</p>
+        <p>Before starting, the app compares your face with the reference photograph enrolled by your school. During the exam, it records your face camera and microphone. If speech is restricted, the server checks for sustained voice activity. <strong>Screen recording is optional</strong> and runs only if your teacher enabled it for this exam. Paper exams also record a second desk camera.</p>
+        <p>The app buffers recordings on your device until upload. Your school controls storage and retention. Close private windows and remove personal items before starting.</p>
         <h3 id="prohibited">Follow your exam rules</h3>
         <p>Stay in view. Close unrelated apps, including messaging, remote-access and screen-sharing tools, and disconnect extra monitors. Keep Windows built-in protection enabled — the app never disables Windows security or saves a full list of your installed programs. Automated signals only point your teacher to moments worth reviewing; your teacher makes every decision.</p>
       </div>

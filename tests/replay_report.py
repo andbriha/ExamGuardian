@@ -84,12 +84,19 @@ def score_recordings(students, minutes, read, pool):
                 if status not in ("review", "clear"):
                     continue
                 scores[stream + "_samples"] += review["samples"]
+                motion = review.get("motion")
+                if motion is not None:
+                    scores[stream + "_motionClips"] += 1
+                    for cue, seconds in motion.items():
+                        scores[cue + "_cues"] += len(seconds)
                 if review["samples"] != 60:
                     scores["incorrectSampleCount"] += 1
                 _, mode, desk, _ = profile(s.i, minute)
                 flags = review["intervals"]
                 if stream == "desk":
                     scores[desk + "_clips"] += 1
+                    if motion and motion.get("handMoved"):
+                        scores[desk + "_handMovementClips"] += 1
                     scores[desk + "_phoneFlags"] += int(any(f["reason"] == "cell_phone" for f in flags))
                     changes = (review.get("paper") or {}).get("changes", [])
                     scores[desk + "_paperChanges"] += len(changes)
@@ -145,6 +152,9 @@ def check_replay(students, minutes, quality, scores, identity):
             failures.append(stream + " review backlog")
         if scores[stream + "_samples"] != len(students) * minutes * 60:
             failures.append(stream + " recording coverage")
+        completed = scores[stream + "_clear"] + scores[stream + "_review"]
+        if scores[stream + "_motionClips"] != completed:
+            failures.append(stream + " missing paired review")
     for reason in ("no_face", "multiple_faces"):
         if scores[reason + "_hit"] != scores[reason + "_expected"]:
             failures.append(reason + " in reviewed recordings")
@@ -158,6 +168,9 @@ def check_replay(students, minutes, quality, scores, identity):
         failures.append("missing writing changes")
     if scores["clean_paperChanges"] or scores["shadow_paperChanges"]:
         failures.append("spurious paper changes")
+    # None of the four generated desk scenes contains a hand.
+    if scores["handMoved_cues"]:
+        failures.append("spurious hand movement")
     assert not failures, "Replay failed: " + ", ".join(failures)
 
 

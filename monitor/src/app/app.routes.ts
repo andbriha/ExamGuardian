@@ -69,6 +69,7 @@ export const routes: Routes = [
   // Archive
   {
     path: 'reports',
+    canDeactivate: [(page: {canLeave(): boolean}) => page.canLeave()],
     canActivate: [examinerGuard],
     loadComponent: () => import('./pages/archive/reports-hub/reports-hub').then(m => m.ReportsHubComponent),
     title: 'Reports | ExamGuardian',

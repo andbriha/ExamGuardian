@@ -207,6 +207,16 @@ public class Program
 
         var app = builder.Build();
 
+        var purgeExamIndex = Array.IndexOf(args, "--purge-exam-media");
+        if (purgeExamIndex >= 0) {
+            if (purgeExamIndex + 1 >= args.Length || !int.TryParse(args[purgeExamIndex + 1], out var purgeExamId) || purgeExamId <= 0)
+                throw new ArgumentException("Usage: dotnet Api.dll --purge-exam-media <examId> [--apply]");
+            var applyExamPurge = args.Contains("--apply") || args.Contains("--retention-apply");
+            using var scope = app.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<RetentionMaintenance>().PurgeExamAsync(purgeExamId, applyExamPurge).GetAwaiter().GetResult();
+            return;
+        }
+
         if (args.Contains("--retention-preview") || args.Contains("--retention-apply")) {
             using var scope=app.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<RetentionMaintenance>().RunAsync(args.Contains("--retention-apply")).GetAwaiter().GetResult();

@@ -106,10 +106,12 @@ RAW_SOURCES: list[dict[str, str]] = [
 ]
 
 
-def ensure_raw_sources(raw_dir: Path = DEFAULT_RAW_DIR) -> dict[str, Path]:
+def ensure_raw_sources(raw_dir: Path = DEFAULT_RAW_DIR, *, audio_only=False) -> dict[str, Path]:
     raw_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
     for item in RAW_SOURCES:
+        if audio_only and not item["filename"].endswith(".wav"):
+            continue
         dst = raw_dir / item["filename"]
         if not dst.is_file() or sha256_file(dst) != item["sha256"]:
             req = urllib.request.Request(

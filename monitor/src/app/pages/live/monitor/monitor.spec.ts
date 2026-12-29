@@ -1,8 +1,31 @@
 import { of, Subject, throwError } from 'rxjs';
-import { liveRoster } from './live-roster';
+import { compareSessions, liveRoster, nextStep, sessionFilters } from './live-roster';
 import { MonitorComponent } from './monitor';
 
 describe('Monitor session integrity', () => {
+  it('includes recording-only attempts and uses the requested time only on first selection', () => {
+    const params = new Map([['session', '8'], ['stream', 'desk'], ['at', '22']]);
+    const route = { snapshot: { paramMap: { get: () => '5' }, queryParamMap: params } };
+    const attempts = [
+      {id: 7, studentId: 'one', examId: 5, isFinished: true, pendingObservationCount: 0},
+      {id: 8, studentId: 'two', examId: 5, isFinished: true, pendingObservationCount: 0, recordingChecks: {required: 2, pending: 0}},
+    ];
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const page = new MonitorComponent(route as never, {getById: () => of({})} as never,
+      api as never, {getLiveAttempts: () => of(attempts)} as never, {detectChanges: () => {}} as never);
+    const load = spyOn(page.player, 'load');
+    try {
+      page.ngOnInit();
+      expect(page.students.filter(sessionFilters.review).map(s => s.sessionId)).toEqual([8]);
+      expect(load).toHaveBeenCalledWith(8, 'camera', 22);
+      expect(page.linkedView).toBe('desk');
+      page.selectSession(page.students.find(s => s.sessionId === 7)!);
+      expect(load.calls.mostRecent().args[2]).toBeUndefined();
+      expect(page.linkedView).toBeUndefined();
+    } finally {
+      page.ngOnDestroy();
+    }
+  });
   it('refreshes the roster every eight seconds and stops when the monitor closes', () => {
     const getLiveAttempts = jasmine.createSpy().and.returnValue(of([{ id: 7, examId: 5, studentId: 'one' }]));
     const route = { snapshot: { paramMap: { get: () => '5' }, queryParamMap: { get: () => null } } };
@@ -125,5 +148,76 @@ describe('Identity verification coverage status', () => {
     expect(views[0].identityStatus).toBe('Identity verified 45s ago (2 checks)');
     expect(views[1].identityStatus).toBe('Identity check ran (1 check), no frontal match confirmed yet');
     expect(views[2].identityStatus).toBe('No periodic frontal identity re-check yet');
+  });
+});
+
+describe('Teacher workflow', () => {
+  const base = {
+    examId: 9, studentName: 'Alex Reed', studentId: 'one', isFinished: true, evidenceStatus: 'Delivered',
+    violationCount: 0, lastSeenAt: null, lastAnalysisAt: null, lastAudioAt: null, score: null,
+    pendingObservationCount: 0, confirmedObservationCount: 0,
+  };
+
+  it('puts requests first and separates lost contact from a completed attempt', () => {
+    const rows = liveRoster([
+      {...base, id: 1, integrityVerdict: 'Accepted'},
+      {...base, id: 2, status: 'PendingGrading'},
+      {...base, id: 3, lateAnswerCount: 2},
+      {...base, id: 4, isFinished: false},
+      {...base, id: 5, isFinished: false, status: 'ResumeRequested', lastSeenAt: new Date().toISOString()},
+    ], 9).sort(compareSessions);
+    expect(rows.map(s => s.sessionId)).toEqual([5, 4, 3, 2, 1]);
+    expect(rows.filter(sessionFilters.connection).map(s => s.sessionId)).toEqual([4]);
+    expect(rows.filter(sessionFilters.decision).map(s => s.sessionId)).toEqual([3, 2]);
+    expect(rows.map(nextStep)).toEqual(['Permission requested', 'No recent contact', 'Review late answers', 'Grade written work', 'Accepted']);
+  });
+
+  it('advances only within the reviewed attempt, even if another student has an open event', () => {
+    const page = new MonitorComponent({} as never, {} as never, {} as never, {} as never, {} as never);
+    const [session] = liveRoster([{...base, id: 5}], 9);
+    page.selectedSession = session;
+    const saved = {id: 1, examSessionId: 5, reviewDecision: 'NoViolation'} as const;
+    const next = {id: 3, examSessionId: 5, reviewDecision: 'Pending'} as const;
+    page.sessionViolations = [saved, {...next, id: 2, examSessionId: 6}, next] as never;
+    spyOn(page, 'reloadAfterDecision');
+    const seek = spyOn(page, 'seekToViolation');
+    page.eventSaved({event: saved as never, advance: true});
+    expect(seek).toHaveBeenCalledOnceWith(next as never);
+    page.eventSaved({event: {...next, examSessionId: 6} as never, advance: true});
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(page.activeViolationMarker?.id).toBe(1);
+    page.ngOnDestroy();
+  });
+
+  it('preserves an inconclusive decision and identifies acceptance with missing evidence', () => {
+    const rows = liveRoster([
+      {...base, id: 1, integrityVerdict: 'Inconclusive'},
+      {...base, id: 2, integrityVerdict: 'Accepted', acceptedWithGap: true},
+      {...base, id: 3, integrityVerdict: 'UnderReview', identityVerificationSkipped: true},
+    ], 9);
+    expect(rows.map(nextStep)).toEqual(['Insufficient evidence', 'Accepted (gap)', 'DEV: test attempt']);
+    expect(rows.filter(sessionFilters.decision).map(s => s.sessionId)).toEqual([1, 3]);
+  });
+
+  it('keeps the open attempt when a request arrives and scopes evidence by ID, even for namesakes', () => {
+    const rows = [{...base, id: 1}, {...base, id: 2}];
+    const api = {getVideoChunks: () => of([]), getUnreviewed: () => of([]),
+      getBySession: () => of([{id: 10, examSessionId: 1}, {id: 11, examSessionId: 2}])};
+    const page = new MonitorComponent({} as never, {getById: () => of({})} as never,
+      api as never, {getLiveAttempts: () => of(rows)} as never, {detectChanges: () => {}} as never);
+    page.examId = '9';
+    page.loadData();
+    Object.assign(rows[1], {status: 'ResumeRequested', isFinished: false});
+    page.reloadAfterDecision();
+    expect(page.students[0].sessionId).toBe(2);
+    expect(page.selectedSession?.sessionId).toBe(1);
+    expect(page.sessionViolations.map(v => v.id)).toEqual([10]);
+    page.filterSessions('resume');
+    expect(page.selectedSession?.sessionId).toBe(2);
+    expect(page.sessionViolations.map(v => v.id)).toEqual([11]);
+    expect(page.nextSession).toBeUndefined();
+    page.sessionSearch = '#1';
+    expect(page.outsideFilter).toBeTrue();
+    page.ngOnDestroy();
   });
 });

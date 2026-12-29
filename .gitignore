@@ -55,6 +55,8 @@ output/
 tmp/
 Inference/models/vosk-model-*/
 Inference/models/phoneme-model/
+Inference/models/silero/
+Inference/models/motion/
 Inference/evaluation-results/
 *.obj
 *.o

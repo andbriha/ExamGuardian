@@ -12,11 +12,14 @@ def process_audio(session_id, session, pcm_bytes, sample_rate, relative_ts, anal
     if window is None:
         return None
     pcm_bytes, window_start, window_end, continuous = window
+    if session.get("allowSpeech", False):
+        # Keep continuity and delivery receipts, skip both classifiers and ASR.
+        observe(session_id, [], window_end, set(), {"voice_activity"})
+        return {"violation": False, "type": None, "window_start": window_start,
+                "window_end": window_end, "continuous": continuous}
+
     result = analyzer.analyze(pcm_bytes, sample_rate)
     result.update(window_start=window_start, window_end=window_end, continuous=continuous)
-
-    if session.get("allowSpeech", False):
-        result["violation"] = False
     metadata = {
         "speech_seconds": result.get("speech_seconds", 0),
         "review_required": True,
@@ -24,7 +27,8 @@ def process_audio(session_id, session, pcm_bytes, sample_rate, relative_ts, anal
         "duration_seconds": len(pcm_bytes) / (sample_rate * 2),
         "window_start": window_start,
         "window_end": window_end,
-        "desc": "Сумарна мовленнєва активність перевищила поріг у вікні до 10 секунд. Це не доказ підказки чи стороннього голосу; перевірте запис.",
+        "speech_detector": result.get("detector", "webrtc"),
+        "desc": "Speech-like audio in a window of up to 10 seconds. Listen to the recording. The source and speaker are unknown.",
     }
     if result.get("violation") and settings.live_audio_transcription:
         speech = speech_provider()

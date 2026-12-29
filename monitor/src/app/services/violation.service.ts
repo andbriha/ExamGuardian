@@ -15,6 +15,7 @@ export interface ViolationAlertDto {
   metadata?: string;
   timestamp: string;
   eventId: string;
+  blocksAcceptance?: boolean;
   isReviewed: boolean;
   reviewDecision: "Pending" | "Confirmed" | "Dismissed" | "NoViolation" | "InsufficientEvidence" | "LegacyReviewed";
   reviewVersion?: string;
@@ -23,15 +24,21 @@ export interface ViolationAlertDto {
   reviewedAt?: string;
 }
 
+export type MotionTimes = Partial<Record<'face' | 'headMoved' | 'headLowered' |
+  'shouldersMoved' | 'desk' | 'page' | 'handNearPage' | 'handMoved', number[]>>;
+
 export interface VideoChunkDto {
   cameraReview?: {
     status: 'pending' | 'clear' | 'review' | 'unavailable';
+    samples?: number;
+    motion?: MotionTimes;
     paper?: {
       visibleSamples: number;
       comparisons: number;
       changes: {before: number; after: number}[];
     };
-    intervals: {start: number; end: number; reason: 'no_face' | 'multiple_faces' | 'cell_phone' | 'unclear'}[];
+    intervals: {start: number; end: number; earlierStart?: number;
+      reason: 'no_face' | 'multiple_faces' | 'cell_phone' | 'edge_candidate' | 'unclear' | 'desk_obscured' | 'repeated_motion'}[];
   };
   chunkIndex: number;
   fileName: string;

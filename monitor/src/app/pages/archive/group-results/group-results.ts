@@ -1,10 +1,11 @@
+import { Lane, lanes, needsMarks, reviewItem, ReviewQueue } from '../reports-hub/review-queue';
 import { computed, effect, inject, DestroyRef, input, signal, Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ArchiveCatalog, ReportArchiveService } from './report-archive.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { timer, switchMap } from 'rxjs';
+import { Subscription, timer, switchMap } from 'rxjs';
 import { ExamSessionDto } from '../../../services/session.service';
 import { GroupResultRow, resultVerdict } from './group-results.model';
 import { GroupReportDownloadComponent } from './group-report-download';
@@ -15,6 +16,34 @@ export class GroupResultsComponent {
   private destroyRef = inject(DestroyRef);
   readonly catalog = input<ArchiveCatalog | null>(null);
   @Input() busy = false;
+  @Output() start = new EventEmitter<ReviewQueue>();
+  readonly lanes = Object.entries(lanes) as [Lane, string][];
+  readonly lane = signal<Lane>('pending');
+  readonly preparing = signal(false);
+  readonly queueMessage = signal('');
+  readonly reviewItem = reviewItem;
+  readonly needsMarks = needsMarks;
+  private queueRequest?: Subscription;
+
+  startReview() {
+    const group = this.group();
+    if (this.busy || this.preparing() || this.loading() || group === null || !this.examId()) return;
+    this.preparing.set(true);
+    this.queueMessage.set('');
+    this.queueRequest = this.archive.queue(group, this.examId(), this.lane(), this.search(), this.pendingOnly())
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: queue => {
+          this.preparing.set(false);
+          if (queue.items.length) this.start.emit(queue);
+          else this.queueMessage.set('No matching work. Choose another review type or clear the student filters.');
+        },
+        error: () => {
+          this.preparing.set(false);
+          this.queueMessage.set('Could not prepare the review list. Please retry.');
+        }
+      });
+  }
+
   @Output() review = new EventEmitter<string>();
   @Output() report = new EventEmitter<ExamSessionDto>();
 
@@ -47,6 +76,9 @@ export class GroupResultsComponent {
   constructor() {
     effect(onCleanup => {
       this.retry();
+      this.queueRequest?.unsubscribe();
+      this.preparing.set(false);
+      this.queueMessage.set('');
       const group = this.group();
       const exam = this.examId();
       const page = this.page();
@@ -80,7 +112,7 @@ export class GroupResultsComponent {
 
   load() { this.retry.update(value => value + 1); }
   score(s?: ExamSessionDto) {
-    if (s && ['PendingGrading', 'TimedOutPendingGrading'].includes(s.status)) return 'Awaiting marks';
+    if (s && needsMarks(s)) return 'Awaiting marks';
     return s?.isFinished && s.scoreCalculated && ['Completed', 'TimedOut'].includes(s.status) ? `${s.score}/100` : '—'; }
   selectGroup() { this.page.set(1); this.examId.set(0); this.search.set(''); this.pendingOnly.set(false); }
   download() {

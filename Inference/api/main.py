@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
             await run_in_threadpool(identity.warmup)
         app.state.identity = identity
         detector = get_object_detector()
-        get_audio_analyzer()
+        app.state.audio_confirmation = get_audio_analyzer().confirmation is not None
         app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
         runtime = resources.enter_context(FrameRuntime(settings.inference_frame_workers))
         await runtime.warmup(liveness, detector)
@@ -89,6 +89,7 @@ async def ready():
     degraded = delivery["failed"] > 0 or fallback or identity["failed"] > 0 or identity["unavailable"]
     return {"ready": True, "delivery": delivery, "degraded": degraded,
             "detector_fallback": fallback,
+            "audio_confirmation": app.state.audio_confirmation,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "identity": identity,
             "capacity": capacity_status()}

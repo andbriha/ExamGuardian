@@ -57,6 +57,14 @@ Run lightweight protocol tests from `Inference` with:
 
 They use mocked biometric outputs and do not need model downloads. Dependencies
 for a separate test environment are in `requirements-test.txt`.
+## Paired camera review
+
+Docker provisions [MediaPipe Pose Landmarker Lite](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) and the [OpenCV Zoo palm detector](https://huggingface.co/opencv/palm_detection_mediapipe). Native installs use `python Inference/download_motion_models.py` from the repository root. Both files are hash checked. Restart the worker after installing missing models. Model failures leave the original phone, face and page checks available.
+
+Deploy the Inference worker before Core when upgrading. The worker accepts both a numeric duration and a JSON job such as `{"duration":15,"paired":true}`. Only new dual-camera jobs collect motion timestamps. Existing results remain readable. No reprocessing or database migration is required.
+
+The worker reuses decoded frames and face landmarks. At most once per three seconds it estimates shoulder positions on a reduced image. Palm detection runs at most once a second near a recently visible page. Both skip static samples and yield under high live queue pressure. Only clip-relative times are added to review JSON. Coordinates and thumbnails stay in memory for the current clip. The teacher panel aligns the two sets of timestamps. These optional cues have no effect on episode scoring or recording status.
+
 ## Verification and speech update (2026-10-15)
 
 Protocol 4 clients receive a pose, an expression, and a five-syllable sequence
@@ -101,11 +109,47 @@ cleared on completion or identity reset; expired challenges are pruned on new
 challenge creation. This is phrase recognition, not a voice biometric or proof
 that the visible person spoke. Recorded/replayed audio remains a limitation.
 
-During exams, the existing `allowSpeech` policy suppresses speech alerts.
+During exams, `allowSpeech` skips classification and transcription. Audio delivery
+receipts and the microphone track on the face recording are independent.
 Otherwise sustained voice activity can create a pending review signal, with an
 optional transcript and a recording timestamp. Neither VAD nor ASR identifies
 an outside speaker or proves coaching. The examiner must listen to the original
 recording and confirm or dismiss the signal with context. ASR text can be wrong.
+
+### Reproduce the audio checks
+
+The Docker build installs [Silero VAD 6.2.1](https://pypi.org/project/silero-vad/6.2.1/)
+with its MIT license. A native install needs the locked ONNX Runtime and
+`python Inference/download_vad_model.py` from the repository root. Restart Inference.
+Check `audio_confirmation` at `/health/ready`. A missing graph selects WebRTC alone
+and logs a warning. A mismatched graph fails loading. No download occurs during an exam.
+
+WebRTC first estimates voiced time in a rolling window of up to ten seconds.
+Above the configured threshold (default three seconds), a single-thread CPU
+ONNX session checks the candidate. The input copy may receive up to 8× gain,
+bounded by the peak. Recurrent state starts fresh for every window. Only if
+the second detector also exceeds the duration threshold can this window count
+towards an episode. Two positive windows within 25 seconds are required.
+Windows can overlap. `speech_seconds` is the WebRTC estimate. A single frame
+of activity in `speech_detected` is not the decision used for a teacher event.
+
+From the repository root with the Inference dependencies installed:
+
+```sh
+python -m tests.ai_realism.scripts.check_audio --speakers
+python -m tests.ai_realism.scripts.check_audio --phrases
+```
+
+The first command uses the pinned speech, keyboard and cough sources in
+`prepare_real_mini_dataset.py` and downloads the [Free Spoken Digit Dataset v1.0.10](https://github.com/Jakobovski/free-spoken-digit-dataset/tree/v1.0.10)
+by Jakobovski and contributors ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
+It assembles ten seconds per speaker from recordings 0–3, adds short pauses,
+resamples 8 kHz to 16 kHz, mixes two noise levels and keeps the mixes in memory.
+Only source files are cached locally. These are regression examples, not a
+representative sample of a classroom. The second command also needs the
+phoneme model. It checks the supplied pronunciation recordings against each
+sequence, reports initial misses separately and checks them again with one
+additional second of silence. It fails on a wrong sequence or an unrecovered miss.
 
 Validation: `venv/Scripts/python -m unittest discover -s tests -v`; Qt target
 `verification_capture_test`; Angular `npm run build`. These verify behavior,

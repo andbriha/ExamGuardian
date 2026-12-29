@@ -34,11 +34,11 @@ Use this checklist with your data protection officer. References point to the [G
 
 ## Retention and erasure
 
-Automatic media deletion is **disabled by default** until an administrator configures `Retention__Days` (minimum 7 days):
+ExamGuardian separates **storage-limitation media expiry (GDPR Art. 5(1)(e))**, **operational post-review disk cleanup between exams**, and **individual data-subject erasure (GDPR Art. 17)**:
 
-1. Preview qualifying attempts with `dotnet Api.dll --retention-preview`. Only finished, reviewed attempts older than the cutoff qualify.
-2. Apply expiration with `dotnet Api.dll --retention-apply`. Shared `SessionMediaPurge` removes video clips, previews, evidence images, admission snapshots, interruption photos, recording-review JSONs, timeline files and answer receipts while keeping grades and review decisions.
-3. For a student with historical attempts, inspect the export before selecting **De-identify account and delete media**. The operation is destructive. Check the result, including reference photo storage.
+1. **Scheduled storage-limitation retention (`RETENTION__DAYS`):** Disabled by default (`0`). Setting `RETENTION__DAYS` to at least `7` (typically `14` or `30` days in `.env.production`, mapped to `Retention__Days` in Core) enables the background `RetentionWorker` to automatically expire recordings once an attempt is finished, graded (`Completed` or `TimedOut`), integrity-reviewed (`IntegrityVerdict != "UnderReview"`) and older than the cutoff. Administrators can also inspect or trigger time-based expiration manually with `dotnet Api.dll --retention-preview` and `dotnet Api.dll --retention-apply`.
+2. **Urgent pre-exam media cleanup (`--purge-exam-media <examId>`):** When disk space must be reclaimed for a new exam before the standard retention timer elapses, `dotnet Api.dll --purge-exam-media <examId>` previews freed bytes and `--purge-exam-media <examId> --apply` purges media only for finished, graded and integrity-reviewed attempts of that exam (blocking execution if any attempt is still active and preserving any `UnderReview` or ungraded attempts). Shared `SessionMediaPurge` deletes MP4 clips, previews, evidence frames, admission snapshots, interruption photos, recording-review JSONs, timeline files and answer receipts while preserving grades, answers, sidecar hashes and CSV/PDF grade export eligibility (`EvidenceStatus = "Expired"`).
+3. **Individual account de-identification (Art. 17):** For a student with historical attempts, inspect the GDPR JSON export before selecting **De-identify account and delete media** (`POST /api/Students/{id}/anonymize`). The operation is destructive and immediately removes the student's reference photograph and attempt media regardless of `RETENTION__DAYS`.
 
 **What remains.** The database keeps the account ID and linked records, including answers, scores, audit records and review notes. Free text, prior exports, local queues and backups may identify someone. The technical field `anonymizedAt` records when the account operation ran. It cannot establish irreversible anonymity. Review these residual copies separately (GDPR recital 26).
 

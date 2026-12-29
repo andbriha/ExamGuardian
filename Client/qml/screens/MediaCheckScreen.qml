@@ -187,10 +187,12 @@ Page {
     }
 
     Loader {
+        id: deskCheck
         anchors.fill: parent
         active: mediaPage.step === 9
         sourceComponent: DeskCheck {
             capture: mediaPage.preview
+            requestedHands: ExamVM.selectedExam.deskCheckHands || 0
             onConfirmed: mediaPage.step = 8
         }
     }
@@ -224,6 +226,7 @@ Page {
 
         // Video block
         Rectangle {
+            id: mainFacePanel
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(300, mediaPage.height * 0.34)
             color: "#122f4d"
@@ -232,6 +235,7 @@ Page {
 
             VideoOutput {
                 id: videoOutput
+                parent: deskCheck.item ? deskCheck.item.facePanel : mainFacePanel
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
                 visible: step !== 1 // Hide if a virtual camera is detected

@@ -191,6 +191,7 @@ public class ViolationAlertService : IViolationAlertService
         ViolationType = va.ViolationType,
         Source = ResolveSource(va),
         Priority = ObservationPolicy.Priority(va.ViolationType),
+        BlocksAcceptance = ObservationPolicy.BlocksAcceptance(va.ViolationType, va.ReviewDecision),
         Confidence = va.Confidence,
         RelativeTimestampSeconds = va.RelativeTimestampSeconds,
         EvidenceUrl = va.EvidenceUrl,

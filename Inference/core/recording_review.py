@@ -12,22 +12,52 @@ import threading
 import cv2
 
 from core.paper_review import PaperReview
+from core.recording_quality import RecordingQuality
+from core.paired_motion import MotionSamples
 
 log = logging.getLogger(__name__)
 
 
-def sample_reason(image, analyzer, desk_detector):
+def _phone_reason(image, objects):
+    # A cropped pen or wristwatch may resemble part of a phone. A nearly
+    # square box near a border is also compatible with a foreshortened phone.
+    height, width = image.shape[:2]
+    candidate = None
+    for obj in objects:
+        if obj["type"] not in ("cell phone", "cell_phone"):
+            continue
+        box = obj.get("bbox")
+        if not box or obj.get("confidence", 1) >= .75:
+            return "cell_phone"
+        x1, y1, x2, y2 = box
+        margin = min(x1 / width, y1 / height, (width - x2) / width, (height - y2) / height)
+        w, h = x2 - x1, y2 - y1
+        clipped = min(x1, y1, width - x2, height - y2) <= 1
+        if not clipped and not (margin <= .02 and max(w, h) <= 1.4 * min(w, h)):
+            return "cell_phone"
+        candidate = "edge_candidate"
+    return candidate
+
+
+def _append_interval(intervals, second, reason):
+    last = intervals[-1] if intervals and intervals[-1]["end"] == second else None
+    if last and last["reason"] == reason:
+        last["end"] = second + 1
+    else:
+        intervals.append({"start": second, "end": second + 1, "reason": reason})
+
+
+def sample_reason(image, analyzer, desk_detector, face=None):
     if desk_detector is not None:
-        objects = desk_detector.detect(image)["violations"]
-        return "cell_phone" if any(obj["type"] in ("cell phone", "cell_phone") for obj in objects) else None
-    result = analyzer.analyze_continuous(image)
+        return _phone_reason(image, desk_detector.detect(image)["violations"])
+    result = face if face is not None else analyzer.analyze_continuous(image)
     reason = result.get("quality_reason")
     if reason in ("no_face", "multiple_faces"):
         return reason
     return "unclear" if reason or not result.get("has_face") else None
 
 
-def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_detector=None):
+def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_detector=None, *, paired=False):
     video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
     intervals = []
     samples = 0
@@ -37,6 +67,8 @@ def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_d
     use_pos_msec = False
     target_seconds = math.ceil(duration)
     paper = PaperReview() if desk_detector is not None else None
+    quality = RecordingQuality(desk_detector is not None)
+    motion = MotionSamples(desk_detector is not None) if paired else None
     try:
         fps = video.get(cv2.CAP_PROP_FPS)
         if not video.isOpened() or not math.isfinite(fps) or not 0 < fps <= 120:
@@ -78,7 +110,9 @@ def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_d
             ok, image = video.retrieve()
             if not ok:
                 raise ValueError("Frame unavailable")
-            reason = sample_reason(image, analyzer, desk_detector)
+            face = analyzer.analyze_continuous(image) if desk_detector is None else None
+            reason = sample_reason(image, analyzer, desk_detector, face)
+            quality.observe(image, sample_sec)
             if paper is not None:
                 try:
                     paper.observe(image, sample_sec)
@@ -86,17 +120,24 @@ def inspect_clip(path, duration, analyzer, stopped, review_delay_ms=None, desk_d
                     # An optional page estimate must never suppress phone evidence.
                     log.exception("Paper analysis unavailable for this clip")
                     paper = None
+            if motion is not None:
+                motion.observe(image, sample_sec, face, paper, busy=delay >= 600)
             if reason:
-                if intervals and intervals[-1]["reason"] == reason and intervals[-1]["end"] == sample_sec:
-                    intervals[-1]["end"] = sample_sec + 1
-                else:
-                    intervals.append({"start": sample_sec, "end": sample_sec + 1, "reason": reason})
+                _append_interval(intervals, sample_sec, reason)
             samples += 1
             last_sec = sample_sec
             next_sec = sample_sec + 1
         if not samples or max(samples, last_sec + 1) < math.floor(duration):
             raise ValueError("Incomplete camera recording")
+        # Keep repeated ambiguous objects available for manual inspection.
+        # Repetition alone cannot identify what the object is.
+        intervals = [row for row in intervals
+                     if row["reason"] != "edge_candidate" or row["end"] - row["start"] >= 2]
+        intervals.extend(quality.intervals)
+        intervals.sort(key=lambda item: item["start"])
         result = {"status": "review" if intervals else "clear", "samples": samples, "intervals": intervals}
+        if motion is not None:
+            result["motion"] = motion.times
         if paper is not None:
             result["paper"] = paper.report()
         return result
@@ -114,13 +155,18 @@ def process_job(job, recordings, analyzer, stopped, review_delay_ms=None, detect
     try:
         if desk and detector is None:
             raise RuntimeError("Desk detector unavailable")
-        duration = float(job.read_text())
+        payload = json.loads(job.read_text())
+        paired = isinstance(payload, dict) and payload.get("paired") is True
+        duration = payload.get("duration") if isinstance(payload, dict) else payload
+        if type(duration) not in (int, float):
+            raise ValueError("Invalid review job")
         if not 0 < duration <= 180:
             raise ValueError("Invalid duration")
-        result = inspect_clip(path, duration, analyzer, stopped, review_delay_ms, detector if desk else None)
+        result = inspect_clip(path, duration, analyzer, stopped, review_delay_ms, detector if desk else None,
+                              paired=paired)
         if result is None:
             return
-    except (ValueError, cv2.error, RuntimeError):
+    except (ValueError, TypeError, OverflowError, cv2.error, RuntimeError):
         log.exception("Camera review failed for %s", job.name)
         result = {"status": "unavailable", "samples": 0, "intervals": []}
     temporary = job.with_suffix(".tmp")
@@ -130,15 +176,21 @@ def process_job(job, recordings, analyzer, stopped, review_delay_ms=None, detect
 
 
 def _pending_jobs(queue: Path, desk: bool):
-    jobs = []
+    by_session: dict[str, list[tuple[int, Path]]] = {}
     for path in queue.glob("*.pending"):
         if ("-desk-" in path.name) != desk:
             continue
         try:
-            jobs.append((path.stat().st_mtime_ns, path))
+            mtime_ns = path.stat().st_mtime_ns
         except FileNotFoundError:
             continue
-    return [path for _, path in sorted(jobs)]
+        session_key = path.stem.split("-desk-", 1)[0] if desk else path.stem.split("-", 1)[0]
+        by_session.setdefault(session_key, []).append((mtime_ns, path))
+    ranked = []
+    for items in by_session.values():
+        for rank, (mtime_ns, path) in enumerate(sorted(items)):
+            ranked.append((rank, mtime_ns, path))
+    return [path for _, _, path in sorted(ranked)]
 
 
 def review_loop(analyzer, stopped, review_delay_ms, detector, desk):

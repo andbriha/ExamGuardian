@@ -1,8 +1,8 @@
-<div class="workspace" [class.signed-in]="isLoggedIn" (keydown.escape)="menuOpen = false">
+<div class="workspace" [class.signed-in]="isLoggedIn" [class.compact]="compact" (keydown.escape)="menuOpen = false">
   @if (isLoggedIn) {
     <aside>
       <div class="brand">
-        <img src="logo-dark.svg" width="29" height="29" alt="" />ExamGuardian
+        <img src="logo-dark.svg" width="29" height="29" alt="" /><span>ExamGuardian</span>
       </div>
       <button
         class="toggle"
@@ -12,6 +12,15 @@
       >
         <svg aria-hidden="true"><use href="ui.svg#menu" /></svg> Menu
       </button>
+      <button class="collapse" (click)="toggleSidebar()" aria-controls="navigation"
+        [attr.aria-expanded]="!compact" [attr.title]="compact ? 'Expand navigation' : 'Collapse navigation'"
+        [attr.aria-label]="compact ? 'Expand navigation' : 'Collapse navigation'">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M9 4v16" />
+          <path [attr.d]="compact ? 'M14 9l3 3-3 3' : 'M17 9l-3 3 3 3'" />
+        </svg>
+      </button>
       <nav
         id="navigation"
         aria-label="Teacher workspace"
@@ -19,43 +28,43 @@
         (click)="menuOpen = false"
       >
         <small>Workspace</small>
-        <a
+        <a title="Exams" aria-label="Exams"
           routerLink="/exams"
           [class.current]="section === 'exams'"
           routerLinkActive="active"
           ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#exams" /></svg>Exams</a
+          ><svg aria-hidden="true"><use href="ui.svg#exams" /></svg><span>Exams</span></a
         >
-        <a
+        <a title="Live monitoring" aria-label="Live monitoring"
           routerLink="/monitoring"
           [class.current]="section === 'monitoring'"
           routerLinkActive="active"
           ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#live" /></svg>Live monitoring</a
+          ><svg aria-hidden="true"><use href="ui.svg#live" /></svg><span>Live monitoring</span></a
         >
-        <a
+        <a title="Reports" aria-label="Reports"
           routerLink="/reports"
           [class.current]="section === 'reports'"
           routerLinkActive="active"
           ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#reports" /></svg>Reports</a
+          ><svg aria-hidden="true"><use href="ui.svg#reports" /></svg><span>Reports</span></a
         >
         <small>Directory</small>
-        <a
+        <a title="Students" aria-label="Students"
           routerLink="/students"
           [class.current]="section === 'students'"
           routerLinkActive="active"
           ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#students" /></svg>Students</a
+          ><svg aria-hidden="true"><use href="ui.svg#students" /></svg><span>Students</span></a
         >
-        <a routerLink="/groups" routerLinkActive="active" ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#groups" /></svg>Groups</a
+        <a title="Groups" aria-label="Groups" routerLink="/groups" routerLinkActive="active" ariaCurrentWhenActive="page"
+          ><svg aria-hidden="true"><use href="ui.svg#groups" /></svg><span>Groups</span></a
         >
-        <a routerLink="/add-student" routerLinkActive="active" ariaCurrentWhenActive="page"
-          ><svg aria-hidden="true"><use href="ui.svg#add" /></svg>Add student</a
+        <a title="Add student" aria-label="Add student" routerLink="/add-student" routerLinkActive="active" ariaCurrentWhenActive="page"
+          ><svg aria-hidden="true"><use href="ui.svg#add" /></svg><span>Add student</span></a
         >
-        <a class="download" href="/landing/" target="_blank" rel="noopener"
-          ><svg aria-hidden="true"><use href="ui.svg#download" /></svg> Student app (.exe)</a
+        <a title="Student app (.exe)" aria-label="Student app (.exe)" class="download" href="/landing/" target="_blank" rel="noopener"
+          ><svg aria-hidden="true"><use href="ui.svg#download" /></svg><span>Student app (.exe)</span></a
         >
         <div class="account">
           <b>{{ (userLogin || 'T').slice(0, 1) | uppercase }}</b>

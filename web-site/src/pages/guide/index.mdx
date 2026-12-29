@@ -159,6 +159,29 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 
 > **Optional step — you do not have to watch live webcams.** In **Strict** and **Balanced** modes, Core enforces the deadline, scores objective questions and collects clips automatically. You can skip this step during the exam and go straight to [5. Review and record the outcome](#5-review-and-record-the-outcome) afterwards. Open **Live monitoring** only if you want to check waiting-room entry, approve a mid-exam restart or device override, or run a **Lenient** exam where students may request extra time.
 
+### Who needs a response?
+
+Open **Live monitoring → Monitor sessions**. The roster updates every eight seconds. Requests rise to the top while the attempt you are watching stays open. The player shows uploaded recordings, so there may be a delay between an action and its appearance here.
+
+| What you need to know | Where to look |
+| --- | --- |
+| Is someone waiting for me? | **Requests** shows restart requests and **Lenient** extra time requests. Check the name, attempt number and any deadline before responding. A request also appears above the student list when you scroll down on desktop. |
+| Has someone lost contact? | **Connection** lists active attempts awaiting reconnection or without recent contact. Check **Device status** for camera, audio and identity checks. A gap alone cannot tell you why contact stopped. |
+| What needs checking? | **Evidence to review** includes open observations, late answers, required recording checks and clips still being analyzed. **Check uploads** covers partial or unknown delivery and finished attempts awaiting upload. |
+| Whose work still needs a decision? | **Marks &amp; decisions** shows finished attempts awaiting written marks or a final verdict. Open **Grade work** or **Review attempt**. The same safeguards apply in **Reports**. |
+
+One attempt can appear in several filters. Search by name or exact attempt number, such as **#5**. **Next** moves through the matching list. If a decision removes the student from a filter, the player stays on that attempt until you choose another.
+
+### What happened during this attempt?
+
+Use **Open events** for the whole exam. Select an event to open the right attempt at its recorded time. Check the name and attempt number above the player. **Observations** shows only this attempt. Select **Review event** to pause playback and record your decision. Choose **Full evidence and decision history** if you need the original frame or earlier decisions in a separate tab.
+
+**Save and next** looks for another new observation in the same attempt. If evidence is insufficient, the event stays in **Awaiting evidence**. When another reviewer has changed the event, select **Refresh and keep notes**, compare the last saved reason with your draft and choose the verdict again. Saving an observation reopens the attempt for review unless access was permanently closed. Check the final verdict separately.
+
+Select **Questions &amp; answers** to open **Review by question** and see the prompt and server saves. If an offline change needs a decision, **Review late answers** takes you to the first unresolved change. Select a time to replay it. Use the player’s **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
+
+### Compare camera views
+
 For paper exams, open **Desk** to see the face and desk at the same time. The main camera checks for faces and objects including phones during the exam. When `RECORDING_REVIEW=1`, desk analysis samples uploaded clips for possible phones about once per second of video. It can lag behind the attempt. Select a **Possible phone** time range to compare both recordings. Missing timing or unavailable analysis leaves gaps. No marker does not rule out a phone.
 
 Under **Desk → Paper changes**, select **Before** and **After** to pause both recordings at the two comparison points. Check whether the student was writing, turning a page or moving a hand. The server looks for new dark strokes on a light sheet. It does not transcribe answers or assign points. A marker has no effect on the attempt verdict.
@@ -174,10 +197,6 @@ Only newly processed desk clips include these comparisons. The server needs a cl
 Phone and downward-looking observations open the paired desk view when available. Check whether the student is writing before interpreting a downward glance. Identity observations open the face view. Check eyewear against the permission manually. Neither view can reliably identify hidden electronics.
 
 
-Open **Live monitoring → Monitor sessions**. Start with **Resume &amp; extra time** if a student is waiting for continuation or a **Lenient** extension. **Check delivery** lists partial or unknown recordings and finished attempts still awaiting upload. **Pending review** counts sessions with open observations. A single session can appear in several filters. The roster refreshes every eight seconds.
-
-Search by student or session ID. Confirm the name and session number above the player. Expand **Device status** for camera analysis, microphone analysis and periodic frontal identity re-check status. Select **Review by question** to see the actual prompt and whether the server has a saved answer. Select a time to replay the recording. Use **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
-
 **Compare the same moment across recordings.** Open **Attempt timeline** and pick a time. If the face video has a gap, check whether **Desk** or **Screen** covers the same point. Use **Play from 3s earlier** to see what led up to it. [Read the tracks and their limits](/docs/review-evidence#read-the-attempt-timeline).
 
 <figure class="guide-example">
@@ -187,7 +206,7 @@ Search by student or session ID. Confirm the name and session number above the p
   <figcaption>Practice exam with fictional students. Maya returned to Q1. The two edit markers show what her app reported. The saved time comes from the server. <a href="/guides/attempt-timeline.png">View full size</a></figcaption>
 </figure>
 
-Use **Device checks** to inspect focus changes, background programs, camera placement notices (`camera_off_center`) or virtualization signals. Client-reported device events are marked `source="client"` with `confidence=0` and are rate-limited per student so one machine cannot flood the queue. Open **Technical details** if support needs the original report. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
+Use **Open events → Device checks** to inspect focus changes, background programs, camera placement notices (`camera_off_center`) or virtualization signals. Client-reported device events are marked `source="client"` with `confidence=0` and are rate-limited per student so one machine cannot flood the queue. Select the event and expand **Observations → Details** to read the available context. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
 
 ### Review gaze estimates
 
@@ -211,12 +230,40 @@ Open **Reports**, choose the group and exam, then search by name or login. Each 
 
 <figure class="guide-example">
   <a href="/guides/reports-review.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Reports page with group summary, verdicts and CSV/PDF export in a new tab">
-    <img src="/guides/reports-review.png" width="1366" height="1240" loading="lazy" alt="Reports page showing Mathematics group scores, Accepted and Awaiting decision verdicts, Only pending decisions filter and PDF/CSV downloads" />
+    <img src="/guides/reports-review.png" width="1366" height="1240" loading="lazy" alt="Reports for six students on a geometry exam, with written work, observation decisions and recording checks outstanding" />
   </a>
   <figcaption>Post-exam Reports archive: clean attempts with no blocking observations can be reviewed and approved without watching live footage. <a href="/guides/reports-review.png">View full size</a></figcaption>
 </figure>
 
-Use **Only pending decisions** to find finished attempts awaiting review. The summary counts always refer to the full group. For example, a group of 80 may show 12 pending rows while the summary still shows 80 students.
+### Work through a class
+
+Choose a review type beside **Start review**. For a class with two essays and three flagged attempts, you can mark both essays first, inspect the three recordings, then return to the remaining decisions. A student may need both kinds of review.
+
+| Choose | What opens |
+|---|---|
+| **Pending work** | Finished attempts that still need marks or a final decision, including cases left as insufficient evidence. |
+| **Written responses** | Work awaiting marks. Read the prompt and answer together. Enter whole points, or choose **Zero** or **Full marks**. A blank field is still ungraded. Check the total and student name before confirming. Saved marks are final. |
+| **Evidence checks** | Open cases with required or confirmed observations, recording checks, pending analysis, delivery issues, late answers or insufficient evidence. A pending context-only observation by itself stays out of this list. |
+| **All finished** | Every matching student whose latest attempt is finished, including students with saved decisions. Use the roster to inspect earlier attempts. |
+
+The list uses your current search and filters across all pages. **Only pending decisions** narrows it to attempts still awaiting their first verdict (`UnderReview`). Clear that checkbox to include cases already marked **Insufficient evidence**. The summary counts always refer to the full group.
+
+Use the student selector to jump back, or **Skip** to leave a case for later. Moving away discards unsaved work if you confirm. The progress bar counts saves in this list. When another student finishes, return to the roster and start a new list to include them.
+
+In **Written responses**, saving the marks opens the next student. In **Pending work**, marking keeps the same attempt open for a separate integrity decision. If an offline answer arrived late, choose **Compare late answers**, resolve the difference and refresh the attempt before grading.
+
+### Inspect a disputed moment
+
+<figure>
+  <a href="/guides/evidence-checks.png" target="_blank" rel="noopener" aria-label="Open the evidence review example in a new tab">
+    <img src="/guides/evidence-checks.png" width="1366" height="900" loading="lazy" alt="An attempt with speech activity at six seconds and a separate face camera check at four seconds" />
+  </a>
+  <figcaption>Example with test data. The recording check at 0:04 and the speech observation at 0:06 are separate questions. <a href="/guides/evidence-checks.png">View full size</a></figcaption>
+</figure>
+
+Open the timestamp in **Observations to check**. Listen to the surrounding seconds if audio is available. Was the voice part of a listening question? Check the question timeline before deciding. Record the observation decision in the new tab, return here and choose **Refresh attempt status**. Also inspect any listed recording checks. A missing face for a moment says little about what was said.
+
+Use **Save and next** after recording your reason. If the server declines the save, the same student and reason stay on screen. At the end, check the roster again for skipped cases and unfinished work.
 
 Check these three outcomes independently.
 
@@ -319,7 +366,7 @@ Older accounts and passwords changed independently appear as **Not saved**. If n
 
 ## 9. Share a group results PDF
 
-In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. The summary shows the number of students, accepted grades and the average of those grades out of 100. A confirmed zero counts toward the average. A dash means no mark is available.
+In **Reports**, select a group and an exam, then choose **Group PDF → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. The summary shows the number of students, accepted grades and the average of those grades out of 100. A confirmed zero counts toward the average. A dash means no mark is available.
 
 Each row shows the latest attempt status, earned and possible points, and the grade out of 100. With one category, the points column already covers the entire exam. With more than four categories, the PDF splits the breakdown into numbered parts. Each part repeats the overall points and grade. Do not add these totals together.
 

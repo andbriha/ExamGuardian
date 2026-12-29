@@ -752,6 +752,7 @@ class CoreContracts(ExamFixture):
         review = f"/api/ExamSessions/{sid}/review"
         payload = {"verdict": "Accepted", "notes": "Checked interruption recordings", "expectedVersion": state["reviewVersion"]}
         _, latest = request(path, token=self.teacher)
+        self.assertTrue(latest["recordingReview"]["interruption"])
         payload["expectedVersion"] = latest["reviewVersion"]
         self.assertEqual(request(review, "POST", payload, self.teacher)[0], 409)
         self.assertEqual(request(review, "POST", {**payload, "recordingChecked": True}, self.teacher)[0], 200)
@@ -1822,7 +1823,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual(datetime.datetime.fromisoformat(exp_drain["serverTimeUtc"]), deadline_dt)
         self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=60", extra_headers=exp_headers)[0], 404)
         self.execute_fixture_sql(
-            f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(exp_id)}'''
+            f'''UPDATE "Sessions" SET "IsFinished"=FALSE, "EndTime"=NULL, "Status"='InProgress', "DeadlineUtc"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(exp_id)}'''
         )
         self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=0", extra_headers=exp_headers)[0], 404)
 

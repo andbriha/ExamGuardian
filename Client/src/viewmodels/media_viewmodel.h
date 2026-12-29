@@ -78,6 +78,7 @@ signals:
 
 private:
     bool m_deskBusy = false;
+    quint64 m_deskFaceFrame = 0;
     int m_deskEpoch = 0;
     int m_deskCostMs = 0;
     QElapsedTimer m_lastDeskFrame;

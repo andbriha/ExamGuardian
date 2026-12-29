@@ -31,7 +31,7 @@
       <div class="input-group">
         <label for="exam-lobby">Waiting room (minutes before start)</label>
         <input id="exam-lobby" type="number" min="0" max="60" step="1" required [(ngModel)]="exam.lobbyMinutes">
-        <small>Set 0 to disable early entry. Questions open at the scheduled time.</small>
+        <small>Set 0 to disable early entry. Questions open at the scheduled time. Use 15–20 min for groups above 15 students so entry checks finish smoothly.</small>
         @if (exam.lobbyMinutes == null || exam.lobbyMinutes < 0 || exam.lobbyMinutes > 60 || exam.lobbyMinutes % 1 !== 0) {
           <small role="alert">Enter a whole number from 0 to 60.</small>
         }
@@ -100,7 +100,7 @@
         }
         <label><input type="checkbox" [(ngModel)]="exam.requireDeskCamera"> Allow paper and require a second camera to record the desk</label>
         @if (exam.requireDeskCamera) {
-          <small>Students must check both cameras before starting. Review the paper and hands in the desk video. A missing stream prevents full delivery.</small>
+          <small>Students check both cameras before starting. Recording analysis can show head, shoulder and hand movement alongside page changes. These cues are for context only. A missing stream prevents full delivery.</small>
         }
         <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
         <small>Students can type temporary notes during the attempt. Notes are visible if screen recording is enabled. They are never graded. Paper and device rules are separate.</small>

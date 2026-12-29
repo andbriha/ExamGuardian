@@ -12,11 +12,18 @@ public sealed record SessionMediaSummary(
 
 public static class SessionMediaPurge
 {
-    public static void DeleteIfPresent(string path)
+    public static long DeleteIfPresent(string path)
     {
-        try { File.Delete(path); }
-        catch (DirectoryNotFoundException) { }
-        catch (FileNotFoundException) { }
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return 0;
+            var length = info.Length;
+            info.Delete();
+            return length;
+        }
+        catch (DirectoryNotFoundException) { return 0; }
+        catch (FileNotFoundException) { return 0; }
     }
 
     public static string ResolveVideoRoot(IWebHostEnvironment env, IConfiguration config) =>
@@ -76,7 +83,7 @@ public static class SessionMediaPurge
             HasInterruptionPhoto: File.Exists(Path.Combine(directory, "interruption.jpg")));
     }
 
-    public static void PurgeSessionMedia(ExamSession session, IWebHostEnvironment env, IConfiguration config)
+    private static IEnumerable<string> EnumerateSessionMediaTargets(ExamSession session, IWebHostEnvironment env, IConfiguration config)
     {
         var id = session.Id;
         var root = ResolveVideoRoot(env, config);
@@ -84,32 +91,56 @@ public static class SessionMediaPurge
         if (!directory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new InvalidOperationException("Invalid retention target.");
 
-        DeleteIfPresent(Path.Combine(directory, "interruption.jpg"));
+        yield return Path.Combine(directory, "interruption.jpg");
         var timeline = Path.Combine(directory, "timeline");
         if (Directory.Exists(timeline))
-            foreach (var file in Directory.EnumerateFiles(timeline, "*.json*")) DeleteIfPresent(file);
+            foreach (var file in Directory.EnumerateFiles(timeline, "*.json*")) yield return file;
 
         // Preserve sidecars containing hashes/timing; remove media only.
         foreach (var folder in new[] { directory, Path.Combine(directory, "screen"), Path.Combine(directory, "desk") })
             if (Directory.Exists(folder))
-                foreach (var file in Directory.GetFiles(folder, "chunk_*.mp4")) DeleteIfPresent(file);
+                foreach (var file in Directory.GetFiles(folder, "chunk_*.mp4")) yield return file;
 
         var images = ResolveInferenceImagesPath(env, config);
         if (Directory.Exists(images))
         {
             var reviews = Path.Combine(images, "recording-review");
             if (Directory.Exists(reviews))
-                foreach (var file in Directory.EnumerateFiles(reviews, $"{id}-*")) DeleteIfPresent(file);
-            DeleteIfPresent(Path.Combine(images, "previews", id + ".jpg"));
+                foreach (var file in Directory.EnumerateFiles(reviews, $"{id}-*")) yield return file;
+            yield return Path.Combine(images, "previews", id + ".jpg");
             if (session.AdmissionId is not null && Regex.IsMatch(session.AdmissionId, @"^[a-zA-Z0-9_-]{16,128}$"))
-                DeleteIfPresent(Path.Combine(images, "references", session.AdmissionId + ".jpg"));
-            foreach (var eventId in session.Violations.Select(v => v.EventId))
-                DeleteIfPresent(Path.Combine(images, "evidence", eventId + ".jpg"));
+                yield return Path.Combine(images, "references", session.AdmissionId + ".jpg");
+            foreach (var eventId in session.Violations.Select(v => v.EventId).Distinct())
+                yield return Path.Combine(images, "evidence", eventId + ".jpg");
         }
+    }
+
+    public static long EstimateSessionMediaBytes(ExamSession session, IWebHostEnvironment env, IConfiguration config)
+    {
+        long total = 0;
+        foreach (var path in EnumerateSessionMediaTargets(session, env, config))
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists) total += info.Length;
+            }
+            catch (DirectoryNotFoundException) { }
+            catch (FileNotFoundException) { }
+        }
+        return total;
+    }
+
+    public static long PurgeSessionMedia(ExamSession session, IWebHostEnvironment env, IConfiguration config)
+    {
+        long freedBytes = 0;
+        foreach (var path in EnumerateSessionMediaTargets(session, env, config).ToList())
+            freedBytes += DeleteIfPresent(path);
 
         session.LateAnswersJson = null;
         session.AnswerReceiptsJson = null;
         session.EvidenceStatus = "Expired";
         session.EvidenceClientId = null;
+        return freedBytes;
     }
 }

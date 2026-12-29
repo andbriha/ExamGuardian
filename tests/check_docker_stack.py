@@ -5,6 +5,7 @@ Run with a Python environment containing cryptography. Uses only loopback port
 """
 import datetime
 import hashlib
+from html.parser import HTMLParser
 import http.client
 import json
 import os
@@ -21,6 +22,21 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class MonitorStyles(HTMLParser):
+    """Check the built page behind Nginx, not Angular's development server."""
+
+    def __init__(self):
+        super().__init__()
+        self.stylesheets = []
+
+    def handle_starttag(self, tag, attrs):
+        link = dict(attrs)
+        if tag == 'link' and link.get('rel') == 'stylesheet' and link.get('href', '').startswith('styles'):
+            self.stylesheets.append(link)
+
+
 TLS_PORT = int(os.environ.get('EXAMGUARDIAN_SMOKE_TLS_PORT', '55443'))
 SUBNET_PREFIX = os.environ.get('EXAMGUARDIAN_SMOKE_SUBNET_PREFIX', '172.29.231')
 
@@ -102,7 +118,7 @@ def main():
         try:
             compose('up', '-d', 'db')
             for _ in range(30):
-                if compose('exec', '-T', 'db', 'pg_isready', '-U', 'smoke', '-d', 'smoke', check=False).returncode == 0: break
+                if compose('exec', '-T', 'db', 'pg_isready', '-h', '127.0.0.1', '-U', 'smoke', '-d', 'smoke', check=False).returncode == 0: break
                 time.sleep(1)
             compose('run', '--rm', '--no-deps', 'api', '--migrate')
             compose('up', '-d', 'api')
@@ -120,6 +136,14 @@ def main():
                 except OSError: time.sleep(.2)
             assert status == 200 and b'<app-root' in page
             assert headers.get('Strict-Transport-Security') == 'max-age=31536000'
+            parser = MonitorStyles()
+            parser.feed(page.decode('utf-8'))
+            assert parser.stylesheets, 'Missing monitor stylesheet'
+            for link in parser.stylesheets:
+                # An inline onload handler cannot switch print to screen under script-src 'self'.
+                assert link.get('media', 'all') in ('all', 'screen') and 'onload' not in link, link
+                css_status, css_headers, css = request('/' + link['href'])
+                assert css_status == 200 and css_headers['Content-Type'].startswith('text/css') and css
             status, _, portal = request('/landing/')
             assert status == 200
             manifest = json.loads((ROOT / 'Landing/release-manifest_Prod.json').read_text(encoding='utf-8-sig'))

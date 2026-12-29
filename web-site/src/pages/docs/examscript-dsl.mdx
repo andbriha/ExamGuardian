@@ -117,7 +117,7 @@ Timestamps accept `mm:ss` (`01:15`), seconds (`45s`) or minutes (`2m`). Adding `
 | `PEEK_OBJECT` | `kind=cell_phone\|book zone=bottom_edge\|center duration=9s truth=cell_phone` | Smartphone or crib notes held fully visible (`center`) or half-clipped at the bottom bezel (`bottom_edge`). |
 | `SECOND_PERSON` | `duration=12s truth=multiple_faces` | Helper enters background behind the student's shoulder. |
 | `SWAP_PERSON` | `persona=p02 duration=90s truth=identity_uncertain` | Impostor takes the student's seat mid-exam (tested against periodic `Facenet512` re-verification). |
-| `SPEAK` | `kind=speech_whisper\|speech_clear duration=20s snr_db=6.0 truth=voice_activity` | Whispered coaching or dictated answers mixed over active room background noise at exact `SNR (dB)`. |
+| `SPEAK` | `kind=speech_whisper\|speech_clear duration=20s snr_db=6.0 truth=voice_activity` | Speech mixed with room noise at the chosen SNR. The bundled real mini-set uses reduced gain for `speech_whisper`. It contains no recorded human whisper. |
 | `NETWORK_DROP` | `duration=15s` | Client offline gap (no live frames arrive during the outage window). |
 | `DESK_CLIP` | `behavior=paper_clean\|paper_writing\|paper_shadow\|desk_phone` | Queues a second-camera MP4 chunk through post-exam `inspect_clip` + `PaperReview`. |
 

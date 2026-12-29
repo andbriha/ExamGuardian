@@ -43,6 +43,20 @@ Sweeps 9 pinhole 3D camera rigs (`H = K_rig * R * K_ref^-1`, `FOV 48°..84°`, `
 
 Use `-SkipOpticsSweep` to rerun the cohort only. Choose an even `-ExamSeconds` between 44 and 120. The six-second simulated outage straddles the first clip boundary. The affected HTTP client queues three streams, an answer change and a journal row. Each student's revision 2 must be visible before submission. The report counts missing timed events as misses. A timestamp match does not test the browser player. Admission is fixture-issued after the reference challenge.
 
+### 4c. Replay two synchronized recordings locally
+
+Use two short MP4 clips that begin at the same instant. Keep them outside Git. Install the Inference dependencies and motion models first. Run from the repository root with the local YOLO weights in `Inference/`.
+
+```bash
+Inference/venv/Scripts/python -m tests.ai_realism.scripts.check_paired_replay face.mp4 desk.mp4 --compare --no-phone
+```
+
+The two workers process up to the shorter clip's duration (1–180 seconds). The `pairedReplay` line contains the teacher player's two clip descriptors without frames. `--compare` repeats the review without motion and checks that the underlying intervals and paper results are identical. Use `--no-phone` only when the desk recording contains no phone.
+
+Use `--expect-phone` for a positive control. For a stationary sheet, `--no-marks` requires at least one usable comparison and no change marker.
+
+Review the visible page count, hand and head samples, and each interval against the source video. Zero page comparisons means the worker could not compare the paper. A pair of unrelated clips tests the pipeline only. To measure agreement, use simultaneous views of the same writer with manually timed actions. Include pauses, a hand covering a corner, a pen near the image edge and a phone both fully visible and briefly clipped.
+
 ### 5. Record Your Own Personal Physical Webcam Pack (~2 min, strictly local)
 ```bash
 Inference/venv/Scripts/python -m tests.ai_realism.scripts.record_my_webcam --persona p01

@@ -154,6 +154,12 @@ class ConcurrentStudents(unittest.TestCase):
         streams = ("camera", "screen", "desk") if fixture.require_desk_camera else ("camera", "screen")
         delayed_stream = streams[-1]
         tokens = [student[1] for student in fixture.students]
+        if paper:
+            for token in tokens:
+                status, exams = core.request("/api/Exams", token=token)
+                self.assertEqual(status, 200)
+                selected = next(exam for exam in exams if exam["id"] == fixture.exam["id"])
+                self.assertIn(selected["deskCheckHands"], (1, 2))
         phase = index / cohorts
         frames = [media(f"testsrc2=size=640x360:rate=1, hue=h={(i+phase)*360/count}",
                         "-frames:v", "1", "-f", "mjpeg") for i in range(count)]
@@ -543,7 +549,10 @@ class ConcurrentStudents(unittest.TestCase):
                         chunks = read(f"/api/video/{sid}/chunks?stream={stream}")
                     for chunk in chunks:
                         review = chunk["cameraReview"]
+                        self.assertEqual("motion" in review, fixture.require_desk_camera)
                         if paper and stream == "desk":
+                            self.assertIn(4 + i * 2, review["motion"]["page"])
+                            self.assertFalse(review["motion"].get("handMoved"))
                             self.assertEqual(review["paper"]["changes"], [{"before": 3 + i * 2, "after": 4 + i * 2}])
                         self.assertEqual(review["status"], "review" if stream == "camera" else "clear", review)
                         self.assertGreaterEqual(review["samples"], duration)
@@ -554,11 +563,23 @@ class ConcurrentStudents(unittest.TestCase):
                     self.assertEqual(status, 200)
                     self.assertTrue(actual == clips[i, stream, chunk["chunkIndex"]], "Wrong clip contents")
             session = read(f"/api/ExamSessions/{sid}")
+            checks = session["recordingReview"]
+            self.assertEqual(checks["pending"], 0)
+            self.assertEqual([(c["stream"], c["index"]) for c in checks["clips"]],
+                             [("camera", 1), ("camera", 2)])
+            self.assertNotIn("recordingReview", core.request(f"/api/ExamSessions/{sid}", token=tokens[i])[1])
+            roster = read(f"/api/Exams/{session['examId']}/live-attempts")
+            self.assertEqual(next(a for a in roster if a["id"] == sid)["recordingChecks"]["required"], 2)
             status, error = core.request(f"/api/ExamSessions/{sid}/review", "POST",
                 {"verdict":"Accepted", "notes":"Recordings received",
                  "expectedVersion":session["reviewVersion"]}, fixture.teacher)
             self.assertEqual(status, 409, error)
             self.assertEqual(error["code"], "check_recording")
+            status, error = core.request(f"/api/ExamSessions/{sid}/review", "POST",
+                {"verdict": "Accepted", "notes": "Outdated checklist", "recordingChecked": True,
+                 "recordingVersion": "stale", "expectedVersion": session["reviewVersion"]}, fixture.teacher)
+            self.assertEqual(status, 409, error)
+            self.assertEqual(error["code"], "recording_changed")
         print("verified clips", len(clips), "seconds after final upload",
               round(time.monotonic() - last_upload, 2), flush=True)
         preview_bytes = evidence_bytes = 0

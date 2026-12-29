@@ -50,6 +50,7 @@ services:
     volumes:
       # Keep /app available for Docker to mount shared evidence and state volumes.
       - ./Inference/api:/app/api:ro
+      - ./Inference/download_motion_models.py:/app/download_motion_models.py:ro
       - ./Inference/core:/app/core:ro
       # Keep downloaded speech weights inside the image, even on a fresh checkout.
       - ./Inference/models/audio_analyzer.py:/app/models/audio_analyzer.py:ro
@@ -60,6 +61,7 @@ services:
       - ./Inference/models/object_detector.py:/app/models/object_detector.py:ro
       - ./Inference/models/phoneme_analyzer.py:/app/models/phoneme_analyzer.py:ro
       - ./Inference/models/speech_analyzer.py:/app/models/speech_analyzer.py:ro
+      - ./Inference/models/speech_confirmation.py:/app/models/speech_confirmation.py:ro
       - ./Inference/main.py:/app/main.py:ro
       - ./Inference/model-manifest.json:/app/model-manifest.json:ro
       - ./Inference/yolov8n.pt:/app/yolov8n.pt:ro

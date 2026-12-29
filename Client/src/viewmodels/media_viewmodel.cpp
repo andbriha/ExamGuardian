@@ -87,6 +87,7 @@ QString MediaViewModel::lightingStatus() const {
 
 void MediaViewModel::resetDeskSample() {
     ++m_deskEpoch;
+    m_deskFaceFrame = m_media.frameNumber();
     m_lastDeskFrame.invalidate();
     m_deskCostMs = 0;
 }
@@ -111,8 +112,17 @@ void MediaViewModel::sampleDesk(QVideoSink *sink, bool setup) {
         emit deskAnalyzed(watcher->result());
     });
     const bool checkHands = setup || m_deskCostMs < 30;
-    watcher->setFuture(QtConcurrent::run([frame, checkHands] {
-        return DeskAnalysis::analyze(frame.toImage(), checkHands);
+    const auto face = setup && m_deskFaceFrame != m_media.frameNumber() ? m_media.calibrationImage() : QImage();
+    m_deskFaceFrame = m_media.frameNumber();
+    watcher->setFuture(QtConcurrent::run([frame, checkHands, face] {
+        const auto image = frame.toImage();
+        auto result = DeskAnalysis::analyze(image, checkHands);
+        if (!face.isNull() && !result.isEmpty()) {
+            result.insert("sameView", DeskAnalysis::sameView(face, image));
+            if (!result.value("blocked").toBool() && result.value("hands").toInt() >= 0)
+                result.insert("frontHands", DeskAnalysis::countPalms(face));
+        }
+        return result;
     }));
 }
 

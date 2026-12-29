@@ -1,6 +1,6 @@
 .signed-in {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
 }
 aside {
   position: sticky;
@@ -8,7 +8,7 @@ aside {
   height: 100dvh;
   background: #10263b;
   color: white;
-  padding: 30px 16px 0;
+  padding: 24px 12px 0;
   display: flex;
   flex-direction: column;
   z-index: 5;
@@ -133,4 +133,21 @@ b {
   .signed-in main {
     padding: 24px 16px;
   }
+}
+
+.signed-in main:has(app-monitor, app-reports-hub) {
+  padding: clamp(14px, 2vw, 32px);
+}
+
+.collapse { display: none; }
+@media (min-width: 901px) {
+  .collapse { display: flex; position: absolute; right: 8px; top: 19px; padding: 8px; }
+  .brand { font-size: 17px; gap: 7px; }
+  .compact.signed-in { grid-template-columns: 72px minmax(0, 1fr); }
+  .compact aside { padding-inline: 10px; }
+  .compact :is(.brand span, nav a span, small, .account div, .account b) { display: none; }
+  .compact :is(.brand, nav a, .account) { justify-content: center; padding-inline: 0; }
+  .compact .collapse { position: static; justify-content: center; margin: 16px 0; }
+  .compact nav a { padding-block: 14px; }
+  .compact nav a:nth-of-type(4) { margin-top: 16px; }
 }

@@ -7,6 +7,7 @@ export function deviceContext(type: string): string {
     case 'environment_unavailable': return 'The device check could not complete. This is a technical issue.';
     case 'device_report_limit': return 'Further device reports were grouped. Ask support to check this attempt.';
     case 'multiple_monitors': return 'More than one display was reported. Check the surrounding recording.';
+    case 'camera_off_center': return 'The camera is off-center. Check placement before interpreting head turns.';
     case 'virtual_camera': return 'The selected video source may be virtual.';
     case 'vm_runtime': return 'A guest runtime was reported. This does not establish how it was used.';
     case 'virtual_machine':

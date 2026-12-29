@@ -1,5 +1,5 @@
 import { Observable, takeUntil } from 'rxjs';
-import { ViolationAlertDto, ViolationService } from '../../../services/violation.service';
+import { ViolationAlertDto, ViolationService } from '../services/violation.service';
 
 const refreshError = 'Could not refresh the observation.';
 

@@ -43,4 +43,49 @@ class RetentionContract(unittest.TestCase):
         output=subprocess.run(['docker','exec',DB,'psql','-U','tester','-d','examguardian_test','-At','-c',sql],check=True,capture_output=True,text=True).stdout
         self.assertEqual(json.loads(output.strip()),answers)
 
+    def test_on_demand_exam_media_purge_frees_reviewed_sessions_and_protects_unreviewed_or_exports(self):
+        ExamFixture.setUpClass(); f=ExamFixture(); f.record_question_activity = True; f.setUp()
+        _,reviewed_session=f.start(0); rsid=reviewed_session['id']; rtoken=f.students[0][1]
+        _,pending_session=f.start(1); psid=pending_session['id']; ptoken=f.students[1][1]
+        self.assertEqual(c.upload_video(rsid,1,rtoken)[0],200)
+        self.assertEqual(c.upload_video(rsid,1,rtoken,stream='screen')[0],200)
+        self.assertEqual(c.upload_video(psid,1,ptoken)[0],200)
+        self.assertEqual(c.upload_video(psid,1,ptoken,stream='screen')[0],200)
+        answers={str(f.exam['questions'][0]['id']):0}
+        self.assertEqual(c.request(f"/api/Exams/{f.exam['id']}/submit",'POST',{'sessionId':rsid,'answers':answers},rtoken)[0],200)
+        self.assertEqual(c.request(f"/api/Exams/{f.exam['id']}/submit",'POST',{'sessionId':psid,'answers':answers},ptoken)[0],200)
+        self.assertEqual(c.request(f'/api/video/{rsid}/finalize','POST',{'camera':1,'screen':1},rtoken)[0],200)
+        self.assertEqual(c.request(f'/api/video/{psid}/finalize','POST',{'camera':1,'screen':1},ptoken)[0],200)
+        self.assertEqual(c.request(f'/api/ExamSessions/{rsid}/review','POST',{'verdict':'Accepted','notes':'Ready for immediate pre-exam disk cleanup'},f.teacher)[0],200)
+
+        def purge_exam(apply_changes=False):
+            cmd=['docker','exec',API,'dotnet','Api.dll','--purge-exam-media',str(f.exam['id'])]
+            if apply_changes:
+                cmd.append('--apply')
+            result=subprocess.run(cmd,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            return next(json.loads(line) for line in result.stdout.splitlines() if line.startswith('{'))
+
+        preview=purge_exam(False)
+        self.assertTrue(preview['canApply'])
+        self.assertEqual(preview['sessionIds'],[rsid])
+        self.assertEqual(preview['skippedSessionIds'],[psid])
+        self.assertGreater(preview['estimatedFreedBytes'],0)
+
+        applied=purge_exam(True)
+        self.assertEqual(applied['sessionIds'],[rsid])
+        self.assertEqual(applied['skippedSessionIds'],[psid])
+        self.assertGreater(applied['freedBytes'],0)
+
+        reviewed_media=f'/app/ExamVideos/{rsid}/chunk_000001.mp4'
+        pending_media=f'/app/ExamVideos/{psid}/chunk_000001.mp4'
+        self.assertEqual(subprocess.run(['docker','exec',API,'test','-f',reviewed_media]).returncode,1)
+        self.assertEqual(subprocess.run(['docker','exec',API,'test','-f',reviewed_media+'.json']).returncode,0)
+        self.assertEqual(subprocess.run(['docker','exec',API,'test','-f',pending_media]).returncode,0)
+
+        status,csv_bytes=c.request(f"/api/Exams/{f.exam['id']}/grades?group=TEST",token=f.teacher)
+        self.assertEqual(status,200,csv_bytes)
+        csv_text=csv_bytes.decode() if isinstance(csv_bytes,(bytes,bytearray)) else str(csv_bytes)
+        self.assertIn(',100',csv_text)
+
 if __name__=='__main__': unittest.main(verbosity=2)

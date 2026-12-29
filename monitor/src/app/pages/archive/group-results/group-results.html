@@ -1,7 +1,5 @@
 <section class="sheet surface">
-  <h3 id="group-results-heading" tabindex="-1">Group report</h3>
-  <p>Each score comes from the latest attempt. The integrity decision is separate.</p>
-  <p class="muted">The group roster matches the current student list.</p>
+  <h3 id="group-results-heading" tabindex="-1" [hidden]="!!examId()">Choose a group and exam</h3>
   @if (loading()) {
     <p role="status">Loading groups…</p>
   }
@@ -33,29 +31,38 @@
     <p>There are no exams for this group yet.</p>
   }
   @if (examId()) {
-    <app-group-report-download [group]="group() || ''" [examId]="examId()" />
-    <div class="summary">
-      <span
-        >Students: <b>{{ result()?.total ?? '…' }}</b></span
-      ><span
-        >Finished: <b>{{ result()?.finished ?? '…' }}</b></span
-      ><span
-        >Accepted: <b>{{ result()?.accepted ?? '…' }}</b></span
-      ><button (click)="download()" [disabled]="busy || exporting() || !result()?.total">
-        Download report CSV
+    <div class="review-start">
+      <div>
+        <h3>Review student work</h3>
+        <p>Includes all matching pages. Only finished attempts enter the list.</p>
+      </div>
+      <select aria-label="Review type" [(ngModel)]="lane" [disabled]="preparing()" (ngModelChange)="queueMessage.set('')">
+        @for (option of lanes; track option[0]) { <option [value]="option[0]">{{ option[1] }}</option> }
+      </select>
+      <button (click)="startReview()" [disabled]="busy || preparing() || loading() || !result()?.matched">
+        {{ preparing() ? 'Preparing…' : 'Start review →' }}
       </button>
     </div>
-    <p class="muted">
-      The report includes all results, including unapproved and DEV. Use Grade export below for
-      approved LMS grades.
-    </p>
+    @if (queueMessage()) { <p role="status">{{ queueMessage() }}</p> }
+    <div class="summary">
+      <span><b>{{ result()?.total ?? '…' }}</b> students</span>
+      <span><b>{{ result()?.finished ?? '…' }}</b> finished</span>
+      <span><b>{{ result()?.accepted ?? '…' }}</b> accepted</span>
+      <button (click)="pdf.open = !pdf.open" [attr.aria-expanded]="pdf.open">Group PDF</button>
+      <button title="All results including unapproved and DEV attempts" (click)="download()" [disabled]="busy || exporting() || !result()?.total">Download report CSV</button>
+    </div>
+    <details class="exports" #pdf>
+      <summary>Close PDF options</summary>
+      <p class="muted">The report CSV includes unapproved and DEV results. Use Grade export below for approved LMS grades.</p>
+      <app-group-report-download [group]="group() || ''" [examId]="examId()" />
+    </details>
     <div class="filters">
-      <label
-        >Search students<input
+      <label>
+        <input
           [(ngModel)]="search"
           (ngModelChange)="page.set(1)"
           maxlength="200"
-          placeholder="Name or username" /></label
+          aria-label="Search students" placeholder="Search by name or username" /></label
       ><label class="check"
         ><input type="checkbox" [(ngModel)]="pendingOnly" (ngModelChange)="page.set(1)" />Only
         pending decisions</label
@@ -65,7 +72,7 @@
       <div class="table-wrap">
         <table class="roster-table responsive-table">
           <caption>
-            Latest student attempts ·
+            Latest attempts ·
             {{
               group() || 'No group'
             }}
@@ -75,7 +82,7 @@
               <th>Student</th>
               <th>Score</th>
               <th>Verdict</th>
-              <th>Evidence and decisions</th>
+              <th>Review</th>
             </tr>
           </thead>
           <tbody>
@@ -95,18 +102,21 @@
                       >Attempt #{{ row.latest.id }} ·
                       {{ row.latest.startTime | date: 'dd.MM HH:mm' }}</small
                     >
+                    @if (reviewItem(row); as item) {
+                      @if (item.evidence) { <small class="needs-check">{{ item.task }}</small> }
+                    }
                   }
                 </td>
                 <td>
                   @if (row.latest; as s) {
-                    <a [routerLink]="['/monitor', s.examId]" [queryParams]="{ session: s.id }"
+                    <a [routerLink]="['/monitor', s.examId]" [queryParams]="{ session: s.id }" target="_blank" rel="noopener"
                       >Evidence</a
                     ><button
                       (click)="review.emit(s.id.toString())"
-                      [disabled]="busy || !s.isFinished"
+                      [disabled]="busy || preparing() || !s.isFinished"
                     >
                       {{
-                        s.status === 'PendingGrading' || s.status === 'TimedOutPendingGrading'
+                        needsMarks(s)
                           ? 'Grade responses'
                           : 'Review'
                       }}
@@ -118,12 +128,11 @@
                           <p>
                             #{{ attempt.id }} · {{ score(attempt) }}
                             @if (
-                              attempt.status === 'PendingGrading' ||
-                              attempt.status === 'TimedOutPendingGrading'
+                              needsMarks(attempt)
                             ) {
                               <button
                                 (click)="review.emit(attempt.id.toString())"
-                                [disabled]="busy"
+                                [disabled]="busy || preparing()"
                               >
                                 Grade responses
                               </button>
@@ -131,7 +140,7 @@
                             · {{ verdict(attempt) }}
                             <a
                               [routerLink]="['/monitor', attempt.examId]"
-                              [queryParams]="{ session: attempt.id }"
+                              [queryParams]="{ session: attempt.id }" target="_blank" rel="noopener"
                               >Evidence</a
                             >
                           </p>

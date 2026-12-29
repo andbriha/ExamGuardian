@@ -18,7 +18,9 @@ With `RECORDING_REVIEW=1`, Core queues validated face and desk clips under `INFE
 | Face | `42-5.pending` | Missing face, multiple faces or unclear exposure/blur |
 | Desk | `42-desk-5.pending` | Possible phones and, independently, visible new strokes on paper |
 
-One background worker in `Inference/core/recording_review.py` prioritizes `-desk-` jobs ahead of face jobs, yields briefly when live exam requests are waiting, decodes sequentially at VFR-accurate 1 Hz (`CAP_PROP_POS_MSEC` with FPS fallback) and merges adjacent hits into intervals relative to the clip start offset.
+Separate face and desk workers in `Inference/core/recording_review.py` yield when live requests are waiting. Each decodes sequentially, samples about once per second using presentation timestamps with an FPS fallback, and merges adjacent hits into intervals relative to the clip start.
+
+A pen or watch near the edge of a frame can look like part of a phone. During **recorded desk review**, the worker treats a detection below 0.75 confidence as ambiguous if the box touches the edge (within one pixel) or is nearly square (aspect ratio up to 1.4 in either orientation) within the outer 2% of the image. Two consecutive ambiguous samples produce **Unidentified object at frame edge**. An isolated ambiguous sample produces no marker. Other phone detections still produce **Possible phone**. A real phone can also appear at an angle or briefly at the edge. Check the footage around the marker and across clip boundaries. This rule does not change live detection.
 
 | Review status | What the examiner should do |
 | --- | --- |
@@ -27,11 +29,38 @@ One background worker in `Inference/core/recording_review.py` prioritizes `-desk
 | `unavailable` | Inspect the clip manually and document the limitation. |
 | `clear` | No 1 Hz sample triggered the configured check; inspect other evidence if needed. |
 
+## When the view is unclear or motion repeats
+
+**Desk view unclear** marks at least three consecutive samples that are very dark, washed out or nearly uniform. Check for a sleeve, lost exposure or a covered lens. **Similar motion repeated** points to two parts of a clip. Compare both timestamps in the same stream and the other camera. A capture or encoding problem could explain the repetition.
+
+`RecordingQuality` reuses decoded samples. It compares four consecutive moving 32 × 24 luminance thumbnails against earlier non-overlapping sequences in the same clip. A gap resets the comparison. At most 180 thumbnails are held in memory and none are written to the report. A stationary desk alone cannot trigger the motion check. Short, retimed or altered sequences may go unnoticed. These checks cannot authenticate a camera or detect every edit made to a live stream.
+
+If a student looks down while solving a problem, check both hands, the page, the keyboard edge and the question timeline. Describe only what is visible. A missing hand does not identify a phone. If the relevant area is outside both views, record that limitation. Use **Insufficient evidence** if the available material does not support a decision.
+
+## Reading both views together
+
+Open **Desk → Paper changes**. For example, the page is clear at 12:08. A hand crosses the page at 12:09 and shifts at 12:10. New lines become visible at 12:11. The face camera shows a head tilt. Use **Before** and **After** to inspect both views, then replay from the earlier moment. Check which question was open. The student may still be finishing an earlier calculation.
+
+| What the teacher sees | How to interpret it |
+| --- | --- |
+| No comparisons available | The worker could not compare two usable views of the sheet. Check the sampled frame count and replay the desk video. A student can be writing throughout a clip with zero usable outlines. |
+| Head tilted down or shoulder position changed | The camera saw a change in posture. It cannot locate the student's gaze or identify an object. |
+| Hand moved near page | Two adjacent samples place a moving palm near a recent page outline. Check the actual pen and page. |
+| Hand movement unconfirmed | Writing can cover a palm or take place between samples. No conclusion about a missing hand is possible. |
+| Insufficient paired samples | A clip, timing or clear view is missing, analysis is incomplete, or two clips overlap. Use the recordings directly. |
+| Limited desk context | A previously visible outline became unclear for at least 12 consecutive samples while the head was tilted down. Lighting, a sleeve or the act of writing can explain this. Select the interval to replay it. |
+
+These descriptions add context to the timeline. They never open a violation, block acceptance, clear a phone observation or change the grade. The separate live head-movement policy still applies. Two cameras connected to the same computer cannot rule out a modified feed or show what is below the desk.
+
+### How timing works
+
+The monitor matches samples using each clip's start offset within the attempt, with a maximum difference of half a second. Camera files can start independently or arrive out of order. Their indices do not need to match. This is approximate alignment using device-reported offsets. It cannot establish a trusted clock. A gap breaks the match. Pose and palm history reset at clip boundaries.
+
 ## Paper stroke comparison vs. phone checks
 
 A desk clip can report a `clear` phone status while listing several paper-change markers — the two outputs are independent.
 
-In `Inference/core/paper_review.py`, `PaperReview` locates an upright light quadrilateral (`>= 8%` frame area) on a downscaled copy (`<= 640 px`), maps corners back to full resolution, perspective-warps the sheet to `640 × 832`, rejects broad dark palm/shadow regions and uses adaptive thresholding plus black-hat morphology to confirm thin dark ink additions across two consecutive samples. No page images or OCR text are stored. See [desk and phone benchmarks](/docs/desk-and-phone-benchmarks#simulated-changes-on-paper) and [tracing a recording](/docs/recording-trace#2-follow-the-files).
+In `Inference/core/paper_review.py`, `PaperReview` locates an upright light quadrilateral (`>= 8%` frame area) on a downscaled copy (`<= 640 px`), maps corners back to full resolution, perspective-warps the sheet to `640 × 832`, rejects broad dark palm/shadow regions and uses adaptive thresholding plus black-hat morphology to confirm thin dark ink additions across two consecutive samples. When a writing hand or adjacent paper breaks the outer four-corner contour, `Inference/core/page_outline.py` reconstructs the quadrilateral from the remaining supported straight edges and masks warm or dark occluded zones so uncovering existing marks is not reported as new writing. No page images or OCR text are stored. See [desk and phone benchmarks](/docs/desk-and-phone-benchmarks#simulated-changes-on-paper) and [tracing a recording](/docs/recording-trace#2-follow-the-files).
 
 ## Why one camera may finish first
 

@@ -4,6 +4,7 @@ from api.auth import get_current_user
 from models.liveness_analyzer import LivenessAnalyzer
 from models.object_detector    import ObjectDetector
 from models.audio_analyzer     import AudioAnalyzer
+from models.speech_confirmation import load_confirmation
 from core.config import settings
 from core.capacity import CapacityGate
 
@@ -28,6 +29,7 @@ def get_audio_analyzer() -> AudioAnalyzer:
     return AudioAnalyzer(
         aggressiveness=settings.vad_aggressiveness,
         threshold_seconds=settings.vad_threshold_seconds,
+        confirmation=load_confirmation(),
     )
 
 
