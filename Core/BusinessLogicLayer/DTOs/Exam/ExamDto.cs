@@ -3,6 +3,8 @@ namespace BusinessLogicLayer.DTOs.Exam;
 public class ExamDto
 {
     public bool? CorrectiveGlassesAllowed { get; set; }
+    public bool IsDraft { get; set; }
+    public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }
     public bool HasAttempts { get; set; }
     public string Title { get; set; } = null!;

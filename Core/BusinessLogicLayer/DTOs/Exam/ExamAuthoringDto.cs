@@ -4,6 +4,8 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public sealed class ExamAuthoringDto
 {
+    public bool IsDraft { get; set; }
+    public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
@@ -51,17 +53,19 @@ public sealed class AuthoringQuestionDto
 
 public sealed class ExtendExamTimeDto
 {
+    public Guid OperationId { get; set; }
     public int Minutes { get; set; }
     public string Reason { get; set; } = "";
 }
 
 public sealed record ExtendedSessionAudit(int SessionId, Guid StudentId, DateTime NewDeadlineUtc);
+public sealed record SkippedSession(int SessionId, string Reason);
 
 public sealed class ExtendExamTimeResultDto
 {
     public int ExamId { get; set; }
     public int AddedMinutes { get; set; }
     public int UpdatedSessions { get; set; }
-    [JsonIgnore]
+    public List<SkippedSession> SkippedSessions { get; set; } = new();
     public List<ExtendedSessionAudit> AffectedSessions { get; set; } = new();
 }

@@ -12,11 +12,14 @@ class ManualAdmissionClient final : public QObject {
     explicit ManualAdmissionClient(QObject *parent = nullptr);
 
     void setAuthToken(const QString &token) { m_token = token; }
-    void prepare(int examId);
+    void prepare(int examId, int version, const QImage &face);
+    void confirm(const QString &challenge, const QImage &frame);
     void submit(int examId, int requestId, const QImage &frame, const QString &failureReason, const QString &studentNote);
     void cancel();
 
   signals:
+    void presenceRequested(const QString &challenge);
+    void examUpdated();
     void prepared(int requestId, const QString &promptText, const QString &code);
     void pending(int requestId);
     void approvedWaitingRoom(const QString &reviewerNotes);
@@ -26,6 +29,10 @@ class ManualAdmissionClient final : public QObject {
 
   private:
     void poll();
+    void handleStatus(QNetworkReply *reply, int generation);
+    int m_generation = 0;
+    int m_failures = 0;
+    QString m_face;
     QString parseError(const QByteArray &body, const QString &fallback) const;
 
     QNetworkAccessManager m_network;

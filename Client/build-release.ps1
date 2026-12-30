@@ -20,7 +20,7 @@ if (!$NinjaPath) {
 }
 if (!(Test-Path -LiteralPath $NinjaPath)) { throw 'Ninja not found. Pass -NinjaPath explicitly.' }
 $build = if($BuildDirectory){[IO.Path]::GetFullPath($BuildDirectory)}else{Join-Path $source ('build/verified-' + $Flavor)}
-cmake -S $source -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DEXAMGUARDIAN_FLAVOR=$Flavor" "-DCMAKE_PREFIX_PATH=$QtRoot" "-DCMAKE_MAKE_PROGRAM=$NinjaPath" "-DCMAKE_CXX_COMPILER=$CompilerRoot/bin/g++.exe"
+cmake -S $source -B $build -G Ninja -DEXAMGUARDIAN_REHEARSAL=OFF -DEXAMGUARDIAN_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release "-DEXAMGUARDIAN_FLAVOR=$Flavor" "-DCMAKE_PREFIX_PATH=$QtRoot" "-DCMAKE_MAKE_PROGRAM=$NinjaPath" "-DCMAKE_CXX_COMPILER=$CompilerRoot/bin/g++.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Configure failed.' }
 cmake --build $build --parallel 2
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }

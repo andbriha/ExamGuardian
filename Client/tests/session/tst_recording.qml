@@ -67,6 +67,48 @@ TestCase {
         return attempt
     }
 
+    function test_extensionWhilePaused_data() {
+        return [{tag:"still draining", delayed:true}, {tag:"already paused", delayed:false}]
+    }
+
+    function test_extensionWhilePaused(data) {
+        const a = createTemporaryObject(fixture, this, {requireDeskCamera:true})
+        a.prepare()
+        a.recordingReady(2, 3, 4)
+        a.deskRecorder.delayed = data.delayed
+        a.durationSeconds = 0
+        a.pauseAtDeadline()
+        verify(!a.active && a.locked)
+        compare(a.proctoring, 0)
+        a.durationSeconds = 600
+        a.resumeAfterExtension()
+        if (data.delayed) {
+            verify(!a.active)
+            a.deskRecorder.finish()
+        }
+        verify(a.active && a.locked)
+        compare(a.proctoring, 1)
+        compare(a.events.length, 3)
+        compare(a.observations[0][0], "recording_gap")
+        compare(a.observations[1][0], "recording_resumed")
+        a.deskRecorder.delayed = false
+        a.stop()
+        compare(a.events[6], ["final",3,4,5])
+    }
+
+    function test_noExtensionAfterPause() {
+        const a = prepared()
+        a.recordingReady(1,1,0)
+        a.durationSeconds = 0
+        a.pauseAtDeadline()
+        compare(a.events.length, 2)
+        a.stop()
+        a.stop()
+        compare(a.events[2], ["final",1,1])
+        compare(a.events.length, 3)
+        verify(!a.locked && !a.active)
+    }
+
     function test_cameraOnlyNeverOpensScreen() {
         const attempt = createTemporaryObject(fixture, this, {recordScreen:false})
         attempt.prepare()

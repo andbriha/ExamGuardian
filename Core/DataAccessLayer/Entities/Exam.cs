@@ -2,6 +2,8 @@ namespace DataAccessLayer.Entities;
 
 public class Exam
 {
+    public bool IsDraft { get; set; }
+    public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }

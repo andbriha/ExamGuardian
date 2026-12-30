@@ -10,7 +10,7 @@ Dialog {
     modal: true
     anchors.centerIn: parent
     width: Math.min(880, parent.width - 24)
-    height: Math.min(590, parent.height - 24)
+    height: Math.min(690, parent.height - 24)
     font.pixelSize: 14
     background: Rectangle { radius: 16; color: "#f8fafc"; border.color: "#cbd5e1" }
     header: Label {
@@ -26,6 +26,12 @@ Dialog {
     property var environmentOverrides: []
     property var mediaDevicesOverride: null
     property string simulatedLighting: ""
+    property bool checkScreen: false
+    property bool needsDesk: false
+    property bool deskReady: false
+    signal checkPair()
+    readonly property var probe: mediaDevicesOverride ? mediaDevicesOverride : MediaVM.setupProbe
+    readonly property bool screenReady: !checkScreen || probe?.screenReady === true
     property bool previewActive: false
 
     property bool connectionBusy: false
@@ -59,9 +65,9 @@ Dialog {
         const defName = devices.defaultAudioInput.description
         return defName || audioList[0].description
     }
-    readonly property bool micReady: audioList && audioList.length > 0 && primaryMicName.length > 0
+    readonly property bool micReady: probe?.microphoneReady === true
     readonly property bool envReady: scanFinishedOnce && !ProcessVM.scanning && ProcessVM.isEnvironmentSafe
-    readonly property bool allReady: envReady && cameraReady && micReady && !connectionBusy && connectionOk
+    readonly property bool allReady: envReady && cameraReady && micReady && screenReady && (!needsDesk || deskReady) && !connectionBusy && connectionOk
 
     function lightingAdvice(code) {
         switch (code) {
@@ -80,6 +86,7 @@ Dialog {
         connectionBusy = true
         connectionOk = false
         connectionMessage = qsTr("Testing authenticated upload to exam server…")
+        if (!mediaDevicesOverride) probe.start(checkScreen)
         ExamVM.runConnectionPreflight()
         if (simulatedLighting !== "") lightingQuality = simulatedLighting
     }
@@ -90,7 +97,7 @@ Dialog {
         lightingQuality = simulatedLighting !== "" ? simulatedLighting : "waiting"
         runAllChecks()
     }
-    onAboutToHide: previewActive = false
+    onAboutToHide: { previewActive = false; if (!mediaDevicesOverride) probe.stop() }
 
     MediaDevices { id: devices }
 
@@ -133,6 +140,8 @@ Dialog {
         color: state === "ok" ? "#f0fdf4" : state === "warn" ? "#fffbeb" : "#ffffff"
         border.color: state === "ok" ? "#86efac" : state === "warn" ? "#fcd34d" : "#cbd5e1"
         border.width: 1
+        Accessible.role: Accessible.StaticText
+        Accessible.name: checkCard.heading + " — " + checkCard.detail
 
         RowLayout {
             id: cardCol
@@ -204,7 +213,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: "#475569"
-            text: qsTr("Run this two-minute dry run before exam day. It checks your computer environment, face lighting, microphone and server upload speed without recording video or starting an attempt.")
+            text: qsTr("Camera, microphone and optional screen checks stay on this computer. Only test data is sent to measure upload speed. This does not start an attempt.")
         }
         RowLayout {
             Layout.fillWidth: true
@@ -256,9 +265,23 @@ Dialog {
                     iconName: "process"
                     heading: qsTr("3. Microphone")
                     state: dialog.micReady ? "ok" : "warn"
-                    detail: dialog.micReady
-                        ? qsTr("Detected: %1").arg(dialog.primaryMicName)
-                        : qsTr("No microphone detected. Connect a microphone or headset and allow access in Windows Privacy settings.")
+                    detail: dialog.probe?.microphoneError
+                        ? qsTr("Cannot open microphone. Check the default input and microphone permissions.")
+                        : dialog.micReady ? qsTr("Sound detected on %1").arg(dialog.primaryMicName)
+                        : qsTr("Say a few words. If the level stays low, check mute and permissions.")
+                }
+                ProgressBar {
+                    Layout.fillWidth: true
+                    value: Math.min(1, (dialog.probe?.peakLevel || 0) * 3)
+                    Accessible.name: qsTr("Microphone input level")
+                }
+                CheckCard {
+                    visible: dialog.checkScreen
+                    iconName: "shield"
+                    heading: qsTr("Screen capture")
+                    state: dialog.screenReady ? "ok" : "warn"
+                    detail: dialog.screenReady ? qsTr("Local display capture succeeded.")
+                        : qsTr("Blank or unavailable. Allow screen capture and retry.")
                 }
 
                 CheckCard {
@@ -323,12 +346,11 @@ Dialog {
                             }
                         }
                     }
-                    Label {
+                    Button {
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: 12
-                        color: "#475569"
-                        text: qsTr("Paper exam? Also open “Check two cameras” to align your desk sheet.")
+                        text: dialog.deskReady ? qsTr("Two cameras checked") : qsTr("Check two cameras")
+                        Accessible.name: text
+                        onClicked: { dialog.close(); dialog.checkPair() }
                     }
                 }
             }
@@ -341,7 +363,7 @@ Dialog {
             color: dialog.allReady ? "#047857" : "#92400e"
             text: dialog.allReady
                 ? qsTr("Your device is ready for check-in. No video was recorded or uploaded during this rehearsal.")
-                : qsTr("Resolve any items marked Action needed above, then select Run checks again.")
+                : qsTr("Check the highlighted items, then select Run checks again.")
         }
     }
 }

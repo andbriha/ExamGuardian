@@ -3,11 +3,11 @@ using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.ExamSession;
 using BusinessLogicLayer.Services.Exams;
-using Core.Services.Privacy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using Core.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace Core.Controllers.Exams;
 
@@ -21,19 +21,16 @@ public class ExamsController : ControllerBase
     private readonly RosterAccess _roster;
     private readonly IExamSessionQueries _queries;
     private readonly IExamSessionService _sessionService;
-    private readonly DataAccessAuditService _audit;
 
     public ExamsController(
         IExamService examService,
         IExamSessionService sessionService, IExamSessionQueries queries,
-        SessionAccess access, RosterAccess roster,
-        DataAccessAuditService audit)
+        SessionAccess access, RosterAccess roster)
     {
         _examService = examService;
         _sessionService = sessionService;
         _queries = queries;
         _access = access; _roster = roster;
-        _audit = audit;
     }
 
     // Студент і викладач можуть отримати список доступних іспитів
@@ -95,7 +92,7 @@ public class ExamsController : ControllerBase
 
     [HttpPut("{id:int}")]
     [Authorize(Roles = SystemRoles.Examiner)]
-    public async Task<IActionResult> Update(int id, [FromBody] CreateExamDto dto)
+    public async Task<IActionResult> Update(int id, [FromBody] CreateExamDto dto, [FromServices] DataAccessLayer.Data.AppDbContext db)
     {
         if (!await _access.OwnsExamAsync(User, id)) return NotFound();
         dto.CreatorId = SessionAccess.UserId(User);
@@ -111,7 +108,7 @@ public class ExamsController : ControllerBase
         }
         catch (ExamLockedException ex)
         {
-            return Conflict(new { message = ex.Message });
+            return Conflict(new { code = ex.Code, message = ex.Message });
         }
         catch (KeyNotFoundException ex)
         {
@@ -146,30 +143,10 @@ public class ExamsController : ControllerBase
         if (!await _access.OwnsExamAsync(User, id)) return NotFound();
         try
         {
-            var result = await _examService.ExtendActiveSessionsAsync(id, SessionAccess.UserId(User), dto.Minutes, dto.Reason);
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
-            if (result.AffectedSessions.Count == 0)
-            {
-                await _audit.RecordAsync(User, "ExamGroupExtended", resource: $"exam:{id};+{result.AddedMinutes}m;sessions:0", ipAddress: ip, ct: ct);
-            }
-            else
-            {
-                foreach (var affected in result.AffectedSessions)
-                {
-                    await _audit.RecordAsync(
-                        User,
-                        "ExamGroupExtended",
-                        subjectStudentId: affected.StudentId,
-                        sessionId: affected.SessionId,
-                        resource: $"exam:{id};+{result.AddedMinutes}m",
-                        ipAddress: ip,
-                        saveChanges: false,
-                        ct: ct);
-                }
-                await HttpContext.RequestServices.GetRequiredService<DataAccessLayer.Data.AppDbContext>().SaveChangesAsync(ct);
-            }
-            return Ok(result);
+            return Ok(await _examService.ExtendActiveSessionsAsync(id, SessionAccess.UserId(User),
+                dto.Minutes, dto.Reason, dto.OperationId, HttpContext.Connection.RemoteIpAddress?.ToString()));
         }
+        catch (ExamLockedException ex) { return Conflict(new { message = ex.Message }); }
         catch (KeyNotFoundException ex)
         {
             return NotFound(new { message = ex.Message });
@@ -191,6 +168,7 @@ public class ExamsController : ControllerBase
             await _examService.DeleteAsync(id);
             return NoContent();
         }
+        catch (ExamLockedException ex) { return Conflict(new { message = ex.Message }); }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException) {
             return Conflict(new { message = "Exams with existing attempts cannot be deleted." });
         }

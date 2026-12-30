@@ -85,6 +85,8 @@ public class ExamSessionsController(
         catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
         }
+        catch (BusinessLogicLayer.Services.Sessions.ExamUpdatedException ex)
+        { return Conflict(new { code = "exam_updated", policyVersion = ex.Version, message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 

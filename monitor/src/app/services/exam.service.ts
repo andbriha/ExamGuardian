@@ -21,6 +21,8 @@ export interface QuestionDto {
 }
 
 export interface ExamDto {
+  isDraft?: boolean;
+  policyVersion?: number;
   id: number;
   hasAttempts?: boolean;
   title: string;
@@ -70,6 +72,8 @@ export interface ActiveExamSummary {
 }
 
 export interface CreateExamDto {
+  isDraft?: boolean;
+  expectedPolicyVersion?: number;
   glassesStudentIds?: string[];
   title: string;
   description?: string;
@@ -127,6 +131,8 @@ export interface ExamAuthoringQuestionDto {
 }
 
 export interface ExamAuthoringDto {
+  isDraft?: boolean;
+  policyVersion?: number;
   id: number;
   title: string;
   description?: string;
@@ -159,6 +165,8 @@ export interface ExtendExamTimeResultDto {
   examId: number;
   addedMinutes: number;
   updatedSessions: number;
+  affectedSessions: {sessionId: number; newDeadlineUtc: string}[];
+  skippedSessions: {sessionId: number; reason: 'AlreadySubmitted' | 'DeadlineAlreadyElapsed'}[];
 }
 
 export interface EnvironmentOverrideDto {
@@ -228,8 +236,8 @@ export class ExamService {
     return this.http.post<ExamDto>(`${this.apiUrl}/${id}/duplicate`, {});
   }
 
-  extendTime(id: number, minutes: number, reason: string): Observable<ExtendExamTimeResultDto> {
-    return this.http.post<ExtendExamTimeResultDto>(`${this.apiUrl}/${id}/extend`, { minutes, reason });
+  extendTime(id: number, minutes: number, reason: string, operationId: string): Observable<ExtendExamTimeResultDto> {
+    return this.http.post<ExtendExamTimeResultDto>(`${this.apiUrl}/${id}/extend`, { minutes, reason, operationId });
   }
 
   importQti(file: File): Observable<QtiPreview> {

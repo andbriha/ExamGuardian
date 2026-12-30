@@ -13,7 +13,7 @@ from core.recording_review import run_reviews
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from api.routes import frame, audio, verify_session
+from api.routes import frame, audio, verify_session, opening_check
 from api.deps   import (get_liveness_analyzer, get_identity_analyzer,
                          get_object_detector, get_audio_analyzer, capacity_status, review_delay_ms)
 from models.phoneme_analyzer import get_phoneme_analyzer
@@ -81,6 +81,7 @@ app = FastAPI(
 app.include_router(frame.router)
 app.include_router(audio.router)
 app.include_router(verify_session.router)
+app.include_router(opening_check.router)
 
 @app.get("/")
 async def root():

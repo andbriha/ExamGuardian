@@ -39,6 +39,9 @@ namespace DataAccessLayer.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<DateTime?>("ChallengeAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("ConsumedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -48,6 +51,9 @@ namespace DataAccessLayer.Migrations
                     b.Property<int>("ExamId")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ExamPolicyVersion")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -55,10 +61,22 @@ namespace DataAccessLayer.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<DateTime?>("LivePhotoViewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OpenChallenge")
+                        .HasColumnType("text");
+
                     b.Property<string>("PromptText")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<string>("ReferenceDigest")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ReferencePhotoViewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ReviewedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -84,6 +102,9 @@ namespace DataAccessLayer.Migrations
 
                     b.Property<DateTime?>("SubmittedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VerificationBasis")
+                        .HasColumnType("text");
 
                     b.Property<string>("VerificationCode")
                         .IsRequired()
@@ -298,6 +319,9 @@ namespace DataAccessLayer.Migrations
                         .IsRequired()
                         .HasColumnType("uuid[]");
 
+                    b.Property<bool>("IsDraft")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("LobbyMinutes")
                         .HasColumnType("integer");
 
@@ -306,6 +330,11 @@ namespace DataAccessLayer.Migrations
 
                     b.Property<int>("PassingScore")
                         .HasColumnType("integer");
+
+                    b.Property<int>("PolicyVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("RawContent")
                         .IsRequired()
@@ -452,6 +481,10 @@ namespace DataAccessLayer.Migrations
                     b.Property<int>("PassingScoreAtStart")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<string[]>("PreviousAdmissionIds")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<string>("QuestionScoresJson")
                         .HasColumnType("text");
 
@@ -488,6 +521,45 @@ namespace DataAccessLayer.Migrations
                         .HasDatabaseName("IX_Sessions_Archive");
 
                     b.ToTable("Sessions");
+                });
+
+            modelBuilder.Entity("DataAccessLayer.Entities.ExamTimeExtension", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AppliedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ExamId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ReviewerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExamId", "OperationId")
+                        .IsUnique();
+
+                    b.ToTable("ExamTimeExtensions");
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.ExaminerGroupGrant", b =>
@@ -825,6 +897,15 @@ namespace DataAccessLayer.Migrations
                     b.Navigation("Exam");
 
                     b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("DataAccessLayer.Entities.ExamTimeExtension", b =>
+                {
+                    b.HasOne("DataAccessLayer.Entities.Exam", null)
+                        .WithMany()
+                        .HasForeignKey("ExamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.ExaminerGroupGrant", b =>

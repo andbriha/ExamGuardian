@@ -35,6 +35,8 @@ public class Program
             return;
         }
         var builder = WebApplication.CreateBuilder(args.Where(a => a is not ("--retention-preview" or "--retention-apply" or "--migrate")).ToArray());
+        if (builder.Environment.IsProduction())
+            builder.Configuration["Privacy:RequireExplicitConsent"] ??= "true";
         var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
         if (string.IsNullOrWhiteSpace(connectionString)) throw new InvalidOperationException("Database connection is required.");
         var jwtKey = builder.Configuration["Jwt:Key"];
@@ -93,11 +95,12 @@ public class Program
                     policy.WithOrigins(allowedOrigins)
                           .AllowAnyMethod()
                           .AllowAnyHeader()
+                          .WithExposedHeaders("X-Reference-Source")
                           .AllowCredentials();
                 }
                 else
                 {
-                    if (builder.Environment.IsDevelopment()) policy.WithOrigins("http://localhost:4200").AllowAnyMethod().AllowAnyHeader().AllowCredentials();
+                    if (builder.Environment.IsDevelopment()) policy.WithOrigins("http://localhost:4200").AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Reference-Source").AllowCredentials();
                 }
             });
         });
@@ -205,6 +208,9 @@ public class Program
             };
         });
 
+        builder.Services.AddScoped<CheckInPhotos>();
+        builder.Services.AddHttpClient<OpeningIdentityCheck>(client => client.Timeout = TimeSpan.FromSeconds(7))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         var app = builder.Build();
 
         var purgeExamIndex = Array.IndexOf(args, "--purge-exam-media");

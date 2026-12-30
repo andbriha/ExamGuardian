@@ -23,7 +23,7 @@ public static class ExamAvailability
     public static IQueryable<Exam> ForStudent(AppDbContext db, Guid id, DateTime now)
     {
         var student = db.Users.Where(u => u.Id == id && u.Role == SystemRoles.Student && u.AnonymizedAt == null);
-        return db.Exams.Where(e => student.Any(u => e.AllowedGroup == null || e.AllowedGroup == "" || e.AllowedGroup == u.Group)
+        return db.Exams.Where(e => !e.IsDraft && student.Any(u => e.AllowedGroup == null || e.AllowedGroup == "" || e.AllowedGroup == u.Group)
             && !e.Sessions.Any(s => s.StudentId == id && s.IntegrityVerdict == ExamSession.Retake)
             && (e.Sessions.Any(s => s.StudentId == id && !s.IsFinished && s.DeadlineUtc > now)
                 || ((e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(

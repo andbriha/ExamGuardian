@@ -108,8 +108,9 @@ public static class SessionMediaPurge
             if (Directory.Exists(reviews))
                 foreach (var file in Directory.EnumerateFiles(reviews, $"{id}-*")) yield return file;
             yield return Path.Combine(images, "previews", id + ".jpg");
-            if (session.AdmissionId is not null && Regex.IsMatch(session.AdmissionId, @"^[a-zA-Z0-9_-]{16,128}$"))
-                yield return Path.Combine(images, "references", session.AdmissionId + ".jpg");
+            foreach (var reference in session.PreviousAdmissionIds.Append(session.AdmissionId))
+                if (reference is not null && Regex.IsMatch(reference, @"^[a-zA-Z0-9_-]{16,128}$"))
+                    yield return Path.Combine(images, "references", reference + ".jpg");
             foreach (var eventId in session.Violations.Select(v => v.EventId).Distinct())
                 yield return Path.Combine(images, "evidence", eventId + ".jpg");
         }

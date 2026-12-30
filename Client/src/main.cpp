@@ -20,6 +20,12 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+#ifdef EXAMGUARDIAN_REHEARSAL
+    if (app.arguments().contains("--rehearsal")) {
+        extern int rehearse(QGuiApplication &);
+        return rehearse(app);
+    }
+#endif
     app.setWindowIcon(QIcon(":/brand/favicon.png"));
     QCoreApplication::setOrganizationName("ExamGuardian");
     #ifdef EXAMGUARDIAN_DEVELOPMENT

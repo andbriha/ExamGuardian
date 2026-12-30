@@ -18,7 +18,7 @@ export interface ExamSummary {
   entryClosesUtc?: string;
   activeDeadlineUtc?: string;
   questionsCount: number;
-  status: 'upcoming' | 'active' | 'completed';
+  status: 'draft' | 'upcoming' | 'active' | 'completed';
 }
 
 @Component({
@@ -33,6 +33,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
   exams: ExamSummary[] = [];
   readonly filters = [
     { key: 'all', label: 'All' },
+    { key: 'draft', label: 'Draft' },
     { key: 'active', label: 'Active' },
     { key: 'upcoming', label: 'Scheduled' },
     { key: 'completed', label: 'Completed' },
@@ -82,6 +83,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
     let changed = false;
     for (const exam of this.exams) {
       const start = Date.parse(exam.startTime);
+      if (exam.status === 'draft') continue;
       const previous = exam.status;
       exam.status =
         now < start
@@ -142,7 +144,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
           entryWindowMinutes: e.entryWindowMinutes,
           entryClosesUtc: e.entryClosesUtc,
           questionsCount: e.questionCount ?? e.questions?.length ?? 0,
-          status:
+          status: e.isDraft ? 'draft' :
             e.scheduledStartTime && Date.parse(e.scheduledStartTime) > Date.now()
               ? 'upcoming'
               : 'active',

@@ -92,6 +92,15 @@ private slots:
         QVERIFY(page->property("canAnswer").toBool());
         model->setProperty("durationSeconds", 0);
         QVERIFY(QMetaObject::invokeMethod(page.data(), "submitExam"));
+        QVERIFY(!page->property("canAnswer").toBool());
+        QVERIFY(model->property("isExamActive").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.data(), "pauseExpiredRecording"));
+        QVERIFY(!model->property("isExamActive").toBool());
+        QVERIFY(!page->property("canAnswer").toBool());
+        model->setProperty("durationSeconds", 300);
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "timerResumed"));
+        QVERIFY(page->property("canAnswer").toBool());
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "submitFinished", Q_ARG(bool, true), Q_ARG(QString, QString("Saved"))));
         QVERIFY(!model->property("isExamActive").toBool());
     }
 
@@ -211,7 +220,7 @@ private slots:
             if (QString(screen)=="ExamScreen") {
                 model->setProperty("durationSeconds", 0);
                 QTRY_COMPARE(model->property("submissions").toInt(), 1);
-                QVERIFY(!model->property("isExamActive").toBool());
+                QVERIFY(model->property("isExamActive").toBool());
                 QVERIFY(!object->property("showQuestions").toBool());
                 QVERIFY(!findOption(item, "scratchpadEditor"));
                 QVERIFY(QMetaObject::invokeMethod(model.data(),"submitFinished",Q_ARG(bool,false),Q_ARG(QString,QString("offline"))));
@@ -372,6 +381,15 @@ private slots:
         QCOMPARE(model->property("preflights").toInt(), 2);
         QVERIFY(QMetaObject::invokeMethod(model.data(), "preflightFinished",
             Q_ARG(bool, true), Q_ARG(int, 14), Q_ARG(QString, "Connected (14 ms)")));
+        QVERIFY(!dialog->property("allReady").toBool()); // An enumerated device is not an audio signal.
+        auto measured = fakeDevices;
+        measured["microphoneReady"] = true;
+        dialog->setProperty("mediaDevicesOverride", measured);
+        QVERIFY(dialog->property("allReady").toBool());
+        dialog->setProperty("checkScreen", true);
+        QVERIFY(!dialog->property("allReady").toBool());
+        measured["screenReady"] = true;
+        dialog->setProperty("mediaDevicesOverride", measured);
         QVERIFY(dialog->property("allReady").toBool());
 
         // Also verify ExamScreen updates totalSeconds immediately on durationUpdated() without losing draft answers

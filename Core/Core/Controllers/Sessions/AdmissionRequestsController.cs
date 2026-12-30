@@ -1,3 +1,4 @@
+using BusinessLogicLayer.Services.Sessions;
 using System.Security.Cryptography;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.Services.Exams;
@@ -17,326 +18,314 @@ public sealed class AdmissionRequestsController(
     AppDbContext db,
     SessionAccess access,
     AdmissionValidator admission,
-    IWebHostEnvironment env,
-    IConfiguration config,
+    RosterAccess roster,
+    CheckInPhotos photos,
+    OpeningIdentityCheck openingCheck,
     DataAccessAuditService audit) : ControllerBase
 {
-    private string? RemoteIp => HttpContext.Connection.RemoteIpAddress?.ToString();
+    private Guid Actor => SessionAccess.UserId(User);
+    private string Login => User.FindFirst("sid")?.Value ?? "";
+    private CancellationToken Ct => HttpContext.RequestAborted;
+    private const string Root = "api/Exams/{examId:int}/admission-requests";
+    private const string Review = "api/admission-requests/{id:int}";
+    private static readonly string[] Active = ["Prepared", "Pending", "ApprovedWaitingOpen", "ApprovedReady", "Approved"];
 
-    private string StagingDirectory()
+    public sealed record PrepareRequest(int? ExpectedPolicyVersion);
+    public sealed record Submission(byte[]? VerificationPhoto, byte[]? CleanFacePhoto, string? FailureReason, string? StudentNote);
+    public sealed record Confirmation(string? Challenge, byte[]? Photo);
+    public sealed record Decision(bool? Approve, string? Notes, string? VerificationBasis);
+
+    private async Task SaveAsync(AdmissionRequest r, string action)
     {
-        var dir = Path.Combine(SessionMediaPurge.ResolveInferenceImagesPath(env, config, createFallback: true), "manual-checkin");
-        Directory.CreateDirectory(dir);
-        return dir;
+        await audit.RecordAsync(User, action, subjectStudentId: r.StudentId,
+            resource: $"exam:{r.ExamId};request:{r.Id}", ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
+            saveChanges: false, ct: Ct);
+        await db.SaveChangesAsync(Ct);
+        await db.Database.CommitTransactionAsync(Ct);
     }
 
-    private string StagingPhotoPath(int requestId) => Path.Combine(StagingDirectory(), $"{requestId}.jpg");
-
-    private string ReferencePhotoPath(string admissionId)
+    private async Task<AdmissionRequest?> Locked(int id, int? examId = null)
     {
-        var dir = Path.Combine(SessionMediaPurge.ResolveInferenceImagesPath(env, config, createFallback: true), "references");
-        Directory.CreateDirectory(dir);
-        return Path.Combine(dir, $"{admissionId}.jpg");
+        Response.Headers.CacheControl = "no-store";
+        var pair = await db.AdmissionRequests.AsNoTracking().Where(r => r.Id == id &&
+            (examId == null ? r.Exam.CreatorId == Actor :
+                r.ExamId == examId && r.StudentId == Actor && r.AuthSessionId == Login))
+            .Select(r => new { r.StudentId, r.ExamId }).SingleOrDefaultAsync(Ct);
+        if (pair == null) return null;
+        await CheckInAccess.LockAsync(db, pair.ExamId, pair.StudentId);
+        return await db.AdmissionRequests.Include(r => r.Exam).SingleOrDefaultAsync(r => r.Id == id, Ct);
     }
 
-    private static DateTime TruncateMicros(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
+    private IActionResult Updated(Exam exam) => Conflict(new { code = "exam_updated", exam.PolicyVersion,
+        message = "Exam updated. Review the current rules and consent again." });
 
-    private static DateTime MaxUtc(DateTime a, DateTime b) => a >= b ? a : b;
-
-    private static bool IsValidJpeg(byte[]? bytes) =>
-        bytes is { Length: >= 4 and <= 2_000_000 }
-        && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[^2] == 0xFF && bytes[^1] == 0xD9;
-
-    public sealed record SubmitManualCheckIn(byte[]? Photo, string? FailureReason, string? StudentNote);
-    public sealed record ManualCheckInDecision(bool? Approve, string? Notes);
-
-    [HttpPost("api/Exams/{examId:int}/admission-requests/prepare"), Authorize(Roles = SystemRoles.Student)]
-    public async Task<IActionResult> Prepare(int examId)
+    private async Task<IActionResult?> Validate(AdmissionRequest r)
     {
-        var studentId = SessionAccess.UserId(User);
-        var sid = User.FindFirst("sid")?.Value;
-        if (studentId == Guid.Empty || string.IsNullOrWhiteSpace(sid)) return Unauthorized();
+        var now = DateTime.UtcNow;
+        if (r.ExamPolicyVersion != r.Exam.PolicyVersion) return Updated(r.Exam);
+        if (r.ExpiresAtUtc <= now) return Conflict(new { code = "expired", message = "Check-in expired. Start again." });
+        if (r.Exam.IsDraft || r.ReviewedBy != null && r.ReviewedBy != r.Exam.CreatorId ||
+            now < ExamSchedule.For(r.Exam).Start.AddMinutes(-r.Exam.LobbyMinutes) ||
+            !await access.AvailableExams(r.StudentId).AnyAsync(e => e.Id == r.ExamId, Ct) ||
+            !await CheckInAccess.IsCurrentAsync(db, r, r.Exam.CreatorId, now))
+            return NotFound();
+        return null;
+    }
 
-        var exam = await access.AvailableExams(studentId)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == examId, HttpContext.RequestAborted);
-        if (exam is null) return NotFound(new { message = "Exam is not available for check-in." });
+    private void Revoke(AdmissionRequest r)
+    {
+        if (!Active.Contains(r.Status) || r.ConsumedAtUtc != null) return;
+        r.Status = "Cancelled";
+        if (r.AdmissionId != null)
+            db.ConsumedAdmissions.Add(new ConsumedAdmission { AdmissionId = r.AdmissionId, ExamId = r.ExamId,
+                StudentId = r.StudentId, ConsumedAtUtc = DateTime.UtcNow });
+    }
 
-        var now = TruncateMicros(DateTime.UtcNow);
-        var schedule = ExamSchedule.For(exam);
-        if (now < schedule.Start.AddMinutes(-exam.LobbyMinutes))
-            return Conflict(new { message = "The waiting room for this exam has not opened yet." });
-
-        var prior = await db.AdmissionRequests
-            .Where(r => r.StudentId == studentId && r.ExamId == examId && (r.Status == "Prepared" || r.Status == "Pending"))
-            .ToListAsync(HttpContext.RequestAborted);
-        foreach (var old in prior)
-        {
-            old.Status = "Cancelled";
-            SessionMediaPurge.DeleteIfPresent(StagingPhotoPath(old.Id));
-        }
-
+    [HttpPost(Root + "/prepare"), Authorize(Roles = SystemRoles.Student)]
+    public async Task<IActionResult> Prepare(int examId, PrepareRequest body)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        await CheckInAccess.LockAsync(db, examId, Actor);
+        var exam = await access.AvailableExams(Actor).AsNoTracking().SingleOrDefaultAsync(e => e.Id == examId, Ct);
+        if (exam == null) return NotFound();
+        if ((body.ExpectedPolicyVersion ?? 1) != exam.PolicyVersion) return Updated(exam);
+        var now = DateTime.UtcNow;
+        if (now < ExamSchedule.For(exam).Start.AddMinutes(-exam.LobbyMinutes))
+            return Conflict(new { message = "The waiting room has not opened yet." });
+        var prior = await db.AdmissionRequests.Where(r => r.StudentId == Actor && r.ExamId == examId &&
+            Active.Contains(r.Status) && r.ConsumedAtUtc == null).ToListAsync(Ct);
+        foreach (var old in prior) Revoke(old);
         var code = RandomNumberGenerator.GetInt32(1000, 10000).ToString();
         var fingers = RandomNumberGenerator.GetInt32(2, 6);
-        var promptText = $"Hold up your student ID card or show {fingers} fingers next to your face (check-in code {code}).";
-
-        var req = new AdmissionRequest
+        var r = new AdmissionRequest
         {
-            ExamId = examId,
-            StudentId = studentId,
-            AuthSessionId = sid,
-            VerificationCode = code,
-            PromptText = promptText,
-            Status = "Prepared",
-            CreatedAtUtc = now,
-            ExpiresAtUtc = now.AddMinutes(3),
+            ExamId = examId, StudentId = Actor, AuthSessionId = Login, ExamPolicyVersion = exam.PolicyVersion,
+            VerificationCode = code, CreatedAtUtc = now, ExpiresAtUtc = now.AddMinutes(3),
+            PromptText = $"Show {fingers} fingers beside your face or hold up a note with {code}. Keep your face visible."
         };
-        db.AdmissionRequests.Add(req);
-        await db.SaveChangesAsync(HttpContext.RequestAborted);
-
+        if (!await CheckInAccess.IsCurrentAsync(db, r, exam.CreatorId, now)) return NotFound();
+        db.AdmissionRequests.Add(r);
+        await db.SaveChangesAsync(Ct);
+        await tx.CommitAsync(Ct);
+        foreach (var old in prior) photos.Remove(old);
         Response.Headers.CacheControl = "no-store";
-        return Created($"/api/Exams/{examId}/admission-requests/{req.Id}", new
-        {
-            id = req.Id,
-            examId = req.ExamId,
-            verificationCode = req.VerificationCode,
-            promptText = req.PromptText,
-            expiresAtUtc = req.ExpiresAtUtc,
-        });
+        return Created($"/api/Exams/{examId}/admission-requests/{r.Id}",
+            new { r.Id, r.ExamId, r.VerificationCode, r.PromptText, r.ExpiresAtUtc });
     }
 
-    [HttpPost("api/Exams/{examId:int}/admission-requests/{id:int}/submit"), Authorize(Roles = SystemRoles.Student), RequestSizeLimit(3_000_000)]
-    public async Task<IActionResult> Submit(int examId, int id, SubmitManualCheckIn body)
+    [HttpPost(Root + "/{id:int}/submit"), Authorize(Roles = SystemRoles.Student), RequestSizeLimit(5_500_000)]
+    public async Task<IActionResult> Submit(int examId, int id, Submission body)
     {
-        var studentId = SessionAccess.UserId(User);
-        var sid = User.FindFirst("sid")?.Value;
-        if (studentId == Guid.Empty || string.IsNullOrWhiteSpace(sid)) return Unauthorized();
-        if (!IsValidJpeg(body.Photo))
-            return BadRequest(new { message = "A valid live JPEG camera frame (up to 2 MB) is required." });
-
-        var failureReason = string.IsNullOrWhiteSpace(body.FailureReason) ? null : body.FailureReason.Trim();
-        var studentNote = string.IsNullOrWhiteSpace(body.StudentNote) ? null : body.StudentNote.Trim();
-        if (failureReason?.Length > 500) failureReason = failureReason[..500];
-        if (studentNote?.Length > 500) studentNote = studentNote[..500];
-
-        var now = TruncateMicros(DateTime.UtcNow);
-        await using var tx = await db.Database.BeginTransactionAsync(HttpContext.RequestAborted);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3,{id})", HttpContext.RequestAborted);
-
-        var req = await db.AdmissionRequests.Include(r => r.Exam)
-            .SingleOrDefaultAsync(r => r.Id == id && r.ExamId == examId && r.StudentId == studentId && r.AuthSessionId == sid, HttpContext.RequestAborted);
-        if (req is null) return NotFound();
-        if (req.Status != "Prepared" || req.ExpiresAtUtc <= now)
-            return Conflict(new { message = "This check-in prompt expired. Prepare a new check-in request." });
-
-        var schedule = ExamSchedule.For(req.Exam);
-        var stagingPath = StagingPhotoPath(req.Id);
-        var tmpPath = stagingPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        await System.IO.File.WriteAllBytesAsync(tmpPath, body.Photo!, HttpContext.RequestAborted);
-        System.IO.File.Move(tmpPath, stagingPath, overwrite: true);
-
-        req.Status = "Pending";
-        req.FailureReason = failureReason;
-        req.StudentNote = studentNote;
-        req.SubmittedAtUtc = now;
-        req.ExpiresAtUtc = MaxUtc(now.AddMinutes(10), schedule.Start.AddMinutes(5));
-
-        await audit.RecordAsync(User, "ManualAdmissionRequested", subjectStudentId: studentId,
-            resource: $"exam:{examId};request:{id}", ipAddress: RemoteIp, saveChanges: false, ct: HttpContext.RequestAborted);
-        await db.SaveChangesAsync(HttpContext.RequestAborted);
-        await tx.CommitAsync(HttpContext.RequestAborted);
-
-        return Ok(new
-        {
-            id = req.Id,
-            status = req.Status,
-            submittedAtUtc = req.SubmittedAtUtc,
-            expiresAtUtc = req.ExpiresAtUtc,
-        });
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id, examId);
+        if (r == null) return NotFound();
+        if (await Validate(r) is { } error) return error;
+        if (r.Status != "Prepared") return Conflict();
+        var prompt = await ImageSanitizer.JpegAsync(body.VerificationPhoto, Ct);
+        var face = await ImageSanitizer.JpegAsync(body.CleanFacePhoto, Ct);
+        if (prompt == null || face == null || body.FailureReason?.Length > 500 || body.StudentNote?.Length > 500)
+            return BadRequest(new { message = "Send two valid JPEG frames (up to 2 MB each) and notes up to 500 characters." });
+        await CheckInPhotos.WriteAsync(photos.Prompt(id), prompt, Ct);
+        await CheckInPhotos.WriteAsync(photos.Face(id), face, Ct);
+        r.Status = "Pending";
+        r.FailureReason = body.FailureReason?.Trim();
+        r.StudentNote = body.StudentNote?.Trim();
+        r.SubmittedAtUtc = DateTime.UtcNow;
+        r.ExpiresAtUtc = r.SubmittedAtUtc.Value.AddMinutes(10);
+        await SaveAsync(r, "ManualAdmissionRequested");
+        return Ok(new { r.Id, r.Status, r.SubmittedAtUtc, r.ExpiresAtUtc });
     }
 
-    [HttpGet("api/Exams/{examId:int}/admission-requests/{id:int}"), Authorize(Roles = SystemRoles.Student)]
+    private IActionResult Result(AdmissionRequest r)
+    {
+        var start = ExamSchedule.For(r.Exam).Start;
+        var open = DateTime.UtcNow >= start;
+        var ready = open && r.Status == "ApprovedReady" && r.ConsumedAtUtc == null && r.ExpiresAtUtc > DateTime.UtcNow;
+        return Ok(new { r.Id, r.Status, r.ReviewerNotes, r.ReviewedAtUtc, r.ExpiresAtUtc, examStartsAtUtc = start, open,
+            openingReview = IsOpeningReview(r),
+            confirmOpenRequired = open && r.Status == "ApprovedWaitingOpen" && r.OpenChallenge != null,
+            challenge = r.OpenChallenge,
+            admissionToken = ready ? admission.IssueManualToken(r.AdmissionId!, Actor, r.ExamId, Login) : null });
+    }
+
+    [HttpGet(Root + "/{id:int}"), Authorize(Roles = SystemRoles.Student)]
     public async Task<IActionResult> Status(int examId, int id)
     {
-        var studentId = SessionAccess.UserId(User);
-        var sid = User.FindFirst("sid")?.Value;
-        if (studentId == Guid.Empty || string.IsNullOrWhiteSpace(sid)) return Unauthorized();
-
-        var req = await db.AdmissionRequests.Include(r => r.Exam)
-            .SingleOrDefaultAsync(r => r.Id == id && r.ExamId == examId && r.StudentId == studentId && r.AuthSessionId == sid, HttpContext.RequestAborted);
-        if (req is null) return NotFound();
-
-        var now = TruncateMicros(DateTime.UtcNow);
-        if (req.Status is "Prepared" or "Pending" or "Approved" && req.ConsumedAtUtc is null && req.ExpiresAtUtc <= now)
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id, examId);
+        if (r == null) return NotFound();
+        if (!Active.Contains(r.Status)) return Result(r);
+        var now = DateTime.UtcNow;
+        if (r.ExpiresAtUtc <= now)
         {
-            req.Status = "Expired";
-            SessionMediaPurge.DeleteIfPresent(StagingPhotoPath(req.Id));
-            await db.SaveChangesAsync(HttpContext.RequestAborted);
+            r.Status = "Expired";
+            await SaveAsync(r, "ManualAdmissionExpired");
+            photos.Remove(r);
+            return Result(r);
         }
-
-        var schedule = ExamSchedule.For(req.Exam);
-        var open = now >= schedule.Start;
-        string? token = null;
-        if (req.Status == "Approved" && req.ConsumedAtUtc is null && req.ExpiresAtUtc > now && open && !string.IsNullOrEmpty(req.AdmissionId))
-            token = admission.IssueManualToken(req.AdmissionId, studentId, examId, sid);
-
-        Response.Headers.CacheControl = "no-store";
-        return Ok(new
+        if (await Validate(r) is { } error) return error;
+        if (r.Status == "ApprovedWaitingOpen" && now >= ExamSchedule.For(r.Exam).Start &&
+            (r.ChallengeAtUtc == null || r.ChallengeAtUtc <= now.AddMinutes(-2)))
         {
-            id = req.Id,
-            status = req.Status,
-            reviewerNotes = req.ReviewerNotes,
-            reviewedAtUtc = req.ReviewedAtUtc,
-            expiresAtUtc = req.ExpiresAtUtc,
-            examStartsAtUtc = schedule.Start,
-            open,
-            admissionToken = token,
-        });
-    }
-
-    [HttpPost("api/Exams/{examId:int}/admission-requests/{id:int}/cancel"), Authorize(Roles = SystemRoles.Student)]
-    public async Task<IActionResult> Cancel(int examId, int id)
-    {
-        var studentId = SessionAccess.UserId(User);
-        var sid = User.FindFirst("sid")?.Value;
-        if (studentId == Guid.Empty || string.IsNullOrWhiteSpace(sid)) return Unauthorized();
-
-        var req = await db.AdmissionRequests
-            .SingleOrDefaultAsync(r => r.Id == id && r.ExamId == examId && r.StudentId == studentId && r.AuthSessionId == sid, HttpContext.RequestAborted);
-        if (req is null) return NotFound();
-        if (req.Status is "Prepared" or "Pending")
-        {
-            req.Status = "Cancelled";
-            SessionMediaPurge.DeleteIfPresent(StagingPhotoPath(req.Id));
-            await db.SaveChangesAsync(HttpContext.RequestAborted);
+            r.OpenChallenge = Guid.NewGuid().ToString("N");
+            r.ChallengeAtUtc = now;
+            await db.SaveChangesAsync(Ct);
+            await tx.CommitAsync(Ct);
         }
-        return NoContent();
+        return Result(r);
     }
 
-    [HttpGet("api/Exams/{examId:int}/admission-requests/pending"), Authorize(Roles = SystemRoles.Examiner)]
-    public async Task<IActionResult> Pending(int examId)
-    {
-        if (!await access.OwnsExamAsync(User, examId)) return NotFound();
-        var now = TruncateMicros(DateTime.UtcNow);
-        var rows = await db.AdmissionRequests
-            .Include(r => r.Student)
-            .Where(r => r.ExamId == examId && r.Status == "Pending")
-            .OrderBy(r => r.SubmittedAtUtc ?? r.CreatedAtUtc)
-            .ToListAsync(HttpContext.RequestAborted);
+    private static bool IsOpeningReview(AdmissionRequest r) => r.Status == "Pending" && r.AdmissionId != null;
 
-        var expiredAny = false;
-        var active = new List<object>();
-        foreach (var req in rows)
+    private static bool ValidChallenge(AdmissionRequest r, string? challenge)
+    {
+        var now = DateTime.UtcNow;
+        return r.Status == "ApprovedWaitingOpen" && now >= ExamSchedule.For(r.Exam).Start &&
+            r.ChallengeAtUtc > now.AddMinutes(-2) && r.OpenChallenge != null && r.OpenChallenge == challenge;
+    }
+
+    [HttpPost(Root + "/{id:int}/confirm-open"), Authorize(Roles = SystemRoles.Student), RequestSizeLimit(3_000_000)]
+    public async Task<IActionResult> ConfirmOpen(int examId, int id, Confirmation body)
+    {
+        // Do not hold PostgreSQL locks while waiting for the identity queue.
+        var snapshot = await db.AdmissionRequests.AsNoTracking().Include(r => r.Exam)
+            .SingleOrDefaultAsync(r => r.Id == id && r.StudentId == Actor && r.AuthSessionId == Login &&
+                r.ExamId == examId, Ct);
+        if (snapshot == null) return NotFound();
+        if (await Validate(snapshot) is { } invalid) return invalid;
+        if (!ValidChallenge(snapshot, body.Challenge) || snapshot.AdmissionId == null) return Conflict();
+        var frame = await ImageSanitizer.JpegAsync(body.Photo, Ct);
+        if (frame == null) return BadRequest();
+        var matched = await openingCheck.MatchesAsync(snapshot.AdmissionId, Actor, frame, Ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id, examId);
+        if (r == null) return NotFound();
+        if (await Validate(r) is { } error) return error;
+        if (!ValidChallenge(r, body.Challenge) || r.AdmissionId != snapshot.AdmissionId) return Conflict();
+        r.OpenChallenge = null;
+        if (matched)
         {
-            if (req.ExpiresAtUtc <= now)
-            {
-                req.Status = "Expired";
-                SessionMediaPurge.DeleteIfPresent(StagingPhotoPath(req.Id));
-                expiredAny = true;
-                continue;
-            }
-            active.Add(new
-            {
-                id = req.Id,
-                examId = req.ExamId,
-                studentId = req.StudentId,
-                studentName = req.Student.FullName,
-                studentLogin = req.Student.Login,
-                studentGroup = req.Student.Group ?? "",
-                hasReferencePhoto = SessionMediaPurge.HasReferencePhoto(req.StudentId, env, config),
-                promptText = req.PromptText,
-                verificationCode = req.VerificationCode,
-                failureReason = req.FailureReason,
-                studentNote = req.StudentNote,
-                submittedAtUtc = req.SubmittedAtUtc ?? req.CreatedAtUtc,
-                expiresAtUtc = req.ExpiresAtUtc,
-            });
-        }
-        if (expiredAny)
-            await db.SaveChangesAsync(HttpContext.RequestAborted);
-
-        Response.Headers.CacheControl = "no-store";
-        return Ok(active);
-    }
-
-    [HttpGet("api/admission-requests/{id:int}/photo"), Authorize(Roles = SystemRoles.Examiner)]
-    public async Task<IActionResult> Photo(int id)
-    {
-        var req = await db.AdmissionRequests.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == id, HttpContext.RequestAborted);
-        if (req is null || !await access.OwnsExamAsync(User, req.ExamId)) return NotFound();
-
-        var path = StagingPhotoPath(id);
-        if (!System.IO.File.Exists(path)) return NotFound();
-        var bytes = await System.IO.File.ReadAllBytesAsync(path, HttpContext.RequestAborted);
-
-        await audit.RecordAsync(User, "ManualAdmissionPhotoViewed", subjectStudentId: req.StudentId,
-            resource: $"admission-request:{id}", ipAddress: RemoteIp, ct: HttpContext.RequestAborted);
-        Response.Headers.CacheControl = "no-store";
-        return File(bytes, "image/jpeg");
-    }
-
-    [HttpPost("api/admission-requests/{id:int}/decision"), Authorize(Roles = SystemRoles.Examiner)]
-    public async Task<IActionResult> Decide(int id, ManualCheckInDecision decision)
-    {
-        if (decision.Approve is null || string.IsNullOrWhiteSpace(decision.Notes) || decision.Notes.Trim().Length > 1000)
-            return BadRequest(new { message = "Choose Approve or Deny and provide a written verification note." });
-
-        var notes = decision.Notes.Trim();
-        var examinerId = SessionAccess.UserId(User);
-        var now = TruncateMicros(DateTime.UtcNow);
-
-        await using var tx = await db.Database.BeginTransactionAsync(HttpContext.RequestAborted);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3,{id})", HttpContext.RequestAborted);
-
-        var req = await db.AdmissionRequests.Include(r => r.Exam)
-            .SingleOrDefaultAsync(r => r.Id == id, HttpContext.RequestAborted);
-        if (req is null || req.Exam.CreatorId != examinerId) return NotFound();
-        if (req.Status != "Pending" || req.ExpiresAtUtc <= now)
-            return Conflict(new { message = "This check-in request is no longer pending." });
-
-        var stagingPath = StagingPhotoPath(req.Id);
-        if (decision.Approve.Value)
-        {
-            if (!System.IO.File.Exists(stagingPath))
-                return Conflict(new { message = "The student's check-in photo is no longer available." });
-
-            var admissionId = "manual_" + Guid.NewGuid().ToString("N");
-            var refPath = ReferencePhotoPath(admissionId);
-            var tmpRef = refPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            System.IO.File.Copy(stagingPath, tmpRef, overwrite: true);
-            System.IO.File.Move(tmpRef, refPath, overwrite: true);
-            SessionMediaPurge.DeleteIfPresent(stagingPath);
-
-            var schedule = ExamSchedule.For(req.Exam);
-            req.AdmissionId = admissionId;
-            req.Status = "Approved";
-            req.ReviewedAtUtc = now;
-            req.ReviewedBy = examinerId;
-            req.ReviewerNotes = notes;
-            req.ExpiresAtUtc = MaxUtc(now.AddMinutes(10), schedule.Start.AddMinutes(5));
+            r.Status = "ApprovedReady";
+            r.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(2);
+            await SaveAsync(r, "ManualAdmissionPresenceMatched");
         }
         else
         {
-            req.Status = "Denied";
-            req.ReviewedAtUtc = now;
-            req.ReviewedBy = examinerId;
-            req.ReviewerNotes = notes;
-            SessionMediaPurge.DeleteIfPresent(stagingPath);
+            // The original reference stays immutable. Both images must be reviewed again.
+            await CheckInPhotos.WriteAsync(photos.Prompt(id), frame, Ct);
+            r.Status = "Pending";
+            r.LivePhotoViewedAtUtc = r.ReferencePhotoViewedAtUtc = null;
+            r.PromptText = "Compare the new opening photo with the previously reviewed reference. No gesture is required.";
+            r.SubmittedAtUtc = DateTime.UtcNow;
+            r.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
+            await SaveAsync(r, "ManualAdmissionOpeningReviewRequested");
         }
+        return Result(r);
+    }
 
-        await audit.RecordAsync(User, decision.Approve.Value ? "ManualAdmissionApproved" : "ManualAdmissionDenied",
-            subjectStudentId: req.StudentId, resource: $"exam:{req.ExamId};request:{req.Id}",
-            ipAddress: RemoteIp, saveChanges: false, ct: HttpContext.RequestAborted);
-        await db.SaveChangesAsync(HttpContext.RequestAborted);
-        await tx.CommitAsync(HttpContext.RequestAborted);
-
-        return Ok(new
+    [HttpPost(Root + "/{id:int}/cancel"), Authorize(Roles = SystemRoles.Student)]
+    public async Task<IActionResult> Cancel(int examId, int id)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id, examId);
+        if (r == null) return NotFound();
+        if (r.ConsumedAtUtc != null) return Conflict(new { code = "already_started", status = "Consumed" });
+        if (Active.Contains(r.Status))
         {
-            id = req.Id,
-            status = req.Status,
-            reviewedAtUtc = req.ReviewedAtUtc,
-            reviewerNotes = req.ReviewerNotes,
-        });
+            Revoke(r);
+            await SaveAsync(r, "ManualAdmissionCancelled");
+        }
+        photos.Remove(r);
+        return Ok(new { r.Id, r.Status });
+    }
+
+    [HttpGet(Root + "/pending"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Pending(int examId)
+    {
+        if (!await access.OwnsExamAsync(User, examId)) return NotFound();
+        var groups = await roster.Groups(Actor);
+        var rows = await db.AdmissionRequests.AsNoTracking().Include(r => r.Student)
+            .Where(r => r.ExamId == examId && r.Status == "Pending" && !r.Exam.IsDraft &&
+                r.ExamPolicyVersion == r.Exam.PolicyVersion && r.ExpiresAtUtc > DateTime.UtcNow &&
+                r.Student.AnonymizedAt == null && (groups == null || groups.Contains(r.Student.Group ?? "")))
+            .OrderBy(r => r.SubmittedAtUtc).ToListAsync(Ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(rows.Select(r => new { r.Id, r.ExamId, r.StudentId, studentName = r.Student.FullName,
+            studentLogin = r.Student.Login, studentGroup = r.Student.Group ?? "",
+            openingReview = IsOpeningReview(r),
+            hasReferencePhoto = !IsOpeningReview(r) && System.IO.File.Exists(photos.Profile(r.StudentId)),
+            r.PromptText, r.VerificationCode, r.FailureReason, r.StudentNote, r.SubmittedAtUtc, r.ExpiresAtUtc }));
+    }
+
+    private string IdentityPath(AdmissionRequest r) => IsOpeningReview(r)
+        ? photos.Reference(r.AdmissionId!) : System.IO.File.Exists(photos.Profile(r.StudentId))
+        ? photos.Profile(r.StudentId) : photos.Face(r.Id);
+
+    [HttpGet(Review + "/{kind:regex(^(photo|face)$)}"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Photo(int id, string kind)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id);
+        if (r == null || r.Status != "Pending") return NotFound();
+        if (await Validate(r) is { } error) return error;
+        var path = kind == "photo" ? photos.Prompt(id) : IdentityPath(r);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        var bytes = await System.IO.File.ReadAllBytesAsync(path, Ct);
+        if (kind == "photo") r.LivePhotoViewedAtUtc = DateTime.UtcNow;
+        else
+        {
+            r.ReferencePhotoViewedAtUtc = DateTime.UtcNow;
+            if (!IsOpeningReview(r)) r.ReferenceDigest = Convert.ToHexString(SHA256.HashData(bytes));
+            Response.Headers["X-Reference-Source"] = IsOpeningReview(r) ? "reviewed" :
+                path == photos.Face(id) ? "camera" : "profile";
+        }
+        await SaveAsync(r, "ManualAdmissionPhotoViewed");
+        return File(bytes, "image/jpeg");
+    }
+
+    [HttpPost(Review + "/decision"), Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Decide(int id, Decision body)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(Ct);
+        var r = await Locked(id);
+        if (r == null) return NotFound();
+        if (await Validate(r) is { } error) return error;
+        if (r.Status != "Pending") return Conflict();
+        if (body.Approve == null || string.IsNullOrWhiteSpace(body.Notes) || body.Notes.Length > 1000)
+            return BadRequest(new { message = "Choose a decision and provide a written note." });
+        var now = DateTime.UtcNow;
+        if (body.Approve.Value)
+        {
+            var path = IdentityPath(r);
+            if (r.LivePhotoViewedAtUtc == null || r.ReferencePhotoViewedAtUtc == null ||
+                !System.IO.File.Exists(path) || !System.IO.File.Exists(photos.Prompt(id)))
+                return Conflict(new { message = "Review both photos first." });
+            if (IsOpeningReview(r)
+                ? body.VerificationBasis != "ReviewedReference"
+                : body.VerificationBasis is not ("Profile" or "KnownStudent" or "IndependentCheck") ||
+                  body.VerificationBasis == "Profile" && path == photos.Face(id))
+                return BadRequest(new { message = "Select how you verified this student's identity." });
+            var reference = await System.IO.File.ReadAllBytesAsync(path, Ct);
+            if (r.ReferenceDigest != Convert.ToHexString(SHA256.HashData(reference)))
+                return Conflict(new { message = "The reference changed. Reload and review it again." });
+            if (!IsOpeningReview(r))
+            {
+                r.AdmissionId = "manual_" + Guid.NewGuid().ToString("N");
+                await CheckInPhotos.WriteAsync(photos.Reference(r.AdmissionId), reference, Ct);
+            }
+            var start = ExamSchedule.For(r.Exam).Start;
+            var wait = now < start || r.SubmittedAtUtc < start;
+            r.Status = wait ? "ApprovedWaitingOpen" : "ApprovedReady";
+            r.ExpiresAtUtc = wait && start > now ? start.AddMinutes(5) : (start > now ? start : now).AddMinutes(2);
+            if (body.VerificationBasis != "ReviewedReference") r.VerificationBasis = body.VerificationBasis;
+        }
+        else r.Status = "Denied";
+        r.ReviewedAtUtc = now;
+        r.ReviewedBy = Actor;
+        r.ReviewerNotes = body.Notes.Trim();
+        await SaveAsync(r, body.Approve.Value ? "ManualAdmissionApproved" : "ManualAdmissionDenied");
+        photos.Remove(r, reference: !body.Approve.Value);
+        return Ok(new { r.Id, r.Status, r.ReviewedAtUtc, r.ReviewerNotes });
     }
 }

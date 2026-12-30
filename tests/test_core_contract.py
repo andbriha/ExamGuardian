@@ -76,6 +76,14 @@ class CoreContracts(ExamFixture):
         self.assertEqual([s["id"] for s in data["sessions"]], [session["id"]])
         self.assertNotIn("savedAnswers", data["sessions"][0])
         self.assertNotIn("integrityHistoryJson", data["sessions"][0])
+        self.assertEqual(data["sessions"][0]["checkInMethod"], "Automatic")
+        self.execute_fixture_sql(f"""UPDATE "Sessions" SET "PreviousAdmissionIds"=ARRAY['manual_prior']
+            WHERE "Id"={int(session['id'])}""")
+        status, archive = request(path + "&search=" + login.upper(), token=self.teacher)
+        self.assertEqual(status, 200)
+        record = next(row for row in archive["sessions"] if row["id"] == session["id"])
+        self.assertEqual(record["checkInMethod"], "ManualExaminerReview")
+        self.assertNotIn("previousAdmissionIds", record)
 
     def test_partial_legacy_policy_keeps_live_fallbacks(self):
         _, attempt = self.start()

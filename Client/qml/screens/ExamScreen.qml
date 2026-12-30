@@ -145,7 +145,24 @@ Page {
     Timer {
         id: recordingLimit
         interval: 300000
-        onTriggered: if (root.totalSeconds <= 0) mainWindow.exitExamMode()
+        onTriggered: root.pauseExpiredRecording()
+    }
+
+    function pauseExpiredRecording() {
+        if (root.totalSeconds > 0 || root.resultSuccess || !mainWindow.isExamActive) return
+        mainWindow.pauseAtDeadline()
+        root.saveStatus = qsTr("Recording paused. Keep this window open. Recording will restart if your teacher granted extra time.")
+    }
+
+    function resumeWithTime() {
+        if (root.resultSuccess || ExamVM.durationSeconds <= 0) return
+        deadlineRetry.stop()
+        recordingLimit.stop()
+        root.submitting = false
+        if (!mainWindow.isExamActive) mainWindow.resumeAfterExtension()
+        root.totalSeconds = ExamVM.durationSeconds
+        root.saveStatus = qsTr("Extra time confirmed. Review your answers and submit again.")
+        ExamVM.saveAnswers(root.answers)
     }
     readonly property bool inProgress: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
     readonly property string pauseReason: mainWindow.environmentPause || ""
@@ -177,8 +194,7 @@ Page {
         root.totalSeconds = ExamVM.durationSeconds
         if (root.totalSeconds <= 0) {
             confirmDialog.close()
-            if (ExamVM.disconnectPolicy !== "Lenient" || root.extensionUsed) mainWindow.exitExamMode()
-            else if (!recordingLimit.running && mainWindow.isExamActive) {
+            if (!recordingLimit.running && mainWindow.isExamActive) {
                 recordingLimit.start()
                 root.saveStatus = qsTr("Time is up. Keep the app open while the server checks your attempt.")
             }
@@ -192,10 +208,11 @@ Page {
         target: ExamVM
         function onResumeRequired(sessionId) { root.interruptedSession = sessionId }
         function onResumeMessage(message) { root.loadError = message }
+        function onTimerResumed() { root.resumeWithTime() }
         function onDurationUpdated() {
-            if (!root.resultSuccess && !root.submitting) {
-                root.totalSeconds = ExamVM.durationSeconds
-            }
+            if (root.resultSuccess || root.submitting) return
+            if (root.totalSeconds <= 0 && ExamVM.durationSeconds > 0) root.resumeWithTime()
+            else root.totalSeconds = ExamVM.durationSeconds
         }
         function onExamLoaded() {
             root.interruptedSession = 0
@@ -217,21 +234,21 @@ Page {
             deadlineRetry.restart()
         }
         function onExtensionGranted() {
-            deadlineRetry.stop()
-            recordingLimit.stop()
             root.extensionUsed = true
-            root.submitting = false
-            root.totalSeconds = ExamVM.durationSeconds
-            root.saveStatus = qsTr("Extra time granted. Review your answers and submit again.")
-            if (root.totalSeconds <= 0) root.submitExam()
-            else ExamVM.saveAnswers(root.answers)
+            if (ExamVM.durationSeconds > 0) root.resumeWithTime()
+            else { root.submitting = false; root.submitExam() }
         }
         function onSubmitFinished(success, message) {
             root.submitting = false
             if (root.resultSuccess) return
+            if (!success && root.totalSeconds <= 0 && ExamVM.durationSeconds > 0) {
+                root.resumeWithTime()
+                return
+            }
             if (!success && ExamVM.durationSeconds <= 0) {
-                if (ExamVM.disconnectPolicy !== "Lenient") mainWindow.exitExamMode()
-                root.saveStatus = qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
+                root.saveStatus = mainWindow.isExamActive
+                    ? qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
+                    : qsTr("Recording paused. Keep this window open while we check for extra time.")
                 deadlineRetry.interval = 8000 + Math.floor(Math.random() * 4000)
                 deadlineRetry.restart()
                 return

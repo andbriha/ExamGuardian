@@ -21,7 +21,7 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
         if (creator == Guid.Empty) return Forbid();
         var now = DateTime.UtcNow;
         var cards = await db.Exams
-            .Where(e => e.CreatorId == creator &&
+            .Where(e => !e.IsDraft && e.CreatorId == creator &&
                 (e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(-e.LobbyMinutes) <= now &&
                 ((e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.EntryWindowMinutes == 0 ? e.DurationMinutes : e.EntryWindowMinutes) > now ||
                  e.Sessions.Any(s => !s.IsFinished && (s.DeadlineUtc > now || s.Status == "Extended" ||

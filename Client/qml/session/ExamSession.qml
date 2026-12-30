@@ -14,7 +14,7 @@ QtObject {
     signal exited()
     signal failed(string message)
 
-    enum Phase { Idle, Preparing, Running, Stopping, Finished }
+    enum Phase { Idle, Preparing, Running, Pausing, Paused, Stopping, Finished }
     property int phase: ExamSession.Idle
     property bool faulted: false
     readonly property bool active: phase === ExamSession.Running && !faulted
@@ -170,9 +170,43 @@ QtObject {
         handleStreamError("camera", message)
     }
 
+    // Keep the attempt and its chunk counters alive until Core confirms the deadline.
+    property bool resumeRequested: false
+    function pauseAtDeadline() {
+        if (!active) return
+        phase = ExamSession.Pausing
+        media.stopContinuousProctoring()
+        camera.stop()
+        if (withScreen) screen.stop()
+        if (withDesk) desk.stop()
+        finalizeIfDrained()
+    }
+
+    function resumeAfterExtension() {
+        if (phase === ExamSession.Pausing) {
+            resumeRequested = true
+            return
+        }
+        if (phase !== ExamSession.Paused || exam.durationSeconds <= 0) return
+        phase = ExamSession.Preparing
+        begin(camera.lastIndex + 1, screen.lastIndex + 1, desk.lastIndex + 1)
+        if (active) {
+            exam.reportEnvironmentObservation("recording_gap", "Local deadline passed while awaiting server confirmation")
+            exam.reportEnvironmentObservation("recording_resumed", "Server confirmed additional time")
+        }
+    }
+
     function stop() {
         if (phase === ExamSession.Preparing) {
             phase = ExamSession.Idle
+            return
+        }
+        if (phase === ExamSession.Paused || phase === ExamSession.Pausing) {
+            resumeRequested = false
+            phase = ExamSession.Stopping
+            exam.setKeyBlock(false)
+            finalizeIfDrained()
+            exited()
             return
         }
         if (phase !== ExamSession.Running) return
@@ -188,7 +222,16 @@ QtObject {
     }
 
     function finalizeIfDrained() {
-        if (phase !== ExamSession.Stopping || !camera.drained || !screen.drained || !desk.drained) return
+        if (!camera.drained || !screen.drained || !desk.drained) return
+        if (phase === ExamSession.Pausing) {
+            phase = ExamSession.Paused
+            if (resumeRequested) {
+                resumeRequested = false
+                resumeAfterExtension()
+            }
+            return
+        }
+        if (phase !== ExamSession.Stopping) return
         phase = ExamSession.Finished
         media.finalizeEvidence(camera.lastIndex, withScreen ? screen.lastIndex : 0, withDesk ? desk.lastIndex : -1)
     }

@@ -15,7 +15,24 @@ ExamGuardian supports a self-hosted examination and a reasoned human decision. A
 
 ## Attempt and recovery contract
 
-The student selects an assigned group exam, reviews the recording rules in `AgreementScreen`, agrees and completes the identity challenge. If automated verification fails repeatedly or the AI service is unreachable, the student can request an audited manual examiner check-in using a fresh server-generated live prompt and code; the examiner compares the captured frame side-by-side with the enrolled reference photo and approves or denies entry with a written note (saving the approved live reference for continuous checks and preserving export eligibility). At start, Core records the submitted policy version and server time for the agreement. The student starts an attempt governed by Core's clock, optional flexible entry window (`entryWindowMinutes`), attempt limit, optional question/option shuffling, per-student environment overrides and frozen reconnection policy (`Strict`, `Balanced` or `Lenient`).
+### Before the attempt
+
+- New published exams use a fixed end by default. With a positive `entryWindowMinutes`, students must start before the window closes and get the full duration from that start.
+- Duplicates are hidden drafts. The editor sends `expectedPolicyVersion`. A 409 response distinguishes a stale edit (`exam_updated`) from a lock after the first attempt (`attempts_exist`). Existing glasses permissions must load before the editor can save them.
+- **Check my setup** checks the local environment, camera lighting, microphone level relative to background noise, optional display capture and three test uploads. Hearing a signal does not establish speech intelligibility.
+- Production requires explicit consent by default. Core records the policy version and server time. The attempt freezes the exam, question order, attempt limits and reconnection policy.
+
+### Manual check-in and opening
+
+Core decodes and re-encodes the two JPEGs. The examiner views both photos, selects a verification basis and writes a note. A profile photo takes priority over a camera reference. An approval before opening still needs a fresh frame. The student sends a short-lived challenge and the frame to `confirm-open`.
+
+Core calls the private Inference endpoint `POST /internal/opening-check/{student}/{reference}` with the service key. Both Compose configurations set `AiService__InternalUrl` to the internal AI host. The check uses the shared reference, the existing verification queue and the identity model with anti-spoofing enabled. Only HTTP 204 confirms a match. Core rechecks the request under lock before issuing a single-use token.
+
+Core requests examiner review if the service is unavailable, the request times out, the reference is missing, the two images are identical or the match is uncertain. The examiner must view both images again. A missing reference must be restored through a new check-in. A photo comparison cannot guarantee physical presence. The original reference stays unchanged. The attempt details and printable archive retain `checkInMethod = ManualExaminerReview` even after a later automatic re-entry. Cleanup keeps the reference for a short grace period after submission and removes unused files on expiry, cancellation, denial or anonymization.
+
+### Recovery after a local timeout
+
+Group extensions use a unique operation ID. A local timeout locks answers and sends `localTimerElapsed`. Qt pauses capture after five minutes without finalizing the recording manifest. On a confirmed extension, the same attempt continues with the next clip index for each enabled stream. The recorder reports the gap and resumption. Core checks actual coverage separately from delivery. No extension means the configured Strict, Balanced or Lenient policy applies.
 
 Qt saves pending answers ahead of media uploads and retries recordings/events with exponential backoff and jitter. Face video targets `720p / 15 fps / 800 kbps`; live analysis frames are capped at `960 px`. Core verifies MP4 headers/tracks, actual durations, index immutability, SHA-256 retries, per-student request budgets, `lock_timeout=5000`, `(login, IP)` login lockout and free-disk guards (`507`).
 
@@ -45,4 +62,8 @@ Development and production Compose profiles isolate secrets, databases, media vo
 
 ## Readiness boundary
 
-Windows and Linux Qt builds, headless QML tests, disk-queue recovery, isolated PostgreSQL/Core production-migration contracts (`78` contract tests including GDPR), `121` Angular unit tests, `110` Inference unit tests and the [AI realism benchmark suite](/docs/ai-testing-architecture) pass automatically. Linux X11 keyboard blocking still needs physical device verification (Wayland global shortcut blocking is unsupported), and real-classroom camera/network capacity should always be rehearsed on target hardware; see [Classroom capacity & load results](/docs/performance).
+The automated checks cover headless Qt screens, recorder lifecycle, disk queue recovery, Angular, Inference, Core migrations, privacy, manual check-in and group extensions. The offscreen rehearsal drives real Qt networking and H.264 encoding with synthetic media. It checks the saved answer revision before final submission. The QML tests separately cover delayed recorder shutdown.
+
+For the longer rehearsal, set `EXAMGUARDIAN_TEST_LONG_OUTAGE=1` with the native and rehearsal clients configured. The driver waits over five minutes after expiry and expects a partial recording. Run `tests/run-core-contracts.ps1 -ProductionEnvironment -OpeningIdentity` with a Python environment containing OpenCV, the local realism video pack and the cached model weights to compare two labelled faces. These fixtures cannot establish classroom accuracy.
+
+Linux X11 keyboard blocking still needs physical device verification. Wayland global shortcut blocking is unsupported. Rehearse on the target devices and network before a graded exam. See [AI realism tests](/docs/ai-testing-architecture) and [Classroom capacity](/docs/performance).

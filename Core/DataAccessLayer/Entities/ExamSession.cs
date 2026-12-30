@@ -77,6 +77,7 @@ public class ExamSession
     public string? ExamSnapshotJson { get; set; }
     public string ActiveClientId { get; set; } = "";
     public string? EvidenceClientId { get; set; }
+    public string[] PreviousAdmissionIds { get; set; } = [];
     public string? AdmissionId { get; set; }
     public Guid? SubmissionId { get; set; }
     public string? EvidenceManifestJson { get; set; }

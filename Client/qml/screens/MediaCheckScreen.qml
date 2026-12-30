@@ -197,6 +197,7 @@ Page {
         }
         function onManualCheckInError(message) {
             manualBusy = false
+            if (step === 11 && remaining <= 0) manualApprovedWaiting = false
             if (step === 10 || step === 11) {
                 manualStatus = message
             } else {
@@ -461,11 +462,11 @@ Page {
                     objectName: "manualCheckInBtn"
                     visible: mediaPage.manualFallbackAvailable
                     enabled: !mediaPage.manualBusy
-                    text: mediaPage.manualBusy ? qsTr("Preparing…") : qsTr("Request examiner check-in")
+                    text: mediaPage.manualBusy ? qsTr("Preparing…") : qsTr("Face camera & request examiner check-in")
                     onClicked: {
                         mediaPage.manualBusy = true
                         mediaPage.manualStatus = ""
-                        MediaVM.prepareManualCheckIn()
+                        MediaVM.prepareManualCheckIn(ExamVM.selectedExam.policyVersion || 1)
                     }
                 }
             }
@@ -492,7 +493,7 @@ Page {
                 wrapMode: Text.WordWrap
                 color: "#475569"
                 font.pixelSize: 13
-                text: qsTr("Follow the prompt above in front of your face camera, then capture a single photo for your examiner to compare against your enrolled profile.")
+                text: qsTr("Your front-facing photo is ready. Follow the prompt and send both photos. At opening, the app may send one more camera frame. Keep documents out of view.")
             }
 
             TextField {
@@ -519,7 +520,7 @@ Page {
                     objectName: "submitManualCheckInBtn"
                     highlighted: true
                     enabled: !mediaPage.manualBusy && mediaPage.manualRequestId > 0
-                    text: mediaPage.manualBusy ? qsTr("Sending…") : qsTr("Capture photo & send request")
+                    text: mediaPage.manualBusy ? qsTr("Sending…") : qsTr("Capture prompt & send both photos")
                     onClicked: {
                         mediaPage.manualBusy = true
                         mediaPage.manualStatus = ""
@@ -576,7 +577,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 color: "#475569"
-                text: qsTr("Check-in code: %1 · Keep this window open. You will enter automatically once approved and open.").arg(mediaPage.manualCode)
+                text: qsTr("Check-in code: %1 · Keep this window open. Keep your face visible. At opening, your new photo may need examiner review.").arg(mediaPage.manualCode)
             }
 
             AppButton {

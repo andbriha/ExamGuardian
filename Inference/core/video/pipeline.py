@@ -127,7 +127,12 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
             if should_emit(session_id, "identity_check", min_interval=id_interval, now=virtual_now):
                 coverage["non_frontal_streak"] = 0
                 identity_checked = True
-                match = compare(identity, storage.read_reference(session.get("referenceId")), decoded)
+                ref_bytes = (
+                    storage.read_reference(session.get("referenceId"))
+                    if virtual_now is None
+                    else storage.read_reference(session.get("referenceId"), now=virtual_now)
+                )
+                match = compare(identity, ref_bytes, decoded)
                 violations.extend(apply_match(coverage, match, relative_ts))
                 identity_verified = bool(match.get("match"))
                 if match.get("reason") in INCONCLUSIVE:

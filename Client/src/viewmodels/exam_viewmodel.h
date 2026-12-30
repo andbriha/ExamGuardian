@@ -95,6 +95,7 @@ signals:
     void catalogLoaded();
     void catalogLoadFailed(const QString &message);
     void selectedExamChanged();
+    void examUpdated();
     void examLoadFailed(const QString &message);
     void resumeRequired(int sessionId);
     void resumeMessage(const QString &message);
@@ -108,6 +109,7 @@ signals:
     void extensionPending();
     void extensionGranted();
     void durationUpdated();
+    void timerResumed();
     void preflightFinished(bool ok, int latencyMs, const QString &message);
     void submitFinished(bool success, const QString &message);
     void prohibitedProcessAlert(const QString &processName);
@@ -136,6 +138,9 @@ private:
     AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
+    void probeUpload(int generation, int remaining, QElapsedTimer timer);
+    int m_probeGeneration = 0;
+    int m_policyVersion = 1;
     bool m_consentAccepted = false;
     QString m_consentPolicyVersion;
     QStringList m_environmentOverrides;

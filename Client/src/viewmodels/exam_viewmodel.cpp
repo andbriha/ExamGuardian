@@ -94,6 +94,7 @@ void ExamViewModel::selectExam(int id) {
 }
 
 void ExamViewModel::acceptConsent(const QString &policyVersion) {
+    m_policyVersion = selectedExam().value("policyVersion", 1).toInt();
     m_consentAccepted = true;
     const auto trimmed = policyVersion.trimmed();
     m_consentPolicyVersion = trimmed.isEmpty() ? QStringLiteral("2026-12-v1") : trimmed;
@@ -137,6 +138,7 @@ void ExamViewModel::loadExam() {
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
     QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"supportsAnswerRevisions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     if (m_consentAccepted) {
+        body["expectedPolicyVersion"] = m_policyVersion;
         body["consentAccepted"] = true;
         body["consentPolicyVersion"] = m_consentPolicyVersion;
     }
@@ -144,6 +146,11 @@ void ExamViewModel::loadExam() {
     connect(reply, &QNetworkReply::finished, this, [this,reply]() {
         if (reply->error() != QNetworkReply::NoError) {
             const auto response = QJsonDocument::fromJson(reply->readAll()).object();
+            if (response["code"].toString() == "exam_updated") {
+                reply->deleteLater();
+                emit examUpdated();
+                return;
+            }
             if (response["code"].toString() == "resume_required")
                 emit resumeRequired(response["sessionId"].toInt());
             const auto error = response["message"].toString(tr("Could not start the exam. Check your connection and try again."));
@@ -253,11 +260,17 @@ void ExamViewModel::runConnectionPreflight() {
     }
     QElapsedTimer timer;
     timer.start();
+    probeUpload(++m_probeGeneration, 3, timer);
+}
+
+void ExamViewModel::probeUpload(int generation, int remaining, QElapsedTimer timer) {
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/system/preflight"));
+    req.setTransferTimeout(12000);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    auto *reply = m_net.post(req, QByteArray(32 * 1024, 'E'));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, timer]() {
+    auto *reply = m_net.post(req, QByteArray(128 * 1024, 'E'));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, timer, generation, remaining]() {
+        if (generation != m_probeGeneration) { reply->deleteLater(); return; }
         const int ms = qMax(1, int(timer.elapsed()));
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto body = status == 200 ? QJsonDocument::fromJson(reply->readAll()).object() : QJsonObject{};
@@ -265,8 +278,13 @@ void ExamViewModel::runConnectionPreflight() {
             const int proto = body["protocolVersion"].toInt(4);
             if (proto != 4) {
                 emit preflightFinished(false, ms, tr("Client protocol mismatch (server requires protocol %1). Download the latest installer from the student portal.").arg(proto));
+            } else if (body["receivedBytes"].toInt() != 128 * 1024) {
+                emit preflightFinished(false, ms, tr("Incomplete upload test. Retry the connection check."));
+            } else if (remaining > 1) {
+                probeUpload(generation, remaining - 1, timer);
             } else {
-                emit preflightFinished(true, ms, tr("Connected to exam server (%1 ms round-trip, 32 KB upload verified).").arg(ms));
+                const double mbps = 3.0 * 128 * 1024 * 8 / (ms * 1000.0);
+                emit preflightFinished(true, ms / 3, tr("3 uploads verified. Estimated %1 Mbps including network delays.").arg(mbps, 0, 'f', 2));
             }
         } else if (status == 401 || status == 403) {
             emit preflightFinished(false, ms, tr("Session expired. Sign out and sign back in."));
@@ -295,6 +313,7 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
     QJsonObject body;
     body["sessionId"] = m_sessionId;
     body["answers"] = answersJson;
+    body["localTimerElapsed"] = durationSeconds() <= 0;
     const auto revision = m_answerSync.prepareSubmission(answersJson);
     if (revision >= 0) body["answerRevision"] = revision;
     if (m_disconnectPolicy == "Lenient" && !m_extended && durationSeconds() <= 0)
@@ -311,21 +330,24 @@ void ExamViewModel::submitAnswers(const QVariantMap &answers) {
         if (reply->error() == QNetworkReply::NoError) {
             QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
             const auto session = doc.object()["session"].toObject();
-            if (session["id"].toInt() == m_sessionId && !session["isFinished"].toBool(true)
-                && m_disconnectPolicy == "Lenient" && !m_extended) {
+            if (session["id"].toInt() == m_sessionId && !session["isFinished"].toBool(true)) {
                 const auto status = session["status"].toString();
                 if (status == "ExtraTimeRequested") {
                     emit extensionPending();
                     reply->deleteLater();
                     return;
                 }
-                if (status == "Extended") {
+                if (status == "Extended" || status == "InProgress") {
                     const auto now = QDateTime::fromString(session["serverTimeUtc"].toString(), Qt::ISODateWithMs);
                     const auto deadline = QDateTime::fromString(session["deadlineUtc"].toString(), Qt::ISODateWithMs);
                     if (now.isValid() && deadline > now) {
-                        m_extended = true;
-                        m_durationSeconds = int(m_sessionClock.elapsed()/1000 + now.secsTo(deadline));
-                        emit extensionGranted();
+                        m_durationSeconds = int(m_sessionClock.elapsed()/1000 + qMax<qint64>(1, now.secsTo(deadline)));
+                        if (status == "Extended" && !m_extended) {
+                            m_extended = true;
+                            emit extensionGranted();
+                        } else {
+                            emit timerResumed();
+                        }
                         reply->deleteLater();
                         return;
                     }

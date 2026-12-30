@@ -85,6 +85,7 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
                     ? checklist.ForRoster(s.Id, s.EvidenceRevision, s.StartTime, s.IntegrityHistoryJson, s.EvidenceManifestJson)
                     : null,
                 IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
+                CheckInMethod = CheckInAccess.MethodForReport(s.AdmissionId, s.PreviousAdmissionIds),
                 IdentityVerificationSkipped = s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"),
                 LateAnswerCount = LateAnswerReview.PendingCount(s.LateAnswersJson),
                 PendingObservationCount = s.Violations.Count(v => v.ReviewDecision == "Pending" ||

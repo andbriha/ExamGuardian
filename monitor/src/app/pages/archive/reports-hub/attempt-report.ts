@@ -1,6 +1,13 @@
 import { ExamSessionDto } from '../../../services/session.service';
 
-export function verdictLabel(verdict?: string): string { return ({WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',InterruptionUnresolved:'Interruption unresolved at deadline',EnvironmentOverrideActive:'Environment override active at start',EnvironmentOverrideGranted:'Environment override granted',EnvironmentOverrideRevoked:'Environment override revoked',LateEvidenceReceived:'Late evidence received after verdict',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Awaiting verdict',Accepted:'Reviewed: accepted',Rejected:'Integrity not confirmed',Inconclusive:'Insufficient evidence'} as Record<string,string>)[verdict || 'UnderReview'] || 'Awaiting verdict'; }
+export function verdictLabel(verdict?: string): string { return ({ManualCheckInApproved:'Manual check-in approved',GroupTimeExtended:'Group time extended',WrittenGraded:'Written responses graded',Resumed:'Attempt reopened',ResumeRequested:'Continuation requested',ResumeApproved:'Continuation approved',InterruptionUnresolved:'Interruption unresolved at deadline',EnvironmentOverrideActive:'Environment override active at start',EnvironmentOverrideGranted:'Environment override granted',EnvironmentOverrideRevoked:'Environment override revoked',LateEvidenceReceived:'Late evidence received after verdict',AccessClosed:'Access closed',Retake:'Failed · access closed',UnderReview:'Awaiting verdict',Accepted:'Reviewed: accepted',Rejected:'Integrity not confirmed',Inconclusive:'Insufficient evidence'} as Record<string,string>)[verdict || 'UnderReview'] || 'Awaiting verdict'; }
+
+export function checkInLabel(s: Pick<ExamSessionDto, 'checkInMethod' | 'identityVerificationSkipped'>): string {
+  if (s.identityVerificationSkipped || s.checkInMethod === 'Development') return 'DEV: skipped, test attempt';
+  if (s.checkInMethod === 'ManualExaminerReview') return 'Manual examiner review';
+  if (s.checkInMethod === 'Automatic') return 'Automatic identity check';
+  return 'Check-in method unavailable';
+}
 
 export function printAttempt(s: ExamSessionDto): boolean {
   if (!s.isFinished) return false;
@@ -39,7 +46,7 @@ export function printAttempt(s: ExamSessionDto): boolean {
     status,
     statusText,
     durationSec,
-    identityVerificationSkipped: s.identityVerificationSkipped,
+    checkIn: checkInLabel(s),
     integrityVerdict: s.integrityVerdict,
     acceptedWithGap: s.acceptedWithGap,
     integrityNotes: s.integrityNotes,
@@ -95,7 +102,7 @@ export function printAttempt(s: ExamSessionDto): boolean {
               ${report.violationsCount ?? 0} recorded
             </span>
           </div>
-          <div class="row"><span class="label">Identity verification:</span><span>${report.identityVerificationSkipped ? "DEV: skipped, test attempt" : "Standard admission"}</span></div>
+          <div class="row"><span class="label">Identity verification:</span><span>${report.checkIn}</span></div>
           <div class="row"><span class="label">Proctoring verdict:</span><span>${escapeHtml(report.integrityVerdict === 'Accepted' && (report.acceptedWithGap || !['Delivered', 'Expired'].includes(report.evidenceStatus)) ? 'Reviewed: accepted (recording gap documented)' : verdictLabel(report.integrityVerdict))}</span></div>
           <div class="row"><span class="label">Verdict rationale:</span><span>${escapeHtml(report.integrityNotes || 'No verdict provided yet')}</span></div>
           <div class="row"><span class="label">Evidence delivery:</span><span>${escapeHtml(report.evidenceStatus || 'Unknown')}</span></div>

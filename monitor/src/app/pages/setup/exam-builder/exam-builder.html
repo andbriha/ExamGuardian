@@ -1,6 +1,6 @@
 <div class="builder-wrap">
   <h2>{{ editingExamId ? 'Edit exam #' + editingExamId : 'Create exam' }}</h2>
-  <p>{{ editingExamId ? 'Update schedule, rules or questions before any student starts an attempt.' : 'Select a group, set the time and add questions. Students will see the schedule before the exam starts.' }}</p>
+  <p>{{ editingExamId ? 'Update schedule, rules or questions before any student starts an attempt.' : 'Select a group, set the time and add questions. Students see this exam only after you publish it.' }}</p>
   @if (loadingExam) {
     <div class="surface card"><p role="status">Loading exam details…</p></div>
   }
@@ -10,6 +10,16 @@
       <div style="margin-top: 10px;">
         <button type="button" class="action" [disabled]="duplicating" (click)="duplicateCurrentExam()">
           {{ duplicating ? 'Duplicating…' : 'Duplicate into editable copy' }}
+        </button>
+      </div>
+    </div>
+  }
+  @if (staleConflict) {
+    <div class="msg error" role="alert">
+      <strong>Newer version saved elsewhere:</strong> Another tab or reviewer updated this exam. Reload the latest version before saving again.
+      <div style="margin-top: 10px;">
+        <button type="button" class="secondary" [disabled]="loadingExam" (click)="reloadLatest()">
+          Reload latest version
         </button>
       </div>
     </div>
@@ -63,7 +73,7 @@
           <small role="alert">Enter a whole number from 0 to 180.</small>
         }
       </div>
-      <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup" (ngModelChange)="approvedStudents = []"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
+      <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup" (ngModelChange)="changeParticipantGroup()"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
       <div class="input-group"><label for="exam-maxAttempts">Allowed attempts</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
       <div class="input-group"><label for="exam-passingScore">Passing score out of 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
       <h3 class="input-group full">Exam rules</h3>
@@ -90,7 +100,12 @@
           <button type="button" class="secondary" (click)="loadEyewearRoster()" [disabled]="eyewearLoading">
             {{ eyewearLoading ? 'Loading students…' : 'Approve corrective glasses' }}
           </button>
-          @if (eyewearError) { <small role="alert">Could not load students. Try again before creating the exam.</small> }
+          @if (eyewearError) { <small role="alert">Could not verify the full student list. Retry to restore existing glasses permissions before saving.</small> }
+          @if (missingGlassesCount > 0) {
+            <button type="button" class="secondary" (click)="dismissMissingGlasses()">
+              Remove {{ missingGlassesCount }} unavailable student(s) from glasses list
+            </button>
+          }
         }
       </div>
       <div class="input-group full">
@@ -214,10 +229,10 @@
     <small>Audio can be replayed. Allow up to 12 MiB of converted audio per exam. Headphones help prevent speech alerts.</small>
   </section>
   @if (errorMsg) {
-    <div class="msg error">{{ errorMsg }}</div>
+    <div class="msg error" role="alert">{{ errorMsg }}</div>
   }
   @if (successMsg) {
-    <div class="msg success">{{ successMsg }}</div>
+    <div class="msg success" role="status">{{ successMsg }}</div>
   }
 
   <div class="actions-footer surface">
@@ -226,13 +241,16 @@
       <span class="stat-badge total-points">{{ getTotalPoints() }} points</span>
     </div>
     
-    <button class="action"
-            (click)="createExam()" 
+    <button class="secondary" type="button" (click)="createExam(true)" [disabled]="saving || !isValid()">
+      Save as draft
+    </button>
+    <button class="action" type="button"
+            (click)="createExam(false)"
             [disabled]="saving || !isValid()">
       @if (saving) {
         Saving…
       } @else {
-        {{ editingExamId ? 'Save exam changes' : 'Save scheduled exam' }}
+        Publish scheduled exam
       }
     </button>
   </div>

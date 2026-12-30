@@ -3,6 +3,13 @@ namespace DataAccessLayer.Entities;
 public class AdmissionRequest
 {
     public int Id { get; set; }
+    public int ExamPolicyVersion { get; set; }
+    public DateTime? LivePhotoViewedAtUtc { get; set; }
+    public DateTime? ReferencePhotoViewedAtUtc { get; set; }
+    public string? VerificationBasis { get; set; }
+    public string? ReferenceDigest { get; set; }
+    public string? OpenChallenge { get; set; }
+    public DateTime? ChallengeAtUtc { get; set; }
     public int ExamId { get; set; }
     public Guid StudentId { get; set; }
     public string AuthSessionId { get; set; } = "";

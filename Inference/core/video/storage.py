@@ -34,10 +34,11 @@ class FrameStorage:
         self._evidence = None
 
     @staticmethod
-    def read_reference(reference_id):
+    def read_reference(reference_id, now=None):
         root = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images"))
         path = root / "references" / ((reference_id or "missing") + ".jpg")
-        return path.read_bytes() if path.is_file() else None
+        from core.verification.challenges import read_session_reference
+        return read_session_reference(reference_id, path, now=now)
 
     def save_preview(self, session_id):
         preview = encode_preview(self._image)

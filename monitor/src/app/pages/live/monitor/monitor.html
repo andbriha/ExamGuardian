@@ -35,6 +35,17 @@
     </div>
   </section>
 }
+@if (extensionResult; as result) {
+  <details class="surface group-extend-panel">
+    <summary>+{{ result.addedMinutes }} min · {{ result.updatedSessions }} extended · {{ result.skippedSessions.length }} skipped</summary>
+    @for (row of result.affectedSessions; track row.sessionId) {
+      <p>{{ sessionName(row.sessionId) }} · New deadline {{ row.newDeadlineUtc | date:'short' }}</p>
+    }
+    @for (row of result.skippedSessions; track row.sessionId) {
+      <p>{{ sessionName(row.sessionId) }} · {{ row.reason === 'AlreadySubmitted' ? 'Already submitted' : 'Deadline passed' }}</p>
+    }
+  </details>
+}
 <nav class="filters" aria-label="Filter attempts">
   @for (filter of filters; track filter.key) {
     <button [attr.aria-pressed]="!showQueue && sessionFilter === filter.key"
@@ -50,14 +61,14 @@
     <div class="checkin-header">
       <div>
         <strong>Check-in requests waiting ({{ pendingAdmissions.length }})</strong>
-        <small>Students whose automated camera verification failed. Compare their live prompt photo with their enrolled profile before approving entry.</small>
+        <small>Students whose automated camera verification failed. Check the prompt and use an independent identity reference before approving entry.</small>
       </div>
     </div>
     <ul class="checkin-list">
       @for (req of pendingAdmissions; track req.id) {
         <li>
           <div>
-            <strong>{{ req.studentName }}</strong> ({{ req.studentLogin }}) · Code <code>{{ req.verificationCode }}</code>
+            <strong>{{ req.studentName }}</strong> ({{ req.studentLogin }}) · @if (req.openingReview) { Opening photo review } @else { Code <code>{{ req.verificationCode }}</code> }
             <br /><small>Requested {{ req.submittedAtUtc | date:'HH:mm:ss' }}@if (req.failureReason) { · {{ req.failureReason }} }</small>
           </div>
           <button type="button" class="action" (click)="reviewAdmission(req)">
@@ -68,36 +79,59 @@
     </ul>
     @if (activeAdmission; as req) {
       <div class="checkin-review">
-        <p><strong>Prompt shown to student:</strong> {{ req.promptText }}</p>
+        @if (req.openingReview) {
+          <p>Compare the new photo with the reference you reviewed before opening. An unavailable or uncertain automatic check does not imply misconduct.</p>
+        } @else {
+          <p><strong>Prompt shown to student:</strong> {{ req.promptText }}</p>
+        }
         @if (req.studentNote) { <p><strong>Student note:</strong> {{ req.studentNote }}</p> }
-        @if (admissionError) { <p role="alert">{{ admissionError }}</p> }
+        @if (admissionError) {
+          <p role="alert">{{ admissionError }}</p>
+          <button class="secondary" (click)="reloadAdmission(req)">Retry loading photos</button>
+        }
+        @if (admissionRefMissing) {
+          <p class="ref-warning">No enrolled photo. Both images come from the student. Verify identity independently under your course rules.</p>
+        }
         <div class="checkin-photos">
           <figure>
-            <figcaption>Enrolled reference photo</figcaption>
+            <figcaption>{{ req.openingReview ? 'Previously reviewed reference' : admissionRefMissing ? 'Front-facing camera photo' : 'Enrolled reference photo' }}</figcaption>
             @if (admissionRefPhotoUrl) {
-              <img [src]="admissionRefPhotoUrl" alt="Enrolled student reference" />
-            } @else if (admissionRefMissing) {
-              <p class="ref-warning">No reference photo enrolled — verify the student ID card in the live photo.</p>
+              <img [src]="admissionRefPhotoUrl" alt="Comparison photo" (load)="admissionReferenceLoaded = true"
+                   (error)="admissionReferenceLoaded = false; admissionError = 'Cannot display comparison photo.'" />
             } @else {
               <p>Loading reference photo…</p>
             }
           </figure>
           <figure>
-            <figcaption>Live check-in capture</figcaption>
+            <figcaption>{{ req.openingReview ? 'Photo taken at opening' : 'Live check-in capture' }}</figcaption>
             @if (admissionLivePhotoUrl) {
-              <img [src]="admissionLivePhotoUrl" alt="Student live check-in photo" />
+              <img [src]="admissionLivePhotoUrl" alt="Student live check-in photo" (load)="admissionLiveLoaded = true"
+                   (error)="admissionLiveLoaded = false; admissionError = 'Cannot display prompt photo.'" />
             } @else {
               <p>Loading check-in photo…</p>
             }
           </figure>
         </div>
         <label class="checkin-note-field">
-          Verification note (required)
+          How did you verify identity?
+          <select [(ngModel)]="admissionBasis" [disabled]="admissionSaving">
+            <option value="">Choose before approving</option>
+            @if (req.openingReview) {
+              <option value="ReviewedReference">I compared both photos and verified the same student</option>
+            } @else {
+            @if (!admissionRefMissing) { <option value="Profile">Enrolled profile photo</option> }
+            <option value="KnownStudent">I know this student</option>
+            <option value="IndependentCheck">Independent course check</option>
+            }
+          </select>
+        </label>
+        <label class="checkin-note-field">
+          Verification note (shared with student)
           <input type="text" [(ngModel)]="admissionNotes" maxlength="1000" [disabled]="admissionSaving"
-                 placeholder="e.g. Face and student ID verified; glasses glare caused AI rejection" />
+                 placeholder="e.g. Recognized student and confirmed the requested gesture" />
         </label>
         <div class="actions">
-          <button type="button" class="action" [disabled]="admissionSaving || !admissionNotes.trim()" (click)="decideAdmission(true)">
+          <button type="button" class="action" [disabled]="admissionSaving || !admissionNotes.trim() || !canApprove" (click)="decideAdmission(true)">
             {{ admissionSaving ? 'Saving…' : 'Approve check-in' }}
           </button>
           <button type="button" class="stop-attempt" [disabled]="admissionSaving || !admissionNotes.trim()" (click)="decideAdmission(false)">
@@ -136,7 +170,7 @@
       </header>
       @if (outsideFilter) { <small>Still viewing #{{ session.sessionId }} outside the filtered list.</small> }
       @if (switchMessage) { <p role="status">{{ switchMessage }}</p> }
-      @if (savedMessage) { <p role="status">{{ savedMessage }}</p> }
+      @if (savedMessage) { <p role="status" aria-live="polite">{{ savedMessage }}</p> }
       @if (session.extensionUntil) {
         <app-extension-decision [student]="session" [unavailable]="!!rosterError" (changed)="reloadAfterDecision()" />
       }

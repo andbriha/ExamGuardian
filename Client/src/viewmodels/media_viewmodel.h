@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVideoSink>
 #include "media_validator.h"
+#include "setup_hardware_probe.h"
 #include "ml_api_client.h"
 #include "core_api_client.h"
 #include "exams/manual_admission_client.h"
@@ -12,7 +13,9 @@
 
 class MediaViewModel : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject* setupProbe READ setupProbe CONSTANT)
 public:
+    QObject *setupProbe() { return &m_probe; }
     explicit MediaViewModel(QObject *parent = nullptr);
 
     Q_INVOKABLE bool isVirtualCamera(const QString &cameraName);
@@ -29,7 +32,7 @@ public:
     }
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
-    Q_INVOKABLE void prepareManualCheckIn();
+    Q_INVOKABLE void prepareManualCheckIn(int version);
     Q_INVOKABLE void submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote);
     Q_INVOKABLE void cancelManualCheckIn();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
@@ -80,6 +83,7 @@ signals:
     void verificationError(const QString &message);
     void admissionReceived(const QString &token);
     void verificationAudioStatus(const QString &message);
+    void examUpdated();
     void manualCheckInPrepared(int requestId, const QString &promptText, const QString &code);
     void manualCheckInPending(int requestId);
     void manualCheckInWaitingRoom(const QString &reviewerNotes);
@@ -94,6 +98,7 @@ private:
     int m_deskCostMs = 0;
     QElapsedTimer m_lastDeskFrame;
     ExamAudioSession m_audio;
+    SetupHardwareProbe m_probe;
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;

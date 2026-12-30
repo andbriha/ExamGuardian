@@ -69,6 +69,10 @@ Page {
     SetupCheckDialog {
         id: setupCheck
         objectName: "setupCheckDialog"
+        checkScreen: page.chosenExam ? page.chosenExam.recordScreen === true : true
+        needsDesk: page.needsDesk
+        deskReady: cameraCheck.checkedDeskId !== ""
+        onCheckPair: cameraCheck.open()
         environmentOverrides: page.chosenExam?.environmentOverrides || []
         isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
     }

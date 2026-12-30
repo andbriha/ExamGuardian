@@ -79,7 +79,7 @@ If you allow the scratchpad, ask students to check their exam listing for the no
 
 Notes are visible when screen recording is enabled. They stay in memory and disappear when the attempt ends or the app closes, even if the teacher later approves a restart. The scratchpad does not change the rules for paper, phones or head movements. A student may look down because they are tired. Review the surrounding recording before deciding what happened.
 
-The attempt captures the exam definition and policy at start. On **Exams**, you can select **Edit** to adjust the schedule, rules, eyewear approvals or questions (keeping attached listening audio intact) until the first student starts an attempt. Once an attempt exists, editing locks automatically (`409 Conflict`); select **Duplicate** to clone the full exam (including all questions and listening audio) into a fresh editable draft for a retake or second cohort.
+The attempt captures the exam definition and policy at start. When creating or editing an exam, use **Save as draft** to keep the sitting hidden from students while you refine questions, rules or eyewear approvals, and select **Publish scheduled exam** when ready. On **Exams**, you can select **Edit** to adjust the schedule, rules, eyewear approvals or questions (keeping attached listening audio intact) until the first student starts an attempt; if another tab saves changes first, the editor warns you to reload the latest version instead of overwriting it. Once an attempt exists, editing locks automatically (`409 Conflict`); select **Duplicate** to clone the full exam (including all questions and listening audio) into a fresh hidden draft for a retake or second cohort.
 
 **Ready to continue:** the student can see the assigned exam at the intended time, and the policy matches the instructions given to participants.
 
@@ -146,11 +146,12 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 ### Start the exam
 
 1. Launch the native client and select the application origin. Use HTTPS for production.
-2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
-3. Close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
-4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
-6. At the scheduled start, face the camera for a fresh identity check. The exam opens automatically after admission. Restarting the app in the waiting room or losing confirmed presence for more than 35 seconds requires verification again. The deadline stays fixed.
+2. Sign in and optionally select **Check my setup** before exam day to rehearse your computer environment, webcam framing and lighting, live microphone speech level (filtering out steady background noise), local screen capture (when screen recording is enabled) and a three-upload server connection test without recording video or consuming an attempt.
+3. Review the recording/privacy information, agree to the policy, close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
+4. The client lists published upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
+5. If automatic verification fails repeatedly or the AI service is unavailable, select **Face camera &amp; request examiner check-in**. The app captures a front-facing photo, then a second photo with the requested gesture or code. Keep identity documents out of view. Wait for the examiner in the same window.
+6. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
+7. Face the camera again when the exam opens. An automatic check-in needs a fresh match. If the examiner approved you early, the system compares a new photo with the reference they reviewed. If the match is uncertain or the service is busy, wait for the examiner to compare the photos. The app opens the questions once admission is complete. Restarting the app in the waiting room requires a new check. Automatic verification also expires after 35 seconds without confirmed presence.
 
 **If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
@@ -166,11 +167,21 @@ Open **Live monitoring → Monitor sessions**. The roster updates every eight se
 
 | What you need to know | Where to look |
 | --- | --- |
-| Is someone waiting for me? | **Requests** shows manual check-in requests (when automated verification fails), restart requests and **Lenient** extra time requests. For manual check-ins, compare the live prompt photo side-by-side against the enrolled student photo and record a verification note before approving or denying entry. |
+| Is someone waiting for me? | **Requests** shows manual check-in requests (when automated verification fails), restart requests and **Lenient** extra time requests. For manual check-ins, inspect both re-encoded JPEG photos side-by-side (the live prompt capture and either the enrolled profile photo or — when no profile photo exists — the student's clean front-facing camera frame), select how you verified identity (**Enrolled profile photo**, **I know this student**, or **Independent course check**) and record a written note before approving or denying entry. |
 | Has someone lost contact? | **Connection** lists active attempts awaiting reconnection or without recent contact. Check **Device status** for camera, audio and identity checks. A gap alone cannot tell you why contact stopped. |
 | What needs checking? | **Evidence to review** includes open observations, late answers, required recording checks and clips still being analyzed. **Check uploads** covers partial or unknown delivery and finished attempts awaiting upload. |
 | Whose work still needs a decision? | **Marks &amp; decisions** shows finished attempts awaiting written marks or a final verdict. Open **Grade work** or **Review attempt**. The same safeguards apply in **Reports**. |
-| Did a campus Wi-Fi or power outage affect the group? | Select **+ Extend group time** in the monitor header to add **1–30 minutes** (with an audited reason) to every unfinished active attempt. Running student clients sync the updated countdown automatically on their next heartbeat. |
+| Did a campus outage affect the group? | Select **+ Extend group time**, add 1 to 30 minutes and explain why. This affects active attempts only. A connected app updates on the next heartbeat. An offline app can resume if time remains on the server when it reconnects. |
+
+### When a student needs help at opening
+
+Open **Requests** and look for **Opening photo review**. Compare the opening photo with the previously reviewed reference. The student does not need to repeat the gesture. Confirm only if you recognize the same person. Otherwise follow your course's independent verification procedure. Write a short explanation the student can read. A referral can happen during an outage and carries no misconduct verdict.
+
+The attempt and its printable report show **Manual examiner review** even if the automatic comparison succeeded at opening. When editing exam rules, wait for existing glasses permissions to load. If the list is incomplete, retry before saving. Changing the participant group clears the previous group's exceptions.
+
+### When connectivity returns after the countdown
+
+The app locks answers at zero. After five minutes it pauses recording while waiting for Core. If Core confirms a later deadline, the client continues the attempt and resumes capture. Review the timestamped gap with the student's activity log. A gap can leave delivery marked **Partial** even if all recorded clips arrived.
 
 One attempt can appear in several filters. Search by name or exact attempt number, such as **#5**. **Next** moves through the matching list. If a decision removes the student from a filter, the player stays on that attempt until you choose another.
 

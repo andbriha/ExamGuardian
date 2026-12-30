@@ -22,11 +22,12 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
     public async Task<ExamSessionDto> StartSessionAsync(StartSessionDto dto)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
-        var lockName = $"attempt:{dto.StudentId}:{dto.ExamId}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(2,hashtext({lockName}))");
+        await CheckInAccess.LockAsync(db, dto.ExamId, dto.StudentId);
         var student = await db.Users.FindAsync(dto.StudentId) ?? throw new KeyNotFoundException("Student not found.");
         var exam = await db.Exams.Include(e => e.Questions).ThenInclude(q => q.Options).FirstOrDefaultAsync(e => e.Id == dto.ExamId)
             ?? throw new KeyNotFoundException("Exam not found.");
+        if (exam.IsDraft) throw new KeyNotFoundException();
+        if ((dto.ExpectedPolicyVersion ?? 1) != exam.PolicyVersion) throw new ExamUpdatedException(exam.PolicyVersion);
         if (student.Role != SystemRoles.Student) throw new InvalidOperationException("Student access required.");
         if (student.AnonymizedAt is not null) throw new InvalidOperationException("This account has been anonymized.");
         if (dto.ConsentAccepted == false)
@@ -78,7 +79,10 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         {
             manualRequest = await db.AdmissionRequests
                 .SingleOrDefaultAsync(r => r.AdmissionId == admissionId && r.StudentId == dto.StudentId && r.ExamId == dto.ExamId);
-            if (manualRequest is null || manualRequest.Status != "Approved"
+            if (manualRequest is null || manualRequest.Status != "ApprovedReady"
+                || manualRequest.ExamPolicyVersion != exam.PolicyVersion
+                || manualRequest.ReviewedBy != exam.CreatorId
+                || !await CheckInAccess.IsCurrentAsync(db, manualRequest, exam.CreatorId, now)
                 || manualRequest.AuthSessionId != dto.LoginSession
                 || manualRequest.ConsumedAtUtc is not null
                 || manualRequest.ExpiresAtUtc <= now)
@@ -99,7 +103,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             {
                 session.ConsentAcceptedAtUtc = now;
                 session.ConsentPolicyVersion = consentPolicyVersion;
-                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!);
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!, manualRequest != null);
             }
             if (activeOverride is not null)
             {
@@ -131,7 +135,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             {
                 session.ConsentAcceptedAtUtc = now;
                 session.ConsentPolicyVersion = consentPolicyVersion;
-                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!);
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!, manualRequest != null);
             }
         }
         session.LastSeenAt = now;
@@ -142,9 +146,11 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         session.ActiveClientId = Guid.NewGuid().ToString("N");
         session.EvidenceClientId ??= Guid.NewGuid().ToString("N");
         // Once bypassed, a resumed attempt remains marked even after a normal verification.
-        if (dto.AdmissionId?.StartsWith("dev_") == true) session.AdmissionId = dto.AdmissionId;
-        else if (manualRequest is not null && session.AdmissionId?.StartsWith("dev_") != true) session.AdmissionId = admissionId;
-        session.AdmissionId ??= dto.AdmissionId;
+        if (session.AdmissionId != admissionId && session.AdmissionId?.StartsWith("dev_") != true)
+        {
+            if (session.AdmissionId is { } old) session.PreviousAdmissionIds = [.. session.PreviousAdmissionIds, old];
+            session.AdmissionId = admissionId;
+        }
         session.ExamSnapshotJson ??= SessionSnapshot.Create(exam);
         if (!dto.SupportsRecordingOptions && !session.RecordsScreen())
             throw new InvalidOperationException("Update the desktop client before starting an exam with screen recording disabled.");
@@ -152,11 +158,12 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             throw new InvalidOperationException("This exam requires two cameras. Check both cameras before starting.");
         if (manualRequest is not null)
         {
+            manualRequest.Status = "Consumed";
             manualRequest.ConsumedAtUtc = now;
             var history = JsonSerializer.Deserialize<List<object>>(session.IntegrityHistoryJson ?? "[]") ?? new();
             history.Add(new
             {
-                verdict = "ManualCheckInApproved",
+                verdict = "ManualCheckInApproved", checkInMethod = "ManualExaminerReview", manualRequest.VerificationBasis,
                 at = now,
                 reviewerId = manualRequest.ReviewedBy,
                 verificationCode = manualRequest.VerificationCode,
@@ -178,11 +185,13 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         return startedDto;
     }
 
-    private static string BuildConsentSummaryJson(Exam exam, string policyVersion) =>
+    private static string BuildConsentSummaryJson(Exam exam, string policyVersion, bool manual) =>
         JsonSerializer.Serialize(new
         {
             policyVersion,
-            biometricVerification = true,
+            examPolicyVersion = exam.PolicyVersion,
+            checkInMethod = manual ? "ManualExaminerReview" : "Automatic",
+            biometricVerification = !manual,
             faceCameraAndMicrophone = true,
             screenRecording = exam.RecordScreen,
             deskCamera = exam.RequireDeskCamera,
@@ -242,6 +251,10 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         var timedOut = now >= deadline;
         if (dto.DeadlineSubmission && !timedOut) throw new InvalidOperationException("The deadline has not elapsed.");
         if (!dto.DeadlineSubmission && s.ActiveClientId != dto.ClientId) throw new InvalidOperationException("The attempt was resumed in another client.");
+        // A client offline during a group extension can reach its old bell first.
+        // This is only a clock refresh. No answer or grade is changed by this request.
+        if (dto.LocalTimerElapsed && !timedOut && !dto.DeadlineSubmission && s.Status is "InProgress" or "Extended")
+            return s.ToDto(includeWritten: true, forExaminer: false);
         if (ExtraTime.WaitForDecision(s, dto, deadline, now))
         {
             await db.SaveChangesAsync();

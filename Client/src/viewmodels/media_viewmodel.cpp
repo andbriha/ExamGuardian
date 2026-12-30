@@ -67,6 +67,13 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     connect(&m_mlApi,&MlApiClient::admissionReceived,this,[this](const QString &token){
         emit admissionReceived(token);
     });
+    connect(&m_manualAdmission, &ManualAdmissionClient::examUpdated, this, &MediaViewModel::examUpdated);
+    connect(&m_manualAdmission, &ManualAdmissionClient::presenceRequested, this, [this](const QString &challenge) {
+        // calibrationImage rejects frames older than 450 ms. Allow the camera to deliver a new one.
+        QTimer::singleShot(500, this, [this, challenge] {
+            m_manualAdmission.confirm(challenge, m_media.calibrationImage());
+        });
+    });
     connect(&m_manualAdmission, &ManualAdmissionClient::prepared, this, &MediaViewModel::manualCheckInPrepared);
     connect(&m_manualAdmission, &ManualAdmissionClient::pending, this, &MediaViewModel::manualCheckInPending);
     connect(&m_manualAdmission, &ManualAdmissionClient::approvedWaitingRoom, this, &MediaViewModel::manualCheckInWaitingRoom);
@@ -175,9 +182,9 @@ void MediaViewModel::stopVerificationSession() {
     m_mlApi.cancelVerification();
 }
 
-void MediaViewModel::prepareManualCheckIn() {
+void MediaViewModel::prepareManualCheckIn(int version) {
     stopVerificationSession();
-    m_manualAdmission.prepare(m_examId);
+    m_manualAdmission.prepare(m_examId, version, m_media.calibrationImage());
 }
 
 void MediaViewModel::submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote) {

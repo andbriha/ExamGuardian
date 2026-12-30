@@ -10,7 +10,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BusinessLogicLayer.Services.Exams;
 
-public sealed class ExamLockedException(string message) : InvalidOperationException(message);
+public sealed class ExamLockedException(string message, string code = "attempts_exist") : InvalidOperationException(message)
+{
+    public string Code { get; } = code;
+}
 
 public class ExamService : IExamService
 {
@@ -118,6 +121,7 @@ public class ExamService : IExamService
 
         var exam = new Exam
         {
+            IsDraft = dto.IsDraft,
             Title = dto.Title,
             Description = dto.Description,
             LobbyMinutes = dto.LobbyMinutes,
@@ -187,7 +191,7 @@ public class ExamService : IExamService
 
         return new ExamAuthoringDto
         {
-            Id = exam.Id,
+            Id = exam.Id, IsDraft = exam.IsDraft, PolicyVersion = exam.PolicyVersion,
             Title = exam.Title,
             Description = exam.Description,
             ScheduledStartTime = utcStart,
@@ -263,7 +267,12 @@ public class ExamService : IExamService
             ?? throw new KeyNotFoundException($"Exam {id} not found.");
 
         if (await _db.Sessions.AnyAsync(s => s.ExamId == id))
-            throw new ExamLockedException("Exams with started or completed attempts cannot be edited. Duplicate the exam to schedule a new sitting.");
+            throw new ExamLockedException("Exams with started or completed attempts cannot be edited. Duplicate the exam to schedule a new sitting.", "attempts_exist");
+
+        if ((dto.ExpectedPolicyVersion ?? 1) != exam.PolicyVersion)
+            throw new ExamLockedException("Another edit was saved. Reload the exam before editing again.", "exam_updated");
+        exam.PolicyVersion++;
+        exam.IsDraft = dto.IsDraft;
 
         var preservedByQuestion = exam.Questions
             .Where(q => q.Audio is not null && q.AudioHash is not null)
@@ -367,6 +376,7 @@ public class ExamService : IExamService
 
         var clone = new Exam
         {
+            IsDraft = true,
             Title = copyTitle,
             Description = source.Description,
             LobbyMinutes = source.LobbyMinutes,
@@ -421,8 +431,9 @@ public class ExamService : IExamService
         return MapToDto(clone);
     }
 
-    public async Task<ExtendExamTimeResultDto> ExtendActiveSessionsAsync(int examId, Guid reviewerId, int minutes, string reason)
+    public async Task<ExtendExamTimeResultDto> ExtendActiveSessionsAsync(int examId, Guid reviewerId, int minutes, string reason, Guid operationId, string? ip)
     {
+        if (operationId == Guid.Empty) throw new ArgumentException("Provide an operation ID.");
         if (minutes is < 1 or > 30)
             throw new ArgumentException("Time extension must be between 1 and 30 minutes.");
         var trimmedReason = reason?.Trim() ?? "";
@@ -435,8 +446,14 @@ public class ExamService : IExamService
         var exam = await _db.Exams.AsNoTracking().FirstOrDefaultAsync(e => e.Id == examId)
             ?? throw new KeyNotFoundException($"Exam {examId} not found.");
 
-        var now = DateTime.UtcNow;
-        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        var prior = await _db.ExamTimeExtensions.SingleOrDefaultAsync(x => x.ExamId == examId && x.OperationId == operationId);
+        if (prior != null)
+        {
+            if (prior.ReviewerId != reviewerId || prior.Minutes != minutes || prior.Reason != trimmedReason)
+                throw new ExamLockedException("This extension was already applied with different details.");
+            return JsonSerializer.Deserialize<ExtendExamTimeResultDto>(prior.ResultJson)!;
+        }
+        if (exam.IsDraft) throw new ExamLockedException("Publish this exam before extending it.");
 
         var candidateIds = await _db.Sessions.AsNoTracking()
             .Where(s => s.ExamId == examId && !s.IsFinished)
@@ -447,10 +464,11 @@ public class ExamService : IExamService
         foreach (var sid in candidateIds)
             await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1, {sid})");
 
-        var sessions = candidateIds.Count == 0
-            ? new List<ExamSession>()
-            : await _db.Sessions
-                .Where(s => candidateIds.Contains(s.Id) && !s.IsFinished)
+        var now = DateTime.UtcNow;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        var skipped = new List<SkippedSession>();
+        var sessions = await _db.Sessions
+                .Where(s => s.ExamId == examId)
                 .OrderBy(s => s.Id)
                 .ToListAsync();
 
@@ -458,7 +476,11 @@ public class ExamService : IExamService
         foreach (var s in sessions)
         {
             var currentDeadline = s.DeadlineUtc ?? s.StartTime.AddMinutes(exam.DurationMinutes);
-            if (currentDeadline <= now) continue;
+            if (s.IsFinished || currentDeadline <= now)
+            {
+                skipped.Add(new(s.Id, s.IsFinished ? "AlreadySubmitted" : "DeadlineAlreadyElapsed"));
+                continue;
+            }
 
             var newDeadline = currentDeadline.AddMinutes(minutes);
             s.DeadlineUtc = newDeadline;
@@ -481,26 +503,44 @@ public class ExamService : IExamService
             affected.Add(new ExtendedSessionAudit(s.Id, s.StudentId, newDeadline));
         }
 
-        if (affected.Count > 0)
-            await _db.SaveChangesAsync();
-
-        await tx.CommitAsync();
-        return new ExtendExamTimeResultDto
+        var result = new ExtendExamTimeResultDto
         {
             ExamId = examId,
             AddedMinutes = minutes,
             UpdatedSessions = affected.Count,
-            AffectedSessions = affected
+            AffectedSessions = affected,
+            SkippedSessions = skipped
         };
+        _db.ExamTimeExtensions.Add(new()
+        {
+            ExamId = examId, OperationId = operationId, ReviewerId = reviewerId,
+            Minutes = minutes, Reason = trimmedReason, AppliedAtUtc = now,
+            ResultJson = JsonSerializer.Serialize(result)
+        });
+        foreach (var item in affected.DefaultIfEmpty())
+            _db.DataAccessLogs.Add(new()
+            {
+                OccurredAtUtc = now, ActorUserId = reviewerId, ActorRole = "Examiner",
+                SubjectStudentId = item?.StudentId, SessionId = item?.SessionId,
+                Action = "ExamGroupExtended", Resource = $"exam:{examId};+{minutes}m;operation:{operationId}", IpAddress = ip
+            });
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return result;
     }
 
     public async Task DeleteAsync(int id)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(3, {id})");
+        if (await _db.Sessions.AnyAsync(s => s.ExamId == id))
+            throw new ExamLockedException("Exams with existing attempts cannot be deleted.");
         var repo = (IExamRepository)_unitOfWork.Repository<Exam>();
         var exam = await repo.GetByIdAsync(id) ?? throw new KeyNotFoundException($"Exam {id} not found.");
 
         repo.Delete(exam);
         await _unitOfWork.CompleteAsync();
+        await tx.CommitAsync();
     }
 
     public async Task<IEnumerable<ExamDto>> GetAvailableAsync(Guid userId, bool forStudent)
@@ -561,7 +601,7 @@ public class ExamService : IExamService
 
     private ExamDto MapToDto(Exam e) => new()
     {
-        Id = e.Id,
+        Id = e.Id, IsDraft = e.IsDraft, PolicyVersion = e.PolicyVersion,
         Title = e.Title,
         Description = e.Description,
         LobbyMinutes = e.LobbyMinutes,

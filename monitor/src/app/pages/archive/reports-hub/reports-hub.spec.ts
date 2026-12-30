@@ -226,9 +226,11 @@ describe('Teacher review workflow', () => {
     const attempt = {id: 19, examTitle: 'A & B', studentName: '<Anna>', isFinished: false} as ExamSessionDto;
     component.downloadReport(attempt);
     expect(popup).not.toHaveBeenCalled();
-    component.downloadReport({...attempt, isFinished: true});
+    component.downloadReport({...attempt, isFinished: true, checkInMethod: 'ManualExaminerReview'});
     const html = write.calls.mostRecent().args[0];
     expect(html).toContain('#OPS-19');
+    expect(html).toContain('Manual examiner review');
+    expect(html).not.toContain('Automatic identity check');
     expect(html).toContain('A &amp; B');
     expect(html).toContain('&lt;Anna&gt;');
   });

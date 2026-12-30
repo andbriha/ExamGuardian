@@ -1,4 +1,5 @@
 from functools import lru_cache
+from contextlib import asynccontextmanager
 from fastapi import Depends
 from api.auth import get_current_user
 from models.liveness_analyzer import LivenessAnalyzer
@@ -57,9 +58,14 @@ _audio_active = set()
 
 
 async def verification_slot(user: dict = Depends(get_current_user)):
-    # A retry or a second client must not occupy multiple positions in the same queue.
+    async with identity_slot(user["id"]):
+        yield
+
+
+@asynccontextmanager
+async def identity_slot(student: str):
+    # Share the bounded queue with manual waiting-room confirmations.
     gate = _gates["verification"]
-    student = user["id"]
     if student in _verifying:
         raise gate.overloaded()
     _verifying.add(student)

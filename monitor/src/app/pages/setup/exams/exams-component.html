@@ -85,7 +85,7 @@
           }
         </div>
         <span class="badge" [ngClass]="exam.status">{{
-          exam.status === 'active'
+          exam.status === 'draft' ? 'Draft' : exam.status === 'active'
             ? 'Active'
             : exam.status === 'upcoming'
               ? 'Scheduled'
@@ -107,11 +107,13 @@
           >
             Duplicate
           </button>
+          @if (exam.status !== 'draft') {
           <a
             [routerLink]="['/monitor', exam.id]"
             [attr.aria-label]="'View sessions for ' + exam.title"
             >Sessions <svg aria-hidden="true"><use href="ui.svg#arrow" /></svg
           ></a>
+          }
           <button
             (click)="deleteExam(exam.id)"
             title="Delete exam"

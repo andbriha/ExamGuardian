@@ -44,21 +44,59 @@ export class ExamBuilderComponent implements OnInit {
   eyewearRoster?: StudentDto[];
   eyewearLoading = false;
   eyewearError = false;
+  missingGlassesCount = 0;
   approvedStudents: StudentDto[] = [];
+  private loadedEyewearRoster?: StudentDto[];
+  private unresolvedGlassesIds: string[] = [];
+  private rosterGeneration = 0;
+  private authoringGeneration = 0;
+
+  changeParticipantGroup() {
+    this.approvedStudents = [];
+    this.unresolvedGlassesIds = [];
+    this.missingGlassesCount = 0;
+    this.loadedEyewearRoster = undefined;
+  }
+
+  dismissMissingGlasses() {
+    if (!this.loadedEyewearRoster || !this.missingGlassesCount) return;
+    this.eyewearRoster = this.loadedEyewearRoster;
+    this.unresolvedGlassesIds = [];
+    this.missingGlassesCount = 0;
+    this.eyewearError = false;
+    this.cdr.markForCheck();
+  }
 
   loadEyewearRoster() {
     if (this.eyewearLoading || this.eyewearRoster) return;
+    const generation = ++this.rosterGeneration;
     this.eyewearLoading = true;
     this.eyewearError = false;
     this.students.getAll().subscribe({
       next: students => {
-        this.eyewearRoster = students;
+        if (generation !== this.rosterGeneration) return;
+        this.loadedEyewearRoster = students;
+        const ids = new Set(this.unresolvedGlassesIds);
+        const approved = students.filter(student => ids.has(student.id));
+        if (approved.length !== ids.size) {
+          this.approvedStudents = approved;
+          this.missingGlassesCount = ids.size - approved.length;
+          this.eyewearError = true;
+        } else {
+          this.approvedStudents = approved;
+          this.unresolvedGlassesIds = [];
+          this.missingGlassesCount = 0;
+          this.eyewearRoster = students;
+        }
         this.eyewearLoading = false;
         this.cdr.markForCheck();
       },
       error: () => {
+        if (generation !== this.rosterGeneration) return;
         this.eyewearLoading = false;
         this.eyewearError = true;
+        this.missingGlassesCount = 0;
+        this.loadedEyewearRoster = undefined;
         this.cdr.markForCheck();
       }
     });
@@ -72,9 +110,11 @@ export class ExamBuilderComponent implements OnInit {
 
   groups: string[] = [];
   groupsError = false;
+  private policyVersion = 1;
   editingExamId: number | null = null;
   loadingExam = false;
   lockedByAttempts = false;
+  staleConflict = false;
   duplicating = false;
 
   ngOnInit() {
@@ -85,18 +125,30 @@ export class ExamBuilderComponent implements OnInit {
     const rawId = this.route?.snapshot?.paramMap?.get('id');
     const parsedId = rawId ? Number(rawId) : NaN;
     if (Number.isInteger(parsedId) && parsedId > 0) {
-      this.loadForEditing(parsedId);
+      const savedMessage = typeof history !== 'undefined' && typeof history.state?.savedMessage === 'string'
+        ? history.state.savedMessage
+        : '';
+      this.loadForEditing(parsedId, savedMessage);
     }
   }
 
-  loadForEditing(id: number) {
+  loadForEditing(id: number, preservedSuccessMsg = '') {
+    const generation = ++this.authoringGeneration;
+    this.rosterGeneration++;
+    this.eyewearLoading = this.eyewearError = false;
+    this.missingGlassesCount = 0;
+    this.eyewearRoster = undefined;
+    this.loadedEyewearRoster = undefined;
     this.editingExamId = id;
     this.loadingExam = true;
+    this.staleConflict = false;
     this.errorMsg = '';
-    this.successMsg = '';
+    this.successMsg = preservedSuccessMsg;
     this.examService.getAuthoring(id).subscribe({
       next: (data: ExamAuthoringDto) => {
+        if (generation !== this.authoringGeneration) return;
         this.loadingExam = false;
+        this.policyVersion = data.policyVersion ?? 1;
         this.lockedByAttempts = data.hasAttempts;
         this.exam = {
           title: data.title,
@@ -127,28 +179,24 @@ export class ExamBuilderComponent implements OnInit {
           ? data.questions.map(authoringQuestion)
           : [createQuestion()];
         this.approvedStudents = [];
-        if (data.glassesStudentIds?.length) {
-          this.students.getAll().subscribe({
-            next: roster => {
-              this.eyewearRoster = roster;
-              const set = new Set(data.glassesStudentIds);
-              this.approvedStudents = roster.filter(s => set.has(s.id));
-              this.cdr.markForCheck();
-            },
-            error: () => {
-              this.eyewearError = true;
-              this.cdr.markForCheck();
-            }
-          });
-        }
+        this.unresolvedGlassesIds = data.glassesStudentIds ?? [];
+        if (this.unresolvedGlassesIds.length) this.loadEyewearRoster();
         this.cdr.markForCheck();
       },
       error: (err) => {
+        if (generation !== this.authoringGeneration) return;
+        this.staleConflict = true;
         this.loadingExam = false;
         this.errorMsg = err.error?.message || 'Could not load the exam for editing.';
         this.cdr.markForCheck();
       }
     });
+  }
+
+  reloadLatest() {
+    if (this.editingExamId) {
+      this.loadForEditing(this.editingExamId);
+    }
   }
 
   duplicateCurrentExam() {
@@ -286,7 +334,7 @@ export class ExamBuilderComponent implements OnInit {
     const minutes = this.exam.lobbyMinutes;
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 60) return false;
     if (!this.exam.title.trim() || !this.exam.startTime || this.exam.durationMinutes < 1 || this.exam.durationMinutes > 480 || this.exam.maxAttempts < 1 || this.exam.maxAttempts > 10 || this.exam.passingScore < 0 || this.exam.passingScore > 100) return false;
-    if (this.lockedByAttempts || this.loadingExam) return false;
+    if (this.lockedByAttempts || this.loadingExam || this.unresolvedGlassesIds.length) return false;
     if (this.questions.reduce((sum, q) => sum + (q.audio?.bytes ?? q.existingAudio?.bytes ?? 0), 0) > examAudioLimit) return false;
     return this.questions.every(q =>
       Number.isInteger(q.points) && q.points >= 1 && q.points <= 10 && !q.audioLoading && !q.audioError &&
@@ -302,7 +350,7 @@ export class ExamBuilderComponent implements OnInit {
     return this.questions.reduce((sum, q) => sum + q.points, 0);
   }
 
-  createExam() {
+  createExam(isDraft = false) {
     if (!this.isValid()) {
       this.errorMsg = 'Check the schedule, required fields and answer options.';
       return;
@@ -312,6 +360,7 @@ export class ExamBuilderComponent implements OnInit {
     this.errorMsg = '';
 
     const payload = {
+      isDraft, expectedPolicyVersion: this.policyVersion,
       title:           this.exam.title,
       description:     this.exam.description,
       scheduledStartLocal: this.exam.startTime || undefined,
@@ -349,13 +398,26 @@ export class ExamBuilderComponent implements OnInit {
 
     request
       .subscribe({
-        next: () => {
-          this.successMsg = this.editingExamId ? 'Exam changes saved.' : 'Exam created.';
+        next: saved => {
+          const savedMessage = isDraft ? 'Draft saved. Hidden from students.' : 'Exam published.';
+          this.staleConflict = false;
+          // A save replaces question IDs. Refresh preserved audio references before another edit.
+          if (saved?.id && this.router) {
+            if (this.editingExamId) this.loadForEditing(saved.id, savedMessage);
+            else void this.router.navigate(['/edit-exam', saved.id], { state: { savedMessage } });
+          }
+          this.successMsg = savedMessage;
           this.saving = false; this.cdr.markForCheck();
         },
         error: (err) => {
           if (err.status === 409) {
-            this.lockedByAttempts = true;
+            if (err.error?.code === 'exam_updated') {
+              this.staleConflict = true;
+              this.lockedByAttempts = false;
+            } else {
+              this.lockedByAttempts = true;
+              this.staleConflict = false;
+            }
           }
           this.errorMsg = err.error?.message ?? 'Server error.';
           this.saving = false; this.cdr.markForCheck();

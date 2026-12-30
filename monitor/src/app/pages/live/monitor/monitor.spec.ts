@@ -261,17 +261,21 @@ describe('Manual check-in requests', () => {
 
     page.reviewAdmission(req);
     expect(admissionRequestPhoto).toHaveBeenCalledWith(12);
-    expect(studentReferencePhoto).toHaveBeenCalledWith('s-1');
-    expect(page.admissionRefMissing).toBeTrue();
+    expect(admissionRequestPhoto).toHaveBeenCalledWith(12, 'face');
+    expect(page.admissionRefMissing).toBeFalse();
     expect(page.admissionLivePhotoUrl).toBeTruthy();
 
     page.admissionNotes = '   ';
     page.decideAdmission(true);
     expect(decideAdmissionRequest).not.toHaveBeenCalled();
 
-    page.admissionNotes = 'Verified student ID card and 3 fingers';
+    page.admissionNotes = 'Verified profile and gesture';
     page.decideAdmission(true);
-    expect(decideAdmissionRequest).toHaveBeenCalledWith(12, true, 'Verified student ID card and 3 fingers');
+    expect(decideAdmissionRequest).not.toHaveBeenCalled();
+    page.admissionBasis = 'Profile';
+    page.admissionLiveLoaded = page.admissionReferenceLoaded = true;
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).toHaveBeenCalledWith(12, true, 'Verified profile and gesture', 'Profile');
     expect(page.activeAdmission).toBeNull();
     expect(page.pendingAdmissions.length).toBe(0);
     expect(page.counts.resume).toBe(0);
@@ -315,10 +319,98 @@ describe('Manual check-in requests', () => {
 
     page.groupExtendReason = 'Campus network outage during check-in';
     page.applyGroupExtension();
-    expect(extendTime).toHaveBeenCalledWith(5, 10, 'Campus network outage during check-in');
+    expect(extendTime).toHaveBeenCalledWith(5, 10, 'Campus network outage during check-in', jasmine.any(String));
     expect(page.showGroupExtend).toBeFalse();
     expect(page.savedMessage).toContain('+10 min');
     expect(page.savedMessage).toContain('3 active attempt(s)');
+    page.ngOnDestroy();
+  });
+
+  it('updates manual check-in reference state from X-Reference-Source response header', () => {
+    const req = {
+      id: 19,
+      examId: 5,
+      studentId: 's-2',
+      studentName: 'Grace Hopper',
+      studentLogin: 'grace',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      promptText: 'Show 2 fingers (code 7312).',
+      verificationCode: '7312',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['prompt'], { type: 'image/jpeg' })));
+    const admissionRequestPhotoWithSource = jasmine.createSpy().and.returnValues(
+      of({ blob: new Blob(['cam'], { type: 'image/jpeg' }), source: 'camera' }),
+      of({ blob: new Blob(['prof'], { type: 'image/jpeg' }), source: 'profile' }),
+      of({ blob: new Blob(['ref'], { type: 'image/jpeg' }), source: 'reviewed' }),
+    );
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests: () => of([req]),
+      admissionRequestPhoto,
+      admissionRequestPhotoWithSource,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges: () => {} } as never);
+    page.examId = '5';
+    page.admissionBasis = 'Profile';
+
+    page.reviewAdmission(req);
+    expect(page.admissionRefMissing).toBeTrue();
+    expect(page.admissionBasis).toBe('');
+
+    // Re-opening after profile photo is restored switches back to enrolled profile reference.
+    page.reviewAdmission(req); // closes
+    page.reviewAdmission({ ...req, hasReferencePhoto: false });
+    expect(page.admissionRefMissing).toBeFalse();
+    page.reviewAdmission(req);
+    page.reviewAdmission({ ...req, openingReview: true, hasReferencePhoto: false });
+    expect(page.admissionRefMissing).toBeFalse();
+    expect(page.canApprove).toBeFalse();
+    page.admissionLiveLoaded = page.admissionReferenceLoaded = true;
+    page.admissionBasis = 'ReviewedReference';
+    expect(page.canApprove).toBeTrue();
+    page.ngOnDestroy();
+  });
+
+  it('triggers change detection when X-Reference-Source mismatches openingReview state', () => {
+    const req = {
+      id: 21,
+      examId: 5,
+      studentId: 's-3',
+      studentName: 'Alan Turing',
+      studentLogin: 'alan',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      openingReview: false,
+      promptText: 'Show 4 fingers (code 9102).',
+      verificationCode: '9102',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const detectChanges = jasmine.createSpy('detectChanges');
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['prompt'], { type: 'image/jpeg' })));
+    const admissionRequestPhotoWithSource = jasmine.createSpy().and.returnValue(
+      of({ blob: new Blob(['ref'], { type: 'image/jpeg' }), source: 'reviewed' }),
+    );
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests: () => of([req]),
+      admissionRequestPhoto,
+      admissionRequestPhotoWithSource,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges } as never);
+    page.examId = '5';
+
+    detectChanges.calls.reset();
+    page.reviewAdmission(req);
+    expect(page.admissionError).toContain('The review changed');
+    expect(detectChanges).toHaveBeenCalled();
     page.ngOnDestroy();
   });
 });

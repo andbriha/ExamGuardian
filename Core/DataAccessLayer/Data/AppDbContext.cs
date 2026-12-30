@@ -7,6 +7,7 @@ namespace DataAccessLayer.Data
     {
         public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
         public DbSet<ConsumedAdmission> ConsumedAdmissions => Set<ConsumedAdmission>();
+        public DbSet<ExamTimeExtension> ExamTimeExtensions => Set<ExamTimeExtension>();
         public DbSet<AdmissionRequest> AdmissionRequests => Set<AdmissionRequest>();
         public DbSet<RefreshCredential> RefreshCredentials => Set<RefreshCredential>();
         public DbSet<ExaminerGroupGrant> ExaminerGroupGrants => Set<ExaminerGroupGrant>();
@@ -23,6 +24,9 @@ namespace DataAccessLayer.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<Exam>().Property(e => e.PolicyVersion).HasDefaultValue(1);
+            modelBuilder.Entity<ExamTimeExtension>().HasIndex(x => new { x.ExamId, x.OperationId }).IsUnique();
+            modelBuilder.Entity<ExamTimeExtension>().HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId);
             modelBuilder.Entity<ExamSession>().HasIndex(s => s.ExamId);
             modelBuilder.Entity<QuestionAudio>().HasKey(a => a.QuestionId);
             modelBuilder.Entity<AuthSession>().HasKey(s => s.Id);

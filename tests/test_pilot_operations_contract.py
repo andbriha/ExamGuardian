@@ -1,5 +1,6 @@
 """Pilot operations contracts: connection preflight, exam editing, duplication, and group time extension."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
 import struct
@@ -167,25 +168,52 @@ class PilotOperationsContract(ExamFixture):
         self.assertEqual(updated["title"], "Pilot Authoring Exam (Edited)")
         self.assertEqual(updated["durationMinutes"], 50)
 
+        # Stale expectedPolicyVersion returns 409 with code="exam_updated" (not attempts_exist).
+        stale_status, stale_body = c.request(
+            f"/api/Exams/{exam_id}",
+            "PUT",
+            dict(update_payload, expectedPolicyVersion=1),
+            self.teacher,
+        )
+        self.assertEqual(stale_status, 409, stale_body)
+        self.assertEqual(stale_body.get("code"), "exam_updated", stale_body)
+
         status, auth_after = c.request(f"/api/Exams/{exam_id}/authoring", token=self.teacher)
         self.assertEqual(status, 200, auth_after)
         self.assertTrue(auth_after["questions"][0]["hasAudio"])
         self.assertEqual(auth_after["questions"][0]["correctIndices"], [1, 2])
 
-        # Once a student starts an attempt, editing is locked with 409 Conflict, while duplication works!
-        status, session = self.start(0, examId=exam_id, admissionToken=self.admission(0, exam_id=exam_id))
+        # Once a student starts an attempt, editing is locked with 409 code="attempts_exist", while duplication works!
+        self.assertEqual(updated["policyVersion"], 2)
+        self.assertEqual(self.start(0, examId=exam_id, expectedPolicyVersion=1,
+                                    admissionToken=self.admission(0, exam_id=exam_id))[0], 409)
+        status, session = self.start(0, examId=exam_id, expectedPolicyVersion=2, admissionToken=self.admission(0, exam_id=exam_id))
         self.assertEqual(status, 200, session)
         self.assertGreater(session["id"], 0)
 
         status, locked_view = c.request(f"/api/Exams/{exam_id}/authoring", token=self.teacher)
         self.assertEqual(status, 200, locked_view)
         self.assertTrue(locked_view["hasAttempts"])
-        self.assertEqual(c.request(f"/api/Exams/{exam_id}", "PUT", update_payload, self.teacher)[0], 409)
+        locked_status, locked_body = c.request(
+            f"/api/Exams/{exam_id}",
+            "PUT",
+            dict(update_payload, expectedPolicyVersion=2),
+            self.teacher,
+        )
+        self.assertEqual(locked_status, 409, locked_body)
+        self.assertEqual(locked_body.get("code"), "attempts_exist", locked_body)
 
         status, cloned = c.request(f"/api/Exams/{exam_id}/duplicate", "POST", {}, self.teacher)
         self.assertEqual(status, 201, cloned)
         self.assertNotEqual(cloned["id"], exam_id)
         self.assertIn("(Copy)", cloned["title"])
+        self.assertTrue(cloned["isDraft"])
+        clone_id = cloned["id"]
+        def catalog():
+            return [e["id"] for e in c.request("/api/Exams", token=student_token)[1]]
+        self.assertNotIn(clone_id, catalog())
+        self.assertEqual(c.request(f"/api/Exams/{clone_id}", token=student_token)[0], 404)
+        self.assertEqual(c.request(f"/api/Exams/{clone_id}/admission-requests/prepare", "POST", {}, student_token)[0], 404)
 
         status, cloned_auth = c.request(f"/api/Exams/{cloned['id']}/authoring", token=self.teacher)
         self.assertEqual(status, 200, cloned_auth)
@@ -193,6 +221,73 @@ class PilotOperationsContract(ExamFixture):
         self.assertEqual(len(cloned_auth["questions"]), 2)
         self.assertTrue(cloned_auth["questions"][0]["hasAudio"])
         self.assertGreater(cloned_auth["questions"][0]["audioBytes"], 1000)
+
+        status, published = c.request(f"/api/Exams/{clone_id}", "PUT", dict(create_payload, isDraft=False), self.teacher)
+        self.assertEqual(status, 200, published)
+        self.assertIn(clone_id, catalog())
+
+        # Changing allowedGroup while simultaneously approving a valid student in the new group must preserve glassesStudentIds,
+        # whereas approving a student outside the target group must return 400.
+        target_group = "GRP-" + uuid4().hex[:6]
+        other_group = "OTH-" + uuid4().hex[:6]
+        st_a, stu_a = c.request(
+            "/api/Students",
+            "POST",
+            {"fullName": "Target Group Student", "login": "tg_" + uuid4().hex[:8], "password": "Student-Password-2026!", "group": target_group},
+            self.teacher,
+        )
+        self.assertEqual(st_a, 201, stu_a)
+        st_b, stu_b = c.request(
+            "/api/Students",
+            "POST",
+            {"fullName": "Other Group Student", "login": "og_" + uuid4().hex[:8], "password": "Student-Password-2026!", "group": other_group},
+            self.teacher,
+        )
+        self.assertEqual(st_b, 201, stu_b)
+
+        bad_glasses_status, _ = c.request(
+            f"/api/Exams/{clone_id}",
+            "PUT",
+            dict(
+                create_payload,
+                isDraft=True,
+                allowedGroup=target_group,
+                glassesStudentIds=[stu_b["id"]],
+                expectedPolicyVersion=published["policyVersion"],
+            ),
+            self.teacher,
+        )
+        self.assertEqual(bad_glasses_status, 400)
+
+        good_glasses_status, good_glasses = c.request(
+            f"/api/Exams/{clone_id}",
+            "PUT",
+            dict(
+                create_payload,
+                isDraft=True,
+                allowedGroup=target_group,
+                glassesStudentIds=[stu_a["id"]],
+                expectedPolicyVersion=published["policyVersion"],
+            ),
+            self.teacher,
+        )
+        self.assertEqual(good_glasses_status, 200, good_glasses)
+        _, glasses_auth = c.request(f"/api/Exams/{clone_id}/authoring", token=self.teacher)
+        self.assertEqual(glasses_auth["allowedGroup"], target_group)
+        self.assertEqual(glasses_auth["glassesStudentIds"], [stu_a["id"]])
+
+    def test_edit_and_start_are_serialized(self):
+        eid = self.exam["id"]
+        changes = {"title": "Edited rules", "durationMinutes": 30, "expectedPolicyVersion": 1,
+                   "questions": [{"text": "Q", "points": 1, "options": ["A", "B"], "correctIndex": 0}]}
+        with ThreadPoolExecutor(2) as pool:
+            edit = pool.submit(c.request, f"/api/Exams/{eid}", "PUT", changes, self.teacher)
+            start = pool.submit(self.start, 0, expectedPolicyVersion=1)
+        self.assertEqual(sorted([edit.result()[0], start.result()[0]]), [200, 409])
+        if edit.result()[0] == 200:
+            self.assertEqual(start.result()[1]["code"], "exam_updated")
+        else:
+            self.assertTrue(c.request(f"/api/Exams/{eid}/authoring", token=self.teacher)[1]["hasAttempts"])
 
     def test_group_time_extension_updates_only_active_attempts_and_syncs_heartbeat(self):
         exam_id = self.exam["id"]
@@ -230,18 +325,26 @@ class PilotOperationsContract(ExamFixture):
             404,
         )
 
-        # Apply +10 min group-wide emergency extension.
+        payload = {"operationId": str(uuid4()), "minutes": 5, "reason": "Campus Wi-Fi outage"}
         status, ext = c.request(
             f"/api/Exams/{exam_id}/extend",
             "POST",
-            {"minutes": 10, "reason": "Campus Wi-Fi drop during first 5 minutes"},
+            payload,
             self.teacher,
         )
         self.assertEqual(status, 200, ext)
-        self.assertEqual(ext["addedMinutes"], 10)
+        self.assertEqual(ext["addedMinutes"], 5)
+        self.assertEqual(ext["skippedSessions"][0]["reason"], "AlreadySubmitted")
+        self.assertEqual(c.request(f"/api/Exams/{exam_id}/extend", "POST", payload, self.teacher), (200, ext))
+        self.assertEqual(c.request(f"/api/Exams/{exam_id}/extend", "POST", dict(payload, minutes=7), self.teacher)[0], 409)
         self.assertEqual(ext["updatedSessions"], 1)
 
-        # Student 0's next heartbeat receives the +10 min deadlineUtc and serverTimeUtc.
+        # A stale local timer must not submit the attempt early after a group extension.
+        status, stale = c.request(f"/api/Exams/{exam_id}/submit", "POST",
+            {"sessionId": active_sess["id"], "answers": {}, "localTimerElapsed": True}, s0_tok)
+        self.assertEqual(status, 200, stale)
+        self.assertFalse(stale["session"]["isFinished"])
+        # Student 0's next heartbeat receives the +5 min deadlineUtc and serverTimeUtc.
         status, hb = c.request(
             f"/api/ExamSessions/{active_sess['id']}/heartbeat",
             "POST",
@@ -250,7 +353,7 @@ class PilotOperationsContract(ExamFixture):
         )
         self.assertEqual(status, 200, hb)
         after_deadline = _parse_iso(hb["deadlineUtc"])
-        self.assertAlmostEqual((after_deadline - before_deadline).total_seconds(), 600.0, delta=1.0)
+        self.assertAlmostEqual((after_deadline - before_deadline).total_seconds(), 300.0, delta=1.0)
         self.assertTrue(hb.get("serverTimeUtc"))
 
         # IntegrityHistoryJson & GDPR DataAccessLogs record GroupTimeExtended / ExamGroupExtended.
