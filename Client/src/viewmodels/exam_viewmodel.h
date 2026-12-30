@@ -59,6 +59,7 @@ public:
     Q_INVOKABLE void noteAnswerEdit(int id) { if (durationSeconds() > 0) m_editTimes[QString::number(id)] = elapsedSeconds(); }
     Q_INVOKABLE void saveAnswers(const QVariantMap &answers);
     Q_INVOKABLE void heartbeat();
+    Q_INVOKABLE void runConnectionPreflight();
     Q_INVOKABLE double elapsedSeconds() const { return m_serverElapsed + (m_sessionClock.isValid() ? m_sessionClock.elapsed()/1000.0 : 0); }
     QVariantList availableExams() const { return m_catalog.exams(); }
     Q_INVOKABLE QVariantMap answerConflicts() const { return m_answerSync.conflicts(); }
@@ -94,6 +95,7 @@ signals:
     void catalogLoaded();
     void catalogLoadFailed(const QString &message);
     void selectedExamChanged();
+    void examUpdated();
     void examLoadFailed(const QString &message);
     void resumeRequired(int sessionId);
     void resumeMessage(const QString &message);
@@ -106,6 +108,9 @@ signals:
     void examScoreReceived(int score, int totalQuestions);
     void extensionPending();
     void extensionGranted();
+    void durationUpdated();
+    void timerResumed();
+    void preflightFinished(bool ok, int latencyMs, const QString &message);
     void submitFinished(bool success, const QString &message);
     void prohibitedProcessAlert(const QString &processName);
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
@@ -133,6 +138,9 @@ private:
     AnswerSync m_answerSync;
     bool m_submitted = false;
     QString m_admissionToken;
+    void probeUpload(int generation, int remaining, QElapsedTimer timer);
+    int m_probeGeneration = 0;
+    int m_policyVersion = 1;
     bool m_consentAccepted = false;
     QString m_consentPolicyVersion;
     QStringList m_environmentOverrides;

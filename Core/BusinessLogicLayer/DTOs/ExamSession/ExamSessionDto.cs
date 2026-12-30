@@ -55,6 +55,7 @@ public class ExamSessionDto
     public bool AcceptedWithGap { get; set; }
     public DateTime? ConsentAcceptedAtUtc { get; set; }
     public string? ConsentPolicyVersion { get; set; }
+    public string? CheckInMethod { get; set; }
     public string? ConsentSummaryJson { get; set; }
     public string[] EnvironmentOverrides { get; set; } = [];
     public long? AnswerRevision { get; set; }

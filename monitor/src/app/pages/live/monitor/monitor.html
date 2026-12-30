@@ -3,8 +3,49 @@
     <h2>{{ exam?.title || ('Exam #' + examId) }}</h2>
     <small>Exam monitor · {{ refreshedAt ? 'Updated ' + (refreshedAt | date:'HH:mm:ss') : 'Waiting for data' }} · Auto-refresh every 8s</small>
   </div>
-  <button class="secondary" (click)="reloadAfterDecision()">↻ Refresh</button>
+  <div class="actions">
+    <button type="button" class="secondary" (click)="toggleGroupExtend()">
+      {{ showGroupExtend ? 'Cancel extension' : '+ Extend group time' }}
+    </button>
+    <button class="secondary" (click)="reloadAfterDecision()">↻ Refresh</button>
+  </div>
 </header>
+@if (showGroupExtend) {
+  <section class="surface group-extend-panel" aria-label="Extend time for active attempts">
+    <div>
+      <strong>Extend active attempts ({{ activeSessionCount }} currently in progress)</strong>
+      <small>Adds extra minutes to every unfinished attempt whose deadline has not expired yet. Finished attempts are unaffected.</small>
+    </div>
+    @if (groupExtendError) { <p role="alert">{{ groupExtendError }}</p> }
+    <div class="group-extend-fields">
+      <label>
+        Extra minutes (1–30)
+        <input type="number" min="1" max="30" step="1" [(ngModel)]="groupExtendMinutes" [disabled]="groupExtendSaving" />
+      </label>
+      <label class="group-extend-reason">
+        Reason (logged in attempt history)
+        <input type="text" maxlength="500" [(ngModel)]="groupExtendReason" [disabled]="groupExtendSaving"
+               placeholder="e.g. Campus Wi-Fi outage during first 5 minutes" />
+      </label>
+      <button type="button" class="action"
+              [disabled]="groupExtendSaving || !groupExtendReason.trim() || groupExtendMinutes < 1 || groupExtendMinutes > 30"
+              (click)="applyGroupExtension()">
+        {{ groupExtendSaving ? 'Applying…' : 'Apply +' + groupExtendMinutes + ' min' }}
+      </button>
+    </div>
+  </section>
+}
+@if (extensionResult; as result) {
+  <details class="surface group-extend-panel">
+    <summary>+{{ result.addedMinutes }} min · {{ result.updatedSessions }} extended · {{ result.skippedSessions.length }} skipped</summary>
+    @for (row of result.affectedSessions; track row.sessionId) {
+      <p>{{ sessionName(row.sessionId) }} · New deadline {{ row.newDeadlineUtc | date:'short' }}</p>
+    }
+    @for (row of result.skippedSessions; track row.sessionId) {
+      <p>{{ sessionName(row.sessionId) }} · {{ row.reason === 'AlreadySubmitted' ? 'Already submitted' : 'Deadline passed' }}</p>
+    }
+  </details>
+}
 <nav class="filters" aria-label="Filter attempts">
   @for (filter of filters; track filter.key) {
     <button [attr.aria-pressed]="!showQueue && sessionFilter === filter.key"
@@ -15,6 +56,92 @@
 </nav>
 <p *ngIf="rosterError" role="alert">{{ rosterError }}</p>
 <p *ngIf="decisions.error" role="alert">{{ decisions.error }}</p>
+@if (pendingAdmissions.length) {
+  <section class="surface checkin-requests" aria-label="Manual check-in requests">
+    <div class="checkin-header">
+      <div>
+        <strong>Check-in requests waiting ({{ pendingAdmissions.length }})</strong>
+        <small>Students whose automated camera verification failed. Check the prompt and use an independent identity reference before approving entry.</small>
+      </div>
+    </div>
+    <ul class="checkin-list">
+      @for (req of pendingAdmissions; track req.id) {
+        <li>
+          <div>
+            <strong>{{ req.studentName }}</strong> ({{ req.studentLogin }}) · @if (req.openingReview) { Opening photo review } @else { Code <code>{{ req.verificationCode }}</code> }
+            <br /><small>Requested {{ req.submittedAtUtc | date:'HH:mm:ss' }}@if (req.failureReason) { · {{ req.failureReason }} }</small>
+          </div>
+          <button type="button" class="action" (click)="reviewAdmission(req)">
+            {{ activeAdmission?.id === req.id ? 'Hide check-in' : 'Review check-in' }}
+          </button>
+        </li>
+      }
+    </ul>
+    @if (activeAdmission; as req) {
+      <div class="checkin-review">
+        @if (req.openingReview) {
+          <p>Compare the new photo with the reference you reviewed before opening. An unavailable or uncertain automatic check does not imply misconduct.</p>
+        } @else {
+          <p><strong>Prompt shown to student:</strong> {{ req.promptText }}</p>
+        }
+        @if (req.studentNote) { <p><strong>Student note:</strong> {{ req.studentNote }}</p> }
+        @if (admissionError) {
+          <p role="alert">{{ admissionError }}</p>
+          <button class="secondary" (click)="reloadAdmission(req)">Retry loading photos</button>
+        }
+        @if (admissionRefMissing) {
+          <p class="ref-warning">No enrolled photo. Both images come from the student. Verify identity independently under your course rules.</p>
+        }
+        <div class="checkin-photos">
+          <figure>
+            <figcaption>{{ req.openingReview ? 'Previously reviewed reference' : admissionRefMissing ? 'Front-facing camera photo' : 'Enrolled reference photo' }}</figcaption>
+            @if (admissionRefPhotoUrl) {
+              <img [src]="admissionRefPhotoUrl" alt="Comparison photo" (load)="admissionReferenceLoaded = true"
+                   (error)="admissionReferenceLoaded = false; admissionError = 'Cannot display comparison photo.'" />
+            } @else {
+              <p>Loading reference photo…</p>
+            }
+          </figure>
+          <figure>
+            <figcaption>{{ req.openingReview ? 'Photo taken at opening' : 'Live check-in capture' }}</figcaption>
+            @if (admissionLivePhotoUrl) {
+              <img [src]="admissionLivePhotoUrl" alt="Student live check-in photo" (load)="admissionLiveLoaded = true"
+                   (error)="admissionLiveLoaded = false; admissionError = 'Cannot display prompt photo.'" />
+            } @else {
+              <p>Loading check-in photo…</p>
+            }
+          </figure>
+        </div>
+        <label class="checkin-note-field">
+          How did you verify identity?
+          <select [(ngModel)]="admissionBasis" [disabled]="admissionSaving">
+            <option value="">Choose before approving</option>
+            @if (req.openingReview) {
+              <option value="ReviewedReference">I compared both photos and verified the same student</option>
+            } @else {
+            @if (!admissionRefMissing) { <option value="Profile">Enrolled profile photo</option> }
+            <option value="KnownStudent">I know this student</option>
+            <option value="IndependentCheck">Independent course check</option>
+            }
+          </select>
+        </label>
+        <label class="checkin-note-field">
+          Verification note (shared with student)
+          <input type="text" [(ngModel)]="admissionNotes" maxlength="1000" [disabled]="admissionSaving"
+                 placeholder="e.g. Recognized student and confirmed the requested gesture" />
+        </label>
+        <div class="actions">
+          <button type="button" class="action" [disabled]="admissionSaving || !admissionNotes.trim() || !canApprove" (click)="decideAdmission(true)">
+            {{ admissionSaving ? 'Saving…' : 'Approve check-in' }}
+          </button>
+          <button type="button" class="stop-attempt" [disabled]="admissionSaving || !admissionNotes.trim()" (click)="decideAdmission(false)">
+            Deny entry
+          </button>
+        </div>
+      </div>
+    }
+  </section>
+}
 <div class="workspace">
   <app-session-rail class="surface" [sessions]="matchingSessions" [queue]="queue"
     [requests]="counts.resume" (seeRequests)="sessionSearch = ''; filterSessions('resume')"
@@ -43,7 +170,7 @@
       </header>
       @if (outsideFilter) { <small>Still viewing #{{ session.sessionId }} outside the filtered list.</small> }
       @if (switchMessage) { <p role="status">{{ switchMessage }}</p> }
-      @if (savedMessage) { <p role="status">{{ savedMessage }}</p> }
+      @if (savedMessage) { <p role="status" aria-live="polite">{{ savedMessage }}</p> }
       @if (session.extensionUntil) {
         <app-extension-decision [student]="session" [unavailable]="!!rosterError" (changed)="reloadAfterDecision()" />
       }

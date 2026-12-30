@@ -66,6 +66,8 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
             AllowDigitalScratchpad = root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("AllowDigitalScratchpad", out var pad)
                 && pad.ValueKind == JsonValueKind.True,
+            EntryWindowMinutes = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("EntryWindowMinutes", out var window)
+                ? window.GetInt32() : 0,
             DurationMinutes = session.DurationMinutes,
             PassingScore = session.PassingScore,
             Questions = SessionSnapshot.Questions(root).Select((q, index) => new QuestionDto

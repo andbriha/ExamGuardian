@@ -7,9 +7,9 @@ from uuid import uuid4
 
 from contract_client import AI_KEY, request, upload_video
 from exam_fixture import ExamFixture
+from jpeg_fixture import SAMPLE_JPEG as MINIMAL_JPEG
 
 API = os.environ.get("EXAMGUARDIAN_TEST_API_CONTAINER", "")
-MINIMAL_JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
 
 
 def upload_photo(student_id, token, content=MINIMAL_JPEG):

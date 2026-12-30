@@ -76,10 +76,12 @@ class SecurityWorkflow(unittest.TestCase):
         live = f'/api/Exams/{exam_id}/live-attempts'
         self.assertEqual(request(live, token=student)[0], 403)
         self.assertEqual(request(live, token=teacher), (200, []))
+        schedule = request(f'/api/Exams/{exam_id}', token=teacher)[1]
         self.assertEqual(request(path, token=teacher), (200, [{
             'id': exam_id, 'title': body['title'], 'allowedGroup': 'Security', 'durationMinutes': 60,
+            'entryWindowMinutes': 0, 'entryClosesUtc': schedule['scheduledEndTime'],
             'activeAttempts': 0, 'totalAttempts': 0, 'lobbyOpen': False, 'lobbyStudents': [],
-            'scheduledStartTime': request(f'/api/Exams/{exam_id}', token=teacher)[1]['scheduledStartTime']
+            'scheduledStartTime': schedule['scheduledStartTime']
         }]))
         status, cards = request(path, token=self.admin)
         self.assertEqual(status, 200)

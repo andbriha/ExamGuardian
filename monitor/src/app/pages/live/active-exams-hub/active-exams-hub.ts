@@ -14,6 +14,7 @@ export interface ActiveExamView {
   activeStudents: number;
   totalStudents: number;
   startTime: string;
+  entryClosesUtc?: string;
   durationMinutes: number;
 }
 
@@ -59,6 +60,7 @@ export class ActiveExamsHubComponent implements OnInit {
         activeStudents: e.activeAttempts,
         totalStudents: e.totalAttempts,
         startTime: e.scheduledStartTime ?? '',
+        entryClosesUtc: e.entryWindowMinutes ? e.entryClosesUtc : undefined,
         durationMinutes: e.durationMinutes
       }));
       this.cdr.markForCheck();

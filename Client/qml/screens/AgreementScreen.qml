@@ -85,7 +85,7 @@ Page {
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText
                     text: "<b>1. Identity verification</b><br>" +
-                          "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge.<br><br>" +
+                          "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge. If you request examiner check-in, the examiner receives a front-facing photo and a prompt photo. After early approval, a new photo at opening is compared with the reviewed reference. If the match cannot be confirmed, your examiner reviews the new photo. Recording continues for up to five minutes while the app checks a timeout. It pauses after that and resumes if the server confirms extra time.<br><br>" +
                           "<b>2. Recording</b><br>" +
                           (ExamVM.selectedExam.recordScreen === false ? "Your camera and microphone are used. Screen recording is off. " :
                            "Your camera, microphone and screen are used. ") +

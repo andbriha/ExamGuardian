@@ -1,40 +1,125 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Core.Security;
 
-public record AdmissionProof(string Id);
+public record AdmissionProof(string Id, bool IsManual = false);
 
 public sealed class AdmissionValidator(IConfiguration config, IWebHostEnvironment environment)
 {
-    public string? Validate(string token,Guid studentId,int examId) => ValidateProof(token,studentId,examId)?.Id;
-    public AdmissionProof? ValidateProof(string token, Guid studentId, int examId)
+    private byte[] ManualSigningKey() =>
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes(config["Jwt:Key"]!), Encoding.UTF8.GetBytes("manual-admission:v1"));
+
+    public string IssueManualToken(string admissionId, Guid studentId, int examId, string loginSession)
     {
-        var normal=ValidateToken(token,studentId,examId,false);
-        if(normal is not null) return new(normal);
+        if (string.IsNullOrWhiteSpace(admissionId) || !admissionId.StartsWith("manual_", StringComparison.Ordinal))
+            throw new ArgumentException("Manual admission ID must start with manual_.", nameof(admissionId));
+        if (string.IsNullOrWhiteSpace(loginSession))
+            throw new ArgumentException("Login session is required.", nameof(loginSession));
+
+        var credentials = new SigningCredentials(new SymmetricSecurityKey(ManualSigningKey()), SecurityAlgorithms.HmacSha256);
+        var now = DateTime.UtcNow;
+        var token = new JwtSecurityToken(
+            issuer: config["Jwt:Issuer"],
+            audience: "ExamGuardianManualAdmission",
+            claims:
+            [
+                new Claim("sub", studentId.ToString()),
+                new Claim("exam_id", examId.ToString()),
+                new Claim("sid", loginSession),
+                new Claim("purpose", "manual-admission"),
+                new Claim("jti", admissionId),
+            ],
+            notBefore: now.AddSeconds(-5),
+            expires: now.AddSeconds(120),
+            signingCredentials: credentials);
+        return new JwtSecurityTokenHandler { MapInboundClaims = false }.WriteToken(token);
+    }
+
+    public string? Validate(string token, Guid studentId, int examId, string? loginSession = null) =>
+        ValidateProof(token, studentId, examId, loginSession)?.Id;
+
+    public AdmissionProof? ValidateProof(string token, Guid studentId, int examId, string? loginSession = null)
+    {
+        var normal = ValidateToken(token, studentId, examId, mode: "normal", loginSession: null);
+        if (normal is not null) return new(normal, IsManual: false);
+
+        if (!string.IsNullOrWhiteSpace(loginSession))
+        {
+            var manual = ValidateToken(token, studentId, examId, mode: "manual", loginSession: loginSession);
+            if (manual is not null) return new(manual, IsManual: true);
+        }
+
 #if EXAMGUARDIAN_DEVELOPMENT
-        if (environment.IsDevelopment() && config.GetValue<bool>("Development:AllowIdentityBypass")) {
-            var development = ValidateToken(token, studentId, examId, true);
-            if (development is not null) return new(development);
+        if (environment.IsDevelopment() && config.GetValue<bool>("Development:AllowIdentityBypass"))
+        {
+            var development = ValidateToken(token, studentId, examId, mode: "development", loginSession: null);
+            if (development is not null) return new(development, IsManual: false);
         }
 #endif
         return null;
     }
-    private string? ValidateToken(string token, Guid studentId, int examId, bool development)
+
+    private string? ValidateToken(string token, Guid studentId, int examId, string mode, string? loginSession)
     {
         try
         {
-            var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token, new TokenValidationParameters {
-                ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(development ? Encoding.UTF8.GetBytes(config["Jwt:Key"]!) : System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(config["AiService:ApiKey"]!), Encoding.UTF8.GetBytes("admission:v1"))),
-                ValidateIssuer = true, ValidIssuer = config["Jwt:Issuer"], ValidateAudience = true, ValidAudience = development ? "ExamGuardianDevelopmentAdmission" : "ExamGuardianAdmission",
-                ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(5), ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            byte[] keyBytes = mode switch
+            {
+                "development" => Encoding.UTF8.GetBytes(config["Jwt:Key"]!),
+                "manual" => ManualSigningKey(),
+                _ => HMACSHA256.HashData(Encoding.UTF8.GetBytes(config["AiService:ApiKey"]!), Encoding.UTF8.GetBytes("admission:v1"))
+            };
+            string audience = mode switch
+            {
+                "development" => "ExamGuardianDevelopmentAdmission",
+                "manual" => "ExamGuardianManualAdmission",
+                _ => "ExamGuardianAdmission"
+            };
+            string purpose = mode switch
+            {
+                "development" => "development-admission",
+                "manual" => "manual-admission",
+                _ => "admission"
+            };
+
+            var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token, new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
+                ValidateIssuer = true,
+                ValidIssuer = config["Jwt:Issuer"],
+                ValidateAudience = true,
+                ValidAudience = audience,
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.FromSeconds(5),
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                 NameClaimType = "sub"
             }, out _);
-            if (principal.FindFirst("sub")?.Value != studentId.ToString() || principal.FindFirst("exam_id")?.Value != examId.ToString() || principal.FindFirst("purpose")?.Value != (development ? "development-admission" : "admission")) return null;
-            if (development && principal.FindFirst("override")?.Value != "biometricAdmission") return null;
-            var id=principal.FindFirst("jti")?.Value;
-            return id is not null && (development ? id.StartsWith("dev_") : !id.StartsWith("dev_")) && System.Text.RegularExpressions.Regex.IsMatch(id,@"^[a-zA-Z0-9_-]{16,128}$") ? id : null;
+
+            if (principal.FindFirst("sub")?.Value != studentId.ToString()
+                || principal.FindFirst("exam_id")?.Value != examId.ToString()
+                || principal.FindFirst("purpose")?.Value != purpose)
+                return null;
+            if (mode == "development" && principal.FindFirst("override")?.Value != "biometricAdmission")
+                return null;
+            if (mode == "manual" && principal.FindFirst("sid")?.Value != loginSession)
+                return null;
+
+            var id = principal.FindFirst("jti")?.Value;
+            if (id is null || !Regex.IsMatch(id, @"^[a-zA-Z0-9_-]{16,128}$"))
+                return null;
+
+            return mode switch
+            {
+                "development" => id.StartsWith("dev_", StringComparison.Ordinal) ? id : null,
+                "manual" => id.StartsWith("manual_", StringComparison.Ordinal) ? id : null,
+                _ => !id.StartsWith("dev_", StringComparison.Ordinal) && !id.StartsWith("manual_", StringComparison.Ordinal) ? id : null
+            };
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException) { return null; }
     }

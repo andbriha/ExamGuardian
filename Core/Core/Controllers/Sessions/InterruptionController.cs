@@ -19,17 +19,17 @@ public sealed class InterruptionController(AppDbContext db, SessionAccess access
     public async Task<IActionResult> RequestResume(int id, Appeal appeal)
     {
         if (string.IsNullOrWhiteSpace(appeal.Reason) || appeal.Reason.Length > 1000) return BadRequest();
-        if (appeal.Photo is { } bytes && (bytes.Length is < 4 or > 2_000_000 ||
-            bytes[0] != 255 || bytes[1] != 216 || bytes[^2] != 255 || bytes[^1] != 217)) return BadRequest();
+        var photo = await Core.Services.Recordings.ImageSanitizer.JpegAsync(appeal.Photo, HttpContext.RequestAborted);
+        if (appeal.Photo != null && photo == null) return BadRequest();
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(1,{id})");
         var session = await access.VisibleSessions(User).SingleOrDefaultAsync(s => s.Id == id);
         if (session == null) return NotFound();
         if (session.IsFinished || session.DeadlineUtc <= DateTime.UtcNow || session.Status is not ("InProgress" or "Extended"))
             return Conflict();
-        if (appeal.Photo != null) {
+        if (photo != null) {
             Directory.CreateDirectory(Path.GetDirectoryName(storage.Photo(id))!);
-            await System.IO.File.WriteAllBytesAsync(storage.Photo(id), appeal.Photo, HttpContext.RequestAborted);
+            await System.IO.File.WriteAllBytesAsync(storage.Photo(id), photo, HttpContext.RequestAborted);
         } else if (System.IO.File.Exists(storage.Photo(id))) System.IO.File.Delete(storage.Photo(id));
         session.Status = "ResumeRequested";
         // No attempt token is issued while waiting. Only this login can consume approval.

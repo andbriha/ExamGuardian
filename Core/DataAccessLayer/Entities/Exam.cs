@@ -2,6 +2,8 @@ namespace DataAccessLayer.Entities;
 
 public class Exam
 {
+    public bool IsDraft { get; set; }
+    public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
@@ -13,6 +15,7 @@ public class Exam
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int EntryWindowMinutes { get; set; }
     public int LobbyMinutes { get; set; }
     public bool RecordScreen { get; set; } = true;
     public bool EstimateGaze { get; set; }

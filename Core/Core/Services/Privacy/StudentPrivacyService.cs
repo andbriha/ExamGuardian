@@ -294,6 +294,8 @@ public sealed class StudentPrivacyService(
         student.PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
         student.IssuedPasswordProtected = null;
         student.Group = null;
+        var requests = await db.AdmissionRequests.Where(r => r.StudentId == studentId).ToListAsync(ct);
+        db.AdmissionRequests.RemoveRange(requests);
         student.PhotoUrl = null;
         student.BioVector = null;
         student.RefreshToken = null;
@@ -313,6 +315,8 @@ public sealed class StudentPrivacyService(
         await tx.CommitAsync(ct);
 
         // Delete biometric reference photo from shared volume after transaction commit.
+        var photos = new CheckInPhotos(env, config);
+        foreach (var request in requests) photos.Remove(request);
         SessionMediaPurge.DeleteReferencePhoto(studentId, env, config);
 
         return new AnonymizationResult(studentId, now, sessions.Count);

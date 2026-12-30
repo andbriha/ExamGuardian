@@ -2,10 +2,12 @@ using BusinessLogicLayer.DTOs.Exam;
 using BusinessLogicLayer.Interfaces;
 using BusinessLogicLayer.Constants;
 using BusinessLogicLayer.DTOs.ExamSession;
+using BusinessLogicLayer.Services.Exams;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using Core.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace Core.Controllers.Exams;
 
@@ -36,10 +38,7 @@ public class ExamsController : ControllerBase
     [Authorize(Roles = $"{SystemRoles.Examiner},{SystemRoles.Student}")]
     public async Task<IActionResult> GetAll()
     {
-        var exams = await _examService.GetAvailableAsync(User.IsInRole(SystemRoles.Student) ? SessionAccess.UserId(User) : null);
-        if (User.IsInRole(SystemRoles.Examiner)) return Ok(exams.Where(e => e.CreatorId == SessionAccess.UserId(User)));
-        var available = await _access.AvailableExamsAsync(User);
-        return Ok(exams.Where(e => available.Contains(e.Id)));
+        return Ok(await _examService.GetAvailableAsync(SessionAccess.UserId(User), User.IsInRole(SystemRoles.Student)));
     }
 
     // Отримати конкретний іспит з питаннями
@@ -57,6 +56,15 @@ public class ExamsController : ControllerBase
 
         if (!await _access.OwnsExamAsync(User, id)) return NotFound();
         var exam = await _examService.GetForStudentAsync(id);
+        return exam is null ? NotFound() : Ok(exam);
+    }
+
+    [HttpGet("{id:int}/authoring")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> GetAuthoring(int id)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        var exam = await _examService.GetAuthoringAsync(id);
         return exam is null ? NotFound() : Ok(exam);
     }
 
@@ -82,6 +90,73 @@ public class ExamsController : ControllerBase
         }
     }
 
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Update(int id, [FromBody] CreateExamDto dto, [FromServices] DataAccessLayer.Data.AppDbContext db)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        dto.CreatorId = SessionAccess.UserId(User);
+        if (!await _roster.CanGroup(dto.CreatorId, dto.AllowedGroup?.Trim())) return Forbid();
+        if (dto.GlassesStudentIds is null || dto.GlassesStudentIds.Length > 500 ||
+            !await _roster.CanSelectStudents(dto.CreatorId, dto.AllowedGroup?.Trim(), dto.GlassesStudentIds))
+            return BadRequest(new { message = "Select up to 500 students from the permitted exam roster." });
+
+        try
+        {
+            var updated = await _examService.UpdateAsync(id, dto);
+            return Ok(updated);
+        }
+        catch (ExamLockedException ex)
+        {
+            return Conflict(new { code = ex.Code, message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("{id:int}/duplicate")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> Duplicate(int id)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        try
+        {
+            var cloned = await _examService.DuplicateAsync(id, SessionAccess.UserId(User));
+            return CreatedAtAction(nameof(GetById), new { id = cloned.Id }, cloned);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("{id:int}/extend")]
+    [Authorize(Roles = SystemRoles.Examiner)]
+    public async Task<IActionResult> ExtendTime(int id, [FromBody] ExtendExamTimeDto dto, CancellationToken ct)
+    {
+        if (!await _access.OwnsExamAsync(User, id)) return NotFound();
+        try
+        {
+            return Ok(await _examService.ExtendActiveSessionsAsync(id, SessionAccess.UserId(User),
+                dto.Minutes, dto.Reason, dto.OperationId, HttpContext.Connection.RemoteIpAddress?.ToString()));
+        }
+        catch (ExamLockedException ex) { return Conflict(new { message = ex.Message }); }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     // Видалення іспиту викладачем
     [HttpDelete("{id:int}")]
     [Authorize(Roles = SystemRoles.Examiner)]
@@ -93,6 +168,7 @@ public class ExamsController : ControllerBase
             await _examService.DeleteAsync(id);
             return NoContent();
         }
+        catch (ExamLockedException ex) { return Conflict(new { message = ex.Message }); }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException) {
             return Conflict(new { message = "Exams with existing attempts cannot be deleted." });
         }

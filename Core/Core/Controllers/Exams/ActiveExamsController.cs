@@ -1,4 +1,5 @@
 using BusinessLogicLayer.Constants;
+using BusinessLogicLayer.Services.Exams;
 using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
 using Core.Services.Recordings;
@@ -20,15 +21,15 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
         if (creator == Guid.Empty) return Forbid();
         var now = DateTime.UtcNow;
         var cards = await db.Exams
-            .Where(e => e.CreatorId == creator &&
+            .Where(e => !e.IsDraft && e.CreatorId == creator &&
                 (e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(-e.LobbyMinutes) <= now &&
-                ((e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.DurationMinutes) > now ||
-                 e.Sessions.Any(s => !s.IsFinished && (s.Status == "Extended" ||
+                ((e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.EntryWindowMinutes == 0 ? e.DurationMinutes : e.EntryWindowMinutes) > now ||
+                 e.Sessions.Any(s => !s.IsFinished && (s.DeadlineUtc > now || s.Status == "Extended" ||
                      s.Status == "AwaitingReconnect" || s.Status == "ExtraTimeRequested"))))
             .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
             .Select(e => new
             {
-                e.Id, e.Title, e.AllowedGroup, e.DurationMinutes,
+                e.Id, e.Title, e.AllowedGroup, e.DurationMinutes, e.EntryWindowMinutes,
                 ScheduledStartTime = e.ScheduledStartTime ?? e.CreatedAt,
                 ActiveAttempts = e.Sessions.Count(s => !s.IsFinished),
                 TotalAttempts = e.Sessions.Count()
@@ -39,7 +40,9 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
         var names = ids.Length == 0 ? [] : await db.Users.Where(u => ids.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
         return Ok(cards.Select(c => new {
-            c.Id, c.Title, c.AllowedGroup, c.DurationMinutes, c.ActiveAttempts, c.TotalAttempts,
+            c.Id, c.Title, c.AllowedGroup, c.DurationMinutes, c.EntryWindowMinutes,
+            EntryClosesUtc = new ExamSchedule(c.ScheduledStartTime, c.DurationMinutes, c.EntryWindowMinutes).EntryClosesUtc,
+            c.ActiveAttempts, c.TotalAttempts,
             c.ScheduledStartTime, LobbyOpen = waiting.ContainsKey(c.Id),
             LobbyStudents = waiting.GetValueOrDefault(c.Id, []).Where(names.ContainsKey).Select(id => names[id]).Order()
         }));

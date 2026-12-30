@@ -35,6 +35,11 @@ Item {
         return devices.defaultVideoInput.description
     }
 
+    function resumePreview() {
+        previewing = true
+        camera.active = true
+    }
+
     function stopPreview() {
         previewing = false
         camera.active = false

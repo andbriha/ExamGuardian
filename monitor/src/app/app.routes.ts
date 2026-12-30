@@ -51,6 +51,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/setup/exam-builder/exam-builder').then(m => m.ExamBuilderComponent),
     title: 'Create exam | ExamGuardian',
   },
+  {
+    path: 'edit-exam/:id',
+    canActivate: [examinerGuard],
+    loadComponent: () => import('./pages/setup/exam-builder/exam-builder').then(m => m.ExamBuilderComponent),
+    title: 'Edit exam | ExamGuardian',
+  },
 
   // Live
   {

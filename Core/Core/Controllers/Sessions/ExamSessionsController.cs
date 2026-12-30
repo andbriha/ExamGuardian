@@ -63,10 +63,10 @@ public class ExamSessionsController(
         if (dto.StudentId == Guid.Empty) return Unauthorized();
         if (dto.ConsentAccepted == false || (config.GetValue<bool>("Privacy:RequireExplicitConsent") && dto.ConsentAccepted != true))
             return BadRequest(new { message = "Explicit privacy and recording consent is required before starting the exam." });
-        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
+        dto.LoginSession = User.FindFirst("sid")?.Value ?? "";
+        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId, dto.LoginSession);
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
-        dto.LoginSession = User.FindFirst("sid")!.Value;
         var active = await access.LatestAttemptAsync(User, dto.ExamId, Request.Headers["X-Session-Token"], activeOnly: true);
         dto.CurrentClientId = active?.ClientId;
         try
@@ -85,6 +85,8 @@ public class ExamSessionsController(
         catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
         }
+        catch (BusinessLogicLayer.Services.Sessions.ExamUpdatedException ex)
+        { return Conflict(new { code = "exam_updated", policyVersion = ex.Version, message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 

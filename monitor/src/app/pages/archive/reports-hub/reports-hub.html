@@ -178,6 +178,9 @@
             Late recordings or observations arrived after this verdict was saved. The existing verdict
             was preserved; review the new evidence and update the verdict if needed.
           </p>
+          @if (session.checkInMethod === 'ManualExaminerReview') {
+            <p role="status">Manual examiner review at check-in. See the attempt history for the decision.</p>
+          }
           <p *ngIf="session.identityVerificationSkipped" role="status">
             DEV: identity verification skipped. A test attempt cannot be approved or exported.
           </p>

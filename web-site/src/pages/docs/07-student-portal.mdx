@@ -16,10 +16,11 @@ Use the **student portal link from your teacher**. If you received the school’
 ## Before exam day
 
 1. Check that the school address matches the one your teacher gave you.
-2. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
-3. Launch the client and connect to the application origin supplied by the school. Use the same deployment that issued your account.
-4. Check the schedule, time zone and rules. For a paper exam select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
-5. Check microphone permissions and audio output. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
+2. Open **Windows SmartScreen &amp; SHA-256 verification** on `/landing/` and compare the file’s SHA-256 hash using PowerShell (`Get-FileHash`). Self-hosted university builds may display *Windows protected your PC*; once the hash matches your school’s manifest, select **More info → Run anyway** while keeping Windows Defender enabled.
+3. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
+4. Launch the client, sign in to the application origin supplied by the school, and select **Check my setup** to check your environment, camera lighting, microphone and connection without starting an attempt. Allow a moment for background noise measurement, then say a few words. A green microphone indicator means the app detected sound. It cannot tell whether speech is intelligible. The app also checks local screen capture by default when no exam is selected.
+5. Check the schedule, time zone and rules. For a paper exam also select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
+6. Check audio output for listening questions. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
 
 ## Position two cameras for paper exams
 
@@ -67,7 +68,20 @@ Before the exam starts, the desktop app runs a quick local check for active virt
 
 ## At the start
 
-Select the exam when it becomes available. Read the agreement, complete the equipment and identity checks and follow the prompts. If the waiting room opens early, keep the client open and your face visible after verification. The countdown ends with another camera check before questions open. Joining late leaves less time. Reopening the app does not reset the deadline.
+Select the exam when it becomes available. Read the agreement, complete the equipment and identity checks and follow the prompts. If the waiting room opens early, keep the client open and your face visible after verification. The countdown ends with another camera check before questions open.
+
+**How much time will I have?** Check the entry rule in the exam card. For a 60-minute exam scheduled at 09:00, starting at 09:10 gives two possible outcomes.
+
+| Teacher's setting | Your deadline |
+| --- | --- |
+| Fixed end | 10:00. You have 50 minutes left. |
+| 15-minute entry window | 10:10. You have the full 60 minutes because you started before 09:15. |
+
+Reopening the app never resets the clock. The entry window limits when you can start. It does not shorten an attempt already in progress.
+
+**If the automatic check fails**, use **Face camera &amp; request examiner check-in** when it appears. Look at the camera, then follow the gesture or code prompt. Keep documents out of view. Your examiner reviews the photos. If you were approved early, face the camera again at opening. Another review may be needed if the system cannot confirm the match. Keep the same window open.
+
+**If your timer reaches zero offline**, stop working and keep the app open. Answers lock immediately. Recording can continue for five more minutes, then pauses. If the server confirms you still have time, recording restarts and you can continue the same attempt. The teacher can see a recording gap. A pause does not grant extra time.
 
 | Problem | What to do |
 | --- | --- |

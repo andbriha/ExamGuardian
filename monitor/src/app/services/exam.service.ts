@@ -21,7 +21,10 @@ export interface QuestionDto {
 }
 
 export interface ExamDto {
+  isDraft?: boolean;
+  policyVersion?: number;
   id: number;
+  hasAttempts?: boolean;
   title: string;
   description?: string;
   passingScore?: number;
@@ -29,6 +32,7 @@ export interface ExamDto {
   allowedGroup?: string;
   allowedObjects?: string[];
   lobbyMinutes?: number;
+  entryWindowMinutes?: number;
   recordScreen?: boolean;
   estimateGaze?: boolean;
   disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';
@@ -45,6 +49,8 @@ export interface ExamDto {
   timeZoneId?: string;
   scheduledEndTime?: string;
   serverTimeUtc?: string;
+  entryClosesUtc?: string;
+  activeDeadlineUtc?: string;
   createdAt?: string;
   creatorId?: string;
   questionCount?: number;
@@ -56,6 +62,8 @@ export interface ActiveExamSummary {
   title: string;
   allowedGroup: string | null;
   durationMinutes: number;
+  entryWindowMinutes?: number;
+  entryClosesUtc?: string;
   lobbyOpen?: boolean;
   lobbyStudents?: string[];
   scheduledStartTime?: string;
@@ -64,6 +72,8 @@ export interface ActiveExamSummary {
 }
 
 export interface CreateExamDto {
+  isDraft?: boolean;
+  expectedPolicyVersion?: number;
   glassesStudentIds?: string[];
   title: string;
   description?: string;
@@ -77,6 +87,7 @@ export interface CreateExamDto {
   allowedGroup?: string;
   allowedObjects?: string[];
   lobbyMinutes?: number;
+  entryWindowMinutes?: number;
   recordScreen?: boolean;
   estimateGaze?: boolean;
   disconnectPolicy?: 'Strict' | 'Balanced' | 'Lenient';
@@ -97,9 +108,65 @@ export interface CreateExamDto {
     written?: boolean;
     correctIndices?: number[];
     audioWav?: string;
+    preserveAudioQuestionId?: number;
     orderIndex: number;
     options: string[];
   }[];
+}
+
+export interface ExamAuthoringQuestionDto {
+  id: number;
+  text: string;
+  points: number;
+  reportCategory: string;
+  written: boolean;
+  multipleAnswers: boolean;
+  correctIndex: number;
+  correctIndices?: number[];
+  interaction?: { kind: 'short' | 'gaps' | 'matching'; rows: { prompt: string; accepted: string[] }[] };
+  hasAudio: boolean;
+  audioBytes: number;
+  orderIndex: number;
+  options: string[];
+}
+
+export interface ExamAuthoringDto {
+  isDraft?: boolean;
+  policyVersion?: number;
+  id: number;
+  title: string;
+  description?: string;
+  scheduledStartTime: string;
+  scheduledStartLocal: string;
+  timeZoneId: string;
+  durationMinutes: number;
+  allowedGroup?: string;
+  maxAttempts: number;
+  passingScore: number;
+  entryWindowMinutes: number;
+  lobbyMinutes: number;
+  recordScreen: boolean;
+  estimateGaze: boolean;
+  disconnectPolicy: 'Strict' | 'Balanced' | 'Lenient';
+  recordQuestionActivity: boolean;
+  requireDeskCamera: boolean;
+  allowDigitalScratchpad: boolean;
+  allowSpeech: boolean;
+  flagHeadMovement: boolean;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  allowedObjects: string[];
+  glassesStudentIds: string[];
+  hasAttempts: boolean;
+  questions: ExamAuthoringQuestionDto[];
+}
+
+export interface ExtendExamTimeResultDto {
+  examId: number;
+  addedMinutes: number;
+  updatedSessions: number;
+  affectedSessions: {sessionId: number; newDeadlineUtc: string}[];
+  skippedSessions: {sessionId: number; reason: 'AlreadySubmitted' | 'DeadlineAlreadyElapsed'}[];
 }
 
 export interface EnvironmentOverrideDto {
@@ -153,8 +220,24 @@ export class ExamService {
     return this.http.get<ExamDto>(`${this.apiUrl}/${id}`);
   }
 
+  getAuthoring(id: number): Observable<ExamAuthoringDto> {
+    return this.http.get<ExamAuthoringDto>(`${this.apiUrl}/${id}/authoring`);
+  }
+
   create(dto: CreateExamDto): Observable<ExamDto> {
     return this.http.post<ExamDto>(this.apiUrl, dto);
+  }
+
+  update(id: number, dto: CreateExamDto): Observable<ExamDto> {
+    return this.http.put<ExamDto>(`${this.apiUrl}/${id}`, dto);
+  }
+
+  duplicate(id: number): Observable<ExamDto> {
+    return this.http.post<ExamDto>(`${this.apiUrl}/${id}/duplicate`, {});
+  }
+
+  extendTime(id: number, minutes: number, reason: string, operationId: string): Observable<ExtendExamTimeResultDto> {
+    return this.http.post<ExtendExamTimeResultDto>(`${this.apiUrl}/${id}/extend`, { minutes, reason, operationId });
   }
 
   importQti(file: File): Observable<QtiPreview> {

@@ -4,20 +4,25 @@
 #include <QString>
 #include <QVideoSink>
 #include "media_validator.h"
+#include "setup_hardware_probe.h"
 #include "ml_api_client.h"
 #include "core_api_client.h"
+#include "exams/manual_admission_client.h"
 #include "exam_audio_session.h"
 #include "gaze_worker.h"
 
 class MediaViewModel : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject* setupProbe READ setupProbe CONSTANT)
 public:
+    QObject *setupProbe() { return &m_probe; }
     explicit MediaViewModel(QObject *parent = nullptr);
 
     Q_INVOKABLE bool isVirtualCamera(const QString &cameraName);
     Q_INVOKABLE void calibrate(int ticket);
     Q_INVOKABLE void enableGaze(bool enabled, bool local = false);
     Q_INVOKABLE QString lightingStatus() const;
+    Q_INVOKABLE QString frameLighting(QVideoSink *sink) const;
     Q_INVOKABLE void sampleDesk(QVideoSink *sink, bool setup);
     Q_INVOKABLE void resetDeskSample();
     Q_INVOKABLE void checkFaceLighting();
@@ -27,6 +32,9 @@ public:
     }
     Q_INVOKABLE void startVerificationSession();
     Q_INVOKABLE void stopVerificationSession();
+    Q_INVOKABLE void prepareManualCheckIn(int version);
+    Q_INVOKABLE void submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote);
+    Q_INVOKABLE void cancelManualCheckIn();
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
     Q_INVOKABLE void playPronunciation() { m_audio.playPronunciation(); }
 
@@ -75,6 +83,13 @@ signals:
     void verificationError(const QString &message);
     void admissionReceived(const QString &token);
     void verificationAudioStatus(const QString &message);
+    void examUpdated();
+    void manualCheckInPrepared(int requestId, const QString &promptText, const QString &code);
+    void manualCheckInPending(int requestId);
+    void manualCheckInWaitingRoom(const QString &reviewerNotes);
+    void manualCheckInApproved(const QString &reviewerNotes);
+    void manualCheckInDenied(const QString &message);
+    void manualCheckInError(const QString &message);
 
 private:
     bool m_deskBusy = false;
@@ -83,9 +98,11 @@ private:
     int m_deskCostMs = 0;
     QElapsedTimer m_lastDeskFrame;
     ExamAudioSession m_audio;
+    SetupHardwareProbe m_probe;
     MediaValidator m_media;
     MlApiClient    m_mlApi;
     CoreApiClient  m_coreApi;
+    ManualAdmissionClient m_manualAdmission;
     GazeWorker m_gaze;
     int            m_sessionId = 0;
     int m_examId=0;

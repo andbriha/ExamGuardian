@@ -19,6 +19,9 @@
         </div>
         <h3>{{ exam.title }}</h3>
         <p>{{ exam.groupName }}</p>
+        @if (exam.entryClosesUtc) {
+          <p>Start before {{ exam.entryClosesUtc | date:'short' }} · Full duration per student</p>
+        }
         @if (exam.lobbyOpen) {
           <h4>Waiting room · starts {{ exam.startTime | date:'shortTime' }}</h4>
           <details>

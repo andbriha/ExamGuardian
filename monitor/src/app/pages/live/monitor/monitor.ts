@@ -14,10 +14,10 @@ import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 
-import { ExamService, ExamDto, EnvironmentOverrideDto, OverrideStudentDto } from '../../../services/exam.service';
+import { ExamService, ExamDto, ExtendExamTimeResultDto, EnvironmentOverrideDto, OverrideStudentDto } from '../../../services/exam.service';
 import { ViolationService, ViolationAlertDto } from '../../../services/violation.service';
-import { Subject, Subscription, takeUntil } from 'rxjs';
-import { SessionService } from '../../../services/session.service';
+import { Subject, Subscription, map, takeUntil } from 'rxjs';
+import { PendingAdmissionRequest, SessionService } from '../../../services/session.service';
 
 import { AlertQueue, AlertView } from './alert-queue';
 import { AttemptDecisions } from './attempt-decisions';
@@ -197,6 +197,85 @@ export class MonitorComponent implements OnInit, OnDestroy {
   overrideSaving = false;
   overrideError = '';
 
+  pendingAdmissions: PendingAdmissionRequest[] = [];
+  activeAdmission: PendingAdmissionRequest | null = null;
+  admissionLivePhotoUrl: string | null = null;
+  admissionRefPhotoUrl: string | null = null;
+  admissionRefMissing = false;
+  admissionLiveLoaded = false;
+  admissionReferenceLoaded = false;
+  admissionBasis = '';
+  private operationId = '';
+  extensionResult?: ExtendExamTimeResultDto;
+
+  sessionName(id: number): string {
+    return this.students.find(s => s.sessionId === id)?.name || ('Attempt #' + id);
+  }
+
+  get canApprove(): boolean {
+    return this.admissionLiveLoaded && this.admissionReferenceLoaded && !!this.admissionBasis;
+  }
+
+  reloadAdmission(req: PendingAdmissionRequest) {
+    const notes = this.admissionNotes;
+    this.closeAdmissionReview();
+    this.reviewAdmission(req);
+    this.admissionNotes = notes;
+  }
+  admissionNotes = '';
+  admissionSaving = false;
+  admissionError = '';
+
+  showGroupExtend = false;
+  groupExtendMinutes = 5;
+  groupExtendReason = '';
+  groupExtendSaving = false;
+  groupExtendError = '';
+
+  get activeSessionCount(): number {
+    return this.students.filter(s => !s.isFinished).length;
+  }
+
+  toggleGroupExtend() {
+    if (this.groupExtendSaving) return;
+    this.showGroupExtend = !this.showGroupExtend;
+    if (this.showGroupExtend) this.operationId = crypto.randomUUID();
+    this.groupExtendError = '';
+  }
+
+  applyGroupExtension() {
+    const numId = this.examId ? parseInt(this.examId, 10) : NaN;
+    const reason = this.groupExtendReason.trim();
+    if (isNaN(numId) || this.groupExtendSaving) return;
+    if (!Number.isInteger(this.groupExtendMinutes) || this.groupExtendMinutes < 1 || this.groupExtendMinutes > 30) {
+      this.groupExtendError = 'Enter a whole number of minutes between 1 and 30.';
+      return;
+    }
+    if (!reason) {
+      this.groupExtendError = 'Enter a brief reason for extending active attempts.';
+      return;
+    }
+    this.groupExtendSaving = true;
+    this.groupExtendError = '';
+    this.examService.extendTime(numId, this.groupExtendMinutes, reason, this.operationId ||= crypto.randomUUID()).pipe(takeUntil(this.destroyed)).subscribe({
+      next: (res) => {
+        this.groupExtendSaving = false;
+        this.extensionResult = res;
+        this.operationId = '';
+        this.showGroupExtend = false;
+        this.groupExtendReason = '';
+        this.savedMessage = `Added +${res.addedMinutes} min to ${res.updatedSessions} active attempt(s). Running student timers update automatically.`;
+        this.loadSessions(numId);
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.groupExtendSaving = false;
+        this.groupExtendError = err.error?.message || 'Could not extend active attempts.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
   // Video & Timeline states
   sessionViolations: ViolationAlertDto[] = [];
   readonly player: EvidencePlayer;
@@ -208,6 +287,8 @@ export class MonitorComponent implements OnInit, OnDestroy {
   private readonly destroyed = new Subject<void>();
   private observationsRequest?: Subscription;
   private rosterRequest?: Subscription;
+  private admissionRequest?: Subscription;
+  private admissionPhotosSub?: Subscription;
   private pollInterval?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -235,6 +316,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.closeAdmissionReview();
     this.player.clear();
     this.destroyed.next(); this.destroyed.complete();
     if (this.pollInterval) {
@@ -268,6 +350,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
   }
 
   private loadSessions(examIdNum: number): void {
+    this.loadPendingAdmissions(examIdNum);
     if (this.rosterRequest && !this.rosterRequest.closed) return;
     this.rosterRequest = this.sessionService.getLiveAttempts(examIdNum).pipe(takeUntil(this.destroyed)).subscribe({
       next: (sessions) => {
@@ -275,6 +358,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
         this.refreshedAt = new Date();
         this.students = liveRoster(sessions, examIdNum).sort(compareSessions);
         for (const {key} of this.filters) this.counts[key] = this.students.filter(sessionFilters[key]).length;
+        this.counts.resume += this.pendingAdmissions.length;
         this.queue.setExamId(examIdNum > 0 ? examIdNum : undefined);
         this.queue.setRoster(this.students);
         this.syncSelection();
@@ -283,6 +367,125 @@ export class MonitorComponent implements OnInit, OnDestroy {
       },
       error: () => {
         this.rosterError = "Session data temporarily unavailable.";
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  private loadPendingAdmissions(examIdNum: number): void {
+    if (!examIdNum || !this.sessionService?.pendingAdmissionRequests) return;
+    this.admissionRequest?.unsubscribe();
+    this.admissionRequest = this.sessionService.pendingAdmissionRequests(examIdNum)
+      .pipe(takeUntil(this.destroyed))
+      .subscribe({
+        next: (rows) => {
+          this.pendingAdmissions = rows ?? [];
+          if (this.activeAdmission && !this.pendingAdmissions.some(r => r.id === this.activeAdmission?.id)) {
+            this.closeAdmissionReview();
+          }
+          this.counts.resume = this.students.filter(sessionFilters.resume).length + this.pendingAdmissions.length;
+          this.cdr.detectChanges();
+        },
+        error: () => { /* keep last known pending list */ },
+      });
+  }
+
+  reviewAdmission(req: PendingAdmissionRequest): void {
+    if (this.activeAdmission?.id === req.id) {
+      this.closeAdmissionReview();
+      return;
+    }
+    this.closeAdmissionReview();
+    this.activeAdmission = req;
+    this.admissionNotes = '';
+    this.admissionError = '';
+    this.admissionRefMissing = !req.hasReferencePhoto && !req.openingReview;
+
+    const sub = new Subscription();
+    this.admissionPhotosSub = sub;
+    if (this.sessionService?.admissionRequestPhoto) {
+      sub.add(this.sessionService.admissionRequestPhoto(req.id).pipe(takeUntil(this.destroyed)).subscribe({
+        next: blob => {
+          if (this.activeAdmission?.id !== req.id) return;
+          this.admissionLivePhotoUrl = URL.createObjectURL(blob);
+          this.cdr.detectChanges();
+        },
+        error: () => {
+          if (this.activeAdmission?.id !== req.id) return;
+          this.admissionError = 'Could not load the student check-in photo.';
+          this.cdr.detectChanges();
+        }
+      }));
+    }
+    if (this.sessionService?.admissionRequestPhotoWithSource || this.sessionService?.admissionRequestPhoto) {
+      const face$ = this.sessionService.admissionRequestPhotoWithSource
+        ? this.sessionService.admissionRequestPhotoWithSource(req.id, 'face')
+        : this.sessionService.admissionRequestPhoto(req.id, 'face').pipe(map(blob => ({ blob, source: null as string | null })));
+      sub.add(face$.pipe(takeUntil(this.destroyed)).subscribe({
+        next: ({ blob, source }) => {
+          if (this.activeAdmission?.id !== req.id) return;
+          if (!!req.openingReview !== (source === 'reviewed')) {
+            this.admissionError = 'The review changed. Reopen the request to compare both photos.';
+            this.cdr.detectChanges();
+            return;
+          }
+          if (source === 'camera') {
+            this.admissionRefMissing = true;
+            if (this.admissionBasis === 'Profile') this.admissionBasis = '';
+          } else if (source === 'profile') {
+            this.admissionRefMissing = false;
+          }
+          if (this.admissionRefPhotoUrl) {
+            URL.revokeObjectURL(this.admissionRefPhotoUrl);
+          }
+          this.admissionRefPhotoUrl = URL.createObjectURL(blob);
+          this.cdr.detectChanges();
+        },
+        error: () => {
+          if (this.activeAdmission?.id !== req.id) return;
+          this.admissionError = 'Could not load the comparison photo. Retry before approving.';
+          this.cdr.detectChanges();
+        }
+      }));
+    }
+    this.cdr.detectChanges();
+  }
+
+  closeAdmissionReview(): void {
+    this.admissionPhotosSub?.unsubscribe();
+    this.admissionPhotosSub = undefined;
+    if (this.admissionLivePhotoUrl) {
+      URL.revokeObjectURL(this.admissionLivePhotoUrl);
+      this.admissionLivePhotoUrl = null;
+    }
+    if (this.admissionRefPhotoUrl) {
+      URL.revokeObjectURL(this.admissionRefPhotoUrl);
+      this.admissionRefPhotoUrl = null;
+    }
+    this.admissionLiveLoaded = this.admissionReferenceLoaded = false;
+    this.admissionBasis = '';
+    this.activeAdmission = null;
+    this.admissionNotes = '';
+    this.admissionError = '';
+    this.admissionRefMissing = false;
+  }
+
+  decideAdmission(approve: boolean): void {
+    const req = this.activeAdmission;
+    const notes = this.admissionNotes.trim();
+    if (!req || !notes || (approve && !this.canApprove) || this.admissionSaving || !this.sessionService?.decideAdmissionRequest) return;
+    this.admissionSaving = true;
+    this.admissionError = '';
+    this.sessionService.decideAdmissionRequest(req.id, approve, notes, this.admissionBasis).pipe(takeUntil(this.destroyed)).subscribe({
+      next: () => {
+        this.admissionSaving = false;
+        this.savedMessage = (approve ? 'Manual check-in approved for ' : 'Manual check-in denied for ') + req.studentName + '.';
+        this.closeAdmissionReview();
+        this.reloadAfterDecision();
+      },
+      error: err => {
+        this.admissionSaving = false;
+        this.admissionError = err?.error?.message || 'Could not save check-in decision.';
         this.cdr.detectChanges();
       }
     });
