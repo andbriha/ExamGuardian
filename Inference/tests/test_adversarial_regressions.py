@@ -147,9 +147,7 @@ class AdversarialPipelineRegressionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            ref_dir = tmp_path / "references"
-            ref_dir.mkdir(parents=True, exist_ok=True)
-            (ref_dir / "ref_u03.jpg").write_bytes(jpg)
+            self.enterContext(patch("core.video.storage.FrameStorage.read_reference", return_value=jpg))
             prev_img = os.environ.get("INFERENCE_IMAGES_PATH")
             os.environ["INFERENCE_IMAGES_PATH"] = str(tmp_path)
             try:

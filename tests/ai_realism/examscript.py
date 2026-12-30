@@ -18,6 +18,7 @@ import numpy as np
 
 from .runtime import (
     REPO_ROOT,
+    REPLAY_START,
     BenchmarkModels,
     InferenceSandboxPaths,
     NoTranscriptSpeechStub,
@@ -290,7 +291,7 @@ def _execute_student_in_cohort(
 
     if gate_res.admitted:
         ref_id = f"examref_{session_id}"
-        (sandbox.references_dir / f"{ref_id}.jpg").write_bytes(ref_bytes)
+        sandbox.register_reference(ref_id, ref_bytes)
         session_ctx = {**playbook.policy, "referenceId": ref_id}
         active_rig = student.camera
 
@@ -452,7 +453,7 @@ def _execute_student_in_cohort(
                 models.identity,
                 models.faces_pool,
                 sample_interval=1,
-                virtual_now=1_000_000.0 + float(ts),
+                virtual_now=REPLAY_START + float(ts),
             )
 
             tracker.poll(float(ts))

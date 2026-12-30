@@ -7,6 +7,8 @@ import time
 
 from .runtime import (
     REPO_ROOT,
+    REPLAY_START,
+    InferenceSandboxPaths,
     BenchmarkModels,
     NoTranscriptSpeechStub,
     OutboxEpisodeTracker,
@@ -38,13 +40,11 @@ def evaluate_scenario(
     composed: ComposedScenario,
     models: BenchmarkModels,
     session_id: int,
-    images_dir: Path,
+    sandbox: InferenceSandboxPaths,
 ) -> dict:
     spec = composed.spec
     ref_id = f"ref_{session_id}_{spec.id}"
-    ref_path = images_dir / "references" / f"{ref_id}.jpg"
-    ref_path.parent.mkdir(parents=True, exist_ok=True)
-    ref_path.write_bytes(composed.reference_bytes)
+    sandbox.register_reference(ref_id, composed.reference_bytes)
 
     session_ctx = {
         **spec.policy,
@@ -78,7 +78,7 @@ def evaluate_scenario(
                 models.identity,
                 models.faces_pool,
                 sample_interval=frame_item.sample_interval,
-                virtual_now=1_000_000.0 + float(frame_item.relative_ts),
+                virtual_now=REPLAY_START + float(frame_item.relative_ts),
             )
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
             if res.get("identity_checked"):
@@ -224,14 +224,13 @@ def run_suite(
         results: list[dict] = []
         for idx, spec in enumerate(specs, start=1):
             composed = composer.compose(spec, seed=seed + idx)
-            results.append(evaluate_scenario(composed, models, 10000 + idx, sandbox.images_dir))
+            results.append(evaluate_scenario(composed, models, 10000 + idx, sandbox))
 
         load_res = None
         if include_load:
             base_ref = composer.compose(build_structured_scenarios()[0], seed=seed).reference_bytes
             for i in range(load_students):
-                rp = sandbox.references_dir / f"bench_ref_{90000 + i}.jpg"
-                rp.write_bytes(base_ref)
+                sandbox.register_reference(f"bench_ref_{90000 + i}", base_ref)
 
             def _run_one(sid: int, ctx: dict, jpg: bytes, ts: int, step: int, vnow: float) -> dict:
                 return process_frame(

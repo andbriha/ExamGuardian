@@ -1,5 +1,5 @@
 # models/liveness_analyzer.py
-from core.pose_coordinates import anatomical_yaw, relative_pitch
+from core.pose_coordinates import anatomical_yaw, eye_roll_degrees, relative_pitch
 from models.gaze import eye_features
 from models.frame_quality import landmark_image, quality_reason
 import threading
@@ -9,6 +9,7 @@ import numpy as np
 import mediapipe as mp
 import urllib.request
 import os
+from pathlib import Path
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 class LivenessAnalyzer:
 
-    MODEL_PATH  = "models/face_landmarker.task"
+    MODEL_PATH  = str(Path(__file__).resolve().parent / "face_landmarker.task")
     MODEL_URL   = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
     def __init__(self, yaw_threshold: float = 0.19, pitch_threshold: float = 0.17):
         self.yaw_threshold = yaw_threshold
@@ -36,7 +37,7 @@ class LivenessAnalyzer:
         self._lock = threading.Lock()
 
     def _ensure_model(self):
-        os.makedirs("models", exist_ok=True)
+        os.makedirs(os.path.dirname(self.MODEL_PATH), exist_ok=True)
         if not os.path.exists(self.MODEL_PATH):
             logger.info("[LivenessAnalyzer] Downloading face_landmarker.task...")
             urllib.request.urlretrieve(self.MODEL_URL, self.MODEL_PATH)
@@ -138,6 +139,7 @@ class LivenessAnalyzer:
         return {
             "has_face": True,
             "face_box": [x1/w, y1/h, x2/w, y2/h],
+            "roll_degrees": eye_roll_degrees(lm[33], lm[263], w, h),
             "eyes": None if quality else eye_features(lm, shapes, yaw, pitch),
             "quality_reason": quality,
             "gesture_pitch": round(relative_pitch(lm[1].y, lm[10].y, lm[152].y), 4),

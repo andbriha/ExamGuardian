@@ -3,6 +3,21 @@ import math
 import statistics
 
 
+def eye_roll_degrees(left, right, width, height):
+    """Image-space eye line. Landmark coordinates have different horizontal and vertical scales."""
+    dx = (right.x - left.x) * width
+    dy = (right.y - left.y) * height
+    if not math.isfinite(dx) or not math.isfinite(dy) or dx <= 0 or math.hypot(dx, dy) < 12:
+        return None
+    return math.degrees(math.atan2(dy, dx))
+
+
+def identity_pose_ready(pose):
+    # Strong roll can hide part of the face and make the embedding unreliable.
+    angle = pose.get("roll_degrees", 0.0)
+    return isinstance(angle, (float, int)) and math.isfinite(angle) and abs(angle) <= 45
+
+
 def anatomical_yaw(nose_x: float, edge_a_x: float, edge_b_x: float) -> float:
     # Subject-left projects toward image-right: negative yaw is anatomical left.
     return ((edge_a_x + edge_b_x) / 2.0 - nose_x) / max(abs(edge_a_x - edge_b_x), 0.05)

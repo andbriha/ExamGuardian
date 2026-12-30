@@ -30,13 +30,13 @@ def evaluate(folder: Path, persona: str) -> dict:
     shots = verified_shots(folder, persona)
     # Import the model runtime only after validating all six recordings.
     from .run_real_dataset_eval import _sample_video_1hz
-    from ..runtime import BenchmarkModels, inference_sandbox, read_outbox_episodes
+    from ..runtime import REPLAY_START, BenchmarkModels, inference_sandbox, read_outbox_episodes
     from ..perturbations import encode_jpeg_bytes
     from core.recording_review import inspect_clip
     from core.video.pipeline import process_frame
 
     with inference_sandbox() as sandbox, BenchmarkModels(backend="real") as models:
-        (sandbox.references_dir / "webcam_reference.jpg").write_bytes((folder / shots[0]["file"]).read_bytes())
+        sandbox.register_reference("webcam_reference", (folder / shots[0]["file"]).read_bytes())
         # Maintain one continuous timeline so short actions retain the neutral baseline.
         context = dict(referenceId="webcam_reference", flagHeadMovement=True, allowedObjects=[])
         ts = 0
@@ -56,7 +56,7 @@ def evaluate(folder: Path, persona: str) -> dict:
                     models.identity,
                     models.faces_pool,
                     sample_interval=1,
-                    virtual_now=9_000_000.0 + ts,
+                    virtual_now=REPLAY_START + ts,
                 )
                 ts += 1
         desk = shots[-1]

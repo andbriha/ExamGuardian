@@ -8,10 +8,12 @@ import secrets
 import sqlite3
 import time
 
+from core.face_alignment import alignment_for, compare_frame
+from core.pose_coordinates import identity_pose_ready
 from core.challenges import advance, frontal
 from core.verification_store import state_connection
 from .admission import issue_admission
-from .challenges import ChallengeConflict, STATE_PATH
+from .challenges import ChallengeConflict, STATE_PATH, ensure_state
 
 
 def check_frame(row, cur_bytes, identity, liveness, started):
@@ -37,15 +39,16 @@ def check_frame(row, cur_bytes, identity, liveness, started):
     anchored = state.get("live_until", 0) > now and continuous
     if not continuous:
         state = {}
-    neutral = frontal(pose, task)
+    pose_ready = identity_pose_ready(pose)
+    neutral = pose_ready and frontal(pose, task)
     if quality:
         result = {"match": False, "reason": quality}
-    elif not anchored and not neutral:
+    elif not pose_ready or (not anchored and not neutral):
         result = {"match": False, "reason": "look_forward_first"}
     elif anchored:
         result = {"match": True, "cached_anchor": True}
     else:
-        result = identity.compare(photo.read_bytes(), cur_bytes, check_spoof=True)
+        result = compare_frame(identity, photo.read_bytes(), cur_bytes, True, alignment_for(pose))
     response = {
         "verified": False,
         "stage": "quality" if quality else "identity",
@@ -73,7 +76,7 @@ def check_frame(row, cur_bytes, identity, liveness, started):
             final = (
                 result
                 if not anchored
-                else identity.compare(photo.read_bytes(), cur_bytes, check_spoof=True)
+                else compare_frame(identity, photo.read_bytes(), cur_bytes, True, alignment_for(pose))
             )
             response["id_distance"] = final.get("distance")
             if not final.get("match"):
@@ -120,6 +123,7 @@ def _commit(challenge_id, task, frame_hash, previous_motion, state, complete, re
     with state_connection(STATE_PATH) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
+        ensure_state(db)
         # Reload after inference: another worker may have advanced/consumed this challenge.
         row = db.execute("SELECT * FROM challenges WHERE id=?", (challenge_id,)).fetchone()
         if (

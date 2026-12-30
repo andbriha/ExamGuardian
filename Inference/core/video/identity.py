@@ -6,21 +6,25 @@ import logging
 from threading import Lock
 import time
 
+from core.face_alignment import compare_frame
 from core.episodes import observe, read_session_meta
 from core.video.storage import FrameStorage
 
 log = logging.getLogger(__name__)
-INCONCLUSIVE = {"no_face_in_frame", "face_too_small", "identity_unavailable"}
+INCONCLUSIVE = {"no_face_detected", "no_face_in_frame", "face_too_small", "identity_unavailable", "reference_missing"}
 
 
-def compare(identity, reference, image):
+def compare(identity, reference, image, alignment=None):
     # Anti-spoofing runs at admission. Recompressed periodic frames are used for matching only.
     if reference is None:
         return {"match": False, "reason": "reference_missing"}
-    return identity.compare(reference, image, False)
+    return compare_frame(identity, reference, image, False, alignment)
 
 
 def apply_match(coverage, match, tick):
+    if match.get("reason") == "reference_missing":
+        coverage["reference_missing"] = coverage.get("reference_missing", 0) + 1
+        return []
     coverage["checks"] = coverage.get("checks", 0) + 1
     if match.get("match"):
         coverage["matches"] = coverage.get("matches", 0) + 1
@@ -49,6 +53,7 @@ class IdentitySample:
     reference_id: str | None
     observed_at: str
     jpeg: bytes
+    alignment: tuple[float, float, float] | None = None
 
 
 class IdentityQueue:
@@ -118,7 +123,7 @@ class IdentityQueue:
         if time.time() - previous.get("last_check_at", 0) < (3 if previous.get("retry") else sample.interval):
             return
         reference = FrameStorage.read_reference(sample.reference_id)
-        match = compare(identity, reference, sample.jpeg)
+        match = compare(identity, reference, sample.jpeg, sample.alignment)
         retry = match.get("reason") in INCONCLUSIVE
         receipt = {
             "studentId": sample.student_id,
@@ -134,7 +139,8 @@ class IdentityQueue:
             observations.extend(apply_match(coverage, match, sample.tick))
             coverage["last_check_at"] = time.time()
             coverage["retry"] = retry
-            receipt["identityChecks"] = coverage["checks"]
+            if reference is not None:
+                receipt["identityChecks"] = coverage["checks"]
 
         def evidence(event):
             from core.video.pipeline import decode_frame
@@ -151,5 +157,5 @@ class IdentityQueue:
             evidence_writer=evidence,
             identity_interval=sample.interval,
             state_updater=update,
-            identity_receipt=receipt,
+            identity_receipt=receipt if reference is not None else None,
         )

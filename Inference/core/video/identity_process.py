@@ -25,8 +25,8 @@ def _ready():
     return _model is not None
 
 
-def _compare(reference, current, check_spoof):
-    return _model.compare(reference, current, check_spoof)
+def _compare(reference, current, check_spoof, alignment):
+    return _model.compare(reference, current, check_spoof, alignment=alignment)
 
 
 class IdentityProcess:
@@ -45,9 +45,9 @@ class IdentityProcess:
         if not self._pool.submit(_ready).result():
             raise RuntimeError("Identity worker unavailable")
 
-    def compare(self, reference, current, check_spoof=True):
+    def compare(self, reference, current, check_spoof=True, *, alignment=None):
         try:
-            return self._pool.submit(_compare, reference, current, check_spoof).result()
+            return self._pool.submit(_compare, reference, current, check_spoof, alignment).result()
         except BrokenProcessPool:
             self.failed = True
             return {"match": False, "reason": "identity_unavailable"}

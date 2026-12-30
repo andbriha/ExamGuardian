@@ -27,9 +27,9 @@ class IdentityProcessTests(unittest.TestCase):
 
     def test_admission_keeps_spoof_check_and_periodic_matching_opts_out(self):
         self.worker.compare(b"ref", b"live")
-        self.worker.compare(b"ref", b"frame", False)
+        self.worker.compare(b"ref", b"frame", False, alignment=(21., .5, .5))
         self.assertEqual([call.args[1:] for call in self.submit.call_args_list],
-                         [(b"ref", b"live", True), (b"ref", b"frame", False)])
+                         [(b"ref", b"live", True, None), (b"ref", b"frame", False, (21., .5, .5))])
 
     def test_worker_exit_is_never_reported_as_a_match(self):
         self.submit.return_value.result.side_effect = BrokenProcessPool()
@@ -111,6 +111,37 @@ class IdentityQueueTests(unittest.TestCase):
         self.assertEqual(receipt["identityChecks"], 1)
         self.assertTrue(receipt["identityVerified"])
         self.assertEqual(receipt["observedAt"], self.sample(1).observed_at)
+
+    def test_missing_reference_does_not_emit_receipts_or_mismatches(self):
+        with patch.object(FrameStorage, "read_reference", return_value=None):
+            for tick in (0, 4, 8):
+                with patch("core.video.identity.time.time", return_value=1000 + tick):
+                    IdentityQueue._check(self.sample(12, tick), self.identity)
+        self.identity.compare.assert_not_called()
+        _, coverage = episodes.read_session_meta(12)
+        self.assertEqual(coverage["reference_missing"], 3)
+        self.assertNotIn("checks", coverage)
+        self.assertNotIn("mismatches", coverage)
+        with outbox.connect() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM outbox").fetchone()[0], 0)
+        with patch("core.video.identity.time.time", return_value=1012):
+            IdentityQueue._check(self.sample(12, 12), self.identity)
+        _, coverage = episodes.read_session_meta(12)
+        self.assertEqual(coverage["checks"], 1)
+        self.assertEqual(coverage["matches"], 1)
+
+    def test_ambiguous_detection_does_not_identify_an_impostor(self):
+        self.identity.compare.return_value = {"match": False, "reason": "no_face_detected"}
+        for tick in (0, 4, 8):
+            with patch("core.video.identity.time.time", return_value=1000 + tick):
+                IdentityQueue._check(self.sample(12, tick), self.identity)
+        _, coverage = episodes.read_session_meta(12)
+        self.assertEqual(self.identity.compare.call_count, 3)
+        self.assertNotIn("mismatches", coverage)
+        self.assertNotIn("matches", coverage)
+        with outbox.connect() as db:
+            rows = [json.loads(row[0]) for row in db.execute("SELECT payload FROM outbox")]
+        self.assertFalse(any(row.get("violationType") for row in rows))
 
     def test_inconclusive_then_mismatch_uses_original_evidence_and_capture_time(self):
         self.identity.compare.side_effect = [

@@ -22,6 +22,10 @@ ExamGuardian supports a self-hosted examination and a reasoned human decision. A
 - **Check my setup** checks the local environment, camera lighting, microphone level relative to background noise, optional display capture and three test uploads. Hearing a signal does not establish speech intelligibility.
 - Production requires explicit consent by default. Core records the policy version and server time. The attempt freezes the exam, question order, attempt limits and reconnection policy.
 
+### Automatic identity checks during an attempt
+
+Inference needs both the reference photo and a record of a completed check-in or an unexpired retention entry in its verification database. If the database is lost, a surviving photo alone cannot establish identity. The comparison is inconclusive. Keep the verification database and images together when restoring a deployment.
+
 ### Manual check-in and opening
 
 Core decodes and re-encodes the two JPEGs. The examiner views both photos, selects a verification basis and writes a note. A profile photo takes priority over a camera reference. An approval before opening still needs a fresh frame. The student sends a short-lived challenge and the frame to `confirm-open`.
@@ -56,7 +60,7 @@ Acceptance (`Accepted`) requires completed grading, delivered evidence (or expli
 
 ## AI and operational boundaries
 
-Identity checks use DeepFace (`Facenet512` + `Fasnet` anti-spoofing, downscaled to `<= 640 px`). MediaPipe estimates landmarks and YOLOv8n detects objects. WebRTC screens live audio and the Docker image includes Silero VAD for confirmation. Live Vosk transcription is off by default. Episode timing depends on the observation type and sampling interval. Nginx starts independently of Inference readiness so exam access and grading survive AI restarts.
+DeepFace compares faces with `Facenet512` on images downscaled to at most 640 px on the long edge. Admission checks also run `Fasnet` anti-spoofing. During the exam, [periodic comparisons](/docs/05-ai-engine#why-does-a-tilted-photo-matter) check identity without repeating anti-spoofing. MediaPipe estimates landmarks and YOLOv8n detects objects. WebRTC screens live audio and the Docker image includes Silero VAD for confirmation. Live Vosk transcription is off by default. Episode timing depends on the observation type and sampling interval. Nginx starts independently of Inference readiness so exam access and grading survive AI restarts.
 
 Development and production Compose profiles isolate secrets, databases, media volumes, signing keys and client queues. DEV attempts using identity bypass (`dev_`) are permanently marked and excluded from `Accepted` verdicts and grade exports.
 
