@@ -45,6 +45,12 @@ Before the first sample, Core can send `initialCameraDelaySeconds=1` in the star
 3. **Keep model state separate.** By default one worker uses the local predictor. With two to four CPU workers, `core/video/detection.py` runs one YOLO predictor per child process. Live MediaPipe calls remain serialized. A broken detector pool falls back to the local predictor and raises `detector_fallback` in health diagnostics. A failure during model warmup prevents readiness.
 4. **Preserve the observation history.** Four audio slots handle independent voice activity detectors. A ten-second PCM buffer per attempt persists its write position with the samples. A gap resets continuity. Concurrent SQLite writers can share a commit with separate savepoints. A request only receives its result after commit. The episode and its delivery payload still commit together.
 
+## Why does a tilted photo matter?
+
+A student can sit upright while their enrollment photo leans to one side. The service estimates the eye line on each usable image independently. With a reliable face box and a roll of 15° to 45°, it rotates a working copy for comparison. The original portrait and recording stay unchanged. The live comparison reuses landmarks from that exact frame. DeepFace's own eye-based rotation is disabled. At admission the anti-spoofing model sees the same prepared frame as the identity comparison.
+
+The identity worker caches up to 64 reference representations keyed by a digest of the photo. A different photo gets a new comparison on first use. Repeated matches reuse the representation until eviction or restart. Periodic checks wait for a better live frame when the measured tilt exceeds 45°. A missing reference or an unreadable face does not establish a mismatch.
+
 ## When does the teacher see an identity check?
 
 A camera response means the live frame has been processed. The identity result can arrive later. If the face is usable and a comparison is due, the service queues the original JPEG and releases the frame worker. The queue holds one sample per attempt, up to 64 attempts and 32 MiB of JPEG data in total. At capacity the next eligible frame can try again. An inconclusive comparison can be retried after three seconds.

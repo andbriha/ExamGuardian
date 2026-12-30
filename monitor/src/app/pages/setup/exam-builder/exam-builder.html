@@ -86,7 +86,7 @@
           <select id="eyewear-student" #picker (change)="approveGlasses(picker.value); picker.value = ''">
             <option value="">Select a student</option>
             @for (student of eyewearRoster; track student.id) {
-              @if ((!exam.allowedGroup || student.group === exam.allowedGroup) && !approvedStudents.includes(student)) {
+              @if (inParticipantGroup(student) && !approvedStudents.includes(student)) {
                 <option [value]="student.id">{{ student.fullName }} ({{ student.login }})</option>
               }
             }
@@ -100,11 +100,13 @@
           <button type="button" class="secondary" (click)="loadEyewearRoster()" [disabled]="eyewearLoading">
             {{ eyewearLoading ? 'Loading students…' : 'Approve corrective glasses' }}
           </button>
-          @if (eyewearError) { <small role="alert">Could not verify the full student list. Retry to restore existing glasses permissions before saving.</small> }
           @if (missingGlassesCount > 0) {
+            <small role="alert">Some approved students are no longer available in this group. Retry the lookup or remove only the unavailable entries before saving.</small>
             <button type="button" class="secondary" (click)="dismissMissingGlasses()">
-              Remove {{ missingGlassesCount }} unavailable student(s) from glasses list
+              Remove {{ missingGlassesCount }} unavailable {{ missingGlassesCount === 1 ? 'student' : 'students' }} from glasses list
             </button>
+          } @else if (eyewearError) {
+            <small role="alert">Could not load the student list. Retry to restore existing glasses permissions before saving.</small>
           }
         }
       </div>

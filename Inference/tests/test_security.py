@@ -119,6 +119,10 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         req.body.assert_not_awaited()
         req.headers["x-api-key"] = self.settings.ai_api_key
         identity = Mock()
+        live = Mock()
+        pose = dict(has_face=True, yaw=0, eyes_closed=0, mouth=0, roll_degrees=0)
+        live.analyze_continuous.return_value = pose
+        self.enterContext(patch.object(route, "get_liveness_analyzer", return_value=live))
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"INFERENCE_IMAGES_PATH": root}), \
                 patch.object(route, "identity_slot", available), \
                 patch.object(route, "get_identity_analyzer", return_value=identity):
@@ -129,11 +133,15 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
             identity.compare.assert_not_called()
             path.write_bytes(b"reviewed")
+            pose["roll_degrees"] = 65
+            self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
+            identity.compare.assert_not_called()
+            pose["roll_degrees"] = 0
             identity.compare.return_value = {"match": False}
             self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
             identity.compare.return_value = {"match": True}
             self.assertEqual((await route.opening_check(student, reference, req)).status_code, 204)
-            identity.compare.assert_called_with(b"reviewed", b"frame", check_spoof=True)
+            identity.compare.assert_called_with(b"reviewed", b"frame", True)
 
     async def test_legacy_clients_and_missing_model_receive_visual_tasks(self):
         user = {"id": str(uuid4())}
@@ -462,6 +470,51 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(admission["sub"],user["id"])
         with self.assertRaises(HTTPException): await verify(b"replayed")
 
+    def test_reference_requires_checkin_and_recovers_after_state_loss(self):
+        from pathlib import Path
+        from core.verification import challenges
+        from core.video.storage import FrameStorage
+        from core.video.identity import compare, apply_match, INCONCLUSIVE
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, INFERENCE_IMAGES_PATH=tmp), \
+                patch.object(challenges, "STATE_PATH", Path(tmp, "verification.sqlite3")):
+            user = str(uuid4())
+            Path(tmp, user + ".jpg").write_bytes(b"portrait")
+            key, expires = challenges.create(user, 9, ["turn_left"], "")
+            self.assertIsNone(FrameStorage.read_reference(key))
+            with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
+                db.execute("UPDATE challenges SET used=1 WHERE id=?", (key,))
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
+                # An active check-in writer must not block a normal read.
+                self.assertEqual(FrameStorage.read_reference(key), b"portrait")
+
+            challenges.STATE_PATH.unlink()
+            refs = Path(tmp, "references")
+            manual = "manual_" + uuid4().hex
+            for candidate in [manual, "manual_unknown", "dev_" + uuid4().hex]:
+                (refs / (candidate + ".jpg")).write_bytes(b"manual")
+                expected = b"manual" if candidate == manual else None
+                self.assertEqual(FrameStorage.read_reference(candidate), expected)
+
+            ref = FrameStorage.read_reference(key)
+            self.assertIsNone(ref)
+            outcome = compare(None, ref, b"frame")
+            self.assertIn(outcome["reason"], INCONCLUSIVE)
+            coverage = {}
+            self.assertEqual(apply_match(coverage, outcome, 12), [])
+            self.assertEqual(coverage, {"reference_missing": 1})
+            challenges.cleanup_expired(expires + 10 * 3600)
+            self.assertFalse((refs / (key + ".jpg")).exists())
+            self.assertEqual(FrameStorage.read_reference(manual), b"manual")
+            challenges.STATE_PATH.unlink()
+            with self.assertRaises(challenges.ChallengeConflict):
+                challenges.active(key, user)
+            challenges.STATE_PATH.unlink(missing_ok=True)
+            challenges.cleanup_expired(time.time())
+            new_key, _ = challenges.create(user, 9, ["turn_left"], "")
+            self.assertEqual(challenges.active(new_key, user)["student"], user)
+
     async def test_later_checkin_preserves_used_reference_but_cannot_replay_challenge(self):
         from pathlib import Path
         from core.verification import challenges
@@ -474,6 +527,10 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
             db.execute("UPDATE challenges SET used=1 WHERE id=?", (key,))
             db.execute("INSERT INTO challenge_frames VALUES (?,?)", (key, "sample"))
             db.commit()
+        from core.video.storage import FrameStorage
+        # Lease renewal near expiry must also succeed before background cleanup migrates the used challenge row.
+        with patch.object(challenges.time, "time", return_value=expires + 8 * 3600):
+            self.assertEqual(FrameStorage.read_reference(key), b"original")
         photo.write_bytes(b"changed")
         with patch.object(challenges.time, "time", return_value=expires + 600):
             challenges.create(str(uuid4()), 10, ["turn_left"], "")
@@ -483,16 +540,17 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
             self.assertIsNone(db.execute("SELECT id FROM challenges WHERE id=?", (key,)).fetchone())
             self.assertIsNone(db.execute("SELECT hash FROM challenge_frames WHERE challenge=?", (key,)).fetchone())
-        from core.video.storage import FrameStorage
-        with patch.object(challenges.time, "time", return_value=expires + 8 * 3600):
+        with patch.object(challenges.time, "time", return_value=expires + 9 * 3600):
             self.assertEqual(FrameStorage.read_reference(key), b"original")
-        challenges.cleanup_expired(expires + 9 * 3600)
+        challenges.cleanup_expired(expires + 10 * 3600)
         self.assertTrue(reference.exists())
-        with patch.object(challenges.time, "time", return_value=expires + 10 * 3600):
+        with patch.object(challenges.time, "time", return_value=expires + 11 * 3600):
             self.assertIsNone(FrameStorage.read_reference(key))
         self.assertTrue(reference.exists())
-        challenges.cleanup_expired(expires + 10 * 3600)
+        challenges.cleanup_expired(expires + 11 * 3600)
         self.assertFalse(reference.exists())
+        reference.write_bytes(b"restored after expiry")
+        self.assertIsNone(FrameStorage.read_reference(key))
 
     async def test_new_challenge_replaces_previous_unused_challenge_and_reference(self):
         from pathlib import Path

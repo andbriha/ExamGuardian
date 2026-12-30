@@ -392,7 +392,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "image",
             0.0,
             intel_lic,
-            ["kind:reference", "stream:face", "persona:p01", "cond:normal_light", "origin:public_cc0"],
+            ["kind:reference", "stream:face", "persona:p01", "cond:normal_light", "origin:public_licensed"],
         ),
         _entry(
             "ref_real_p02",
@@ -400,7 +400,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "image",
             0.0,
             intel_lic,
-            ["kind:reference", "stream:face", "persona:p02", "cond:normal_light", "origin:public_cc0"],
+            ["kind:reference", "stream:face", "persona:p02", "cond:normal_light", "origin:public_licensed"],
         ),
         _entry(
             "real_face_honest_p01",
@@ -408,7 +408,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             12.0,
             intel_lic,
-            ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:normal_light", "origin:public_licensed"],
             fps=fps_f,
         ),
         _entry(
@@ -426,7 +426,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             10.0,
             intel_lic,
-            ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:side_camera", "origin:public_cc0"],
+            ["stream:face", "persona:p01", "behavior:honest_frontal", "cond:side_camera", "origin:public_licensed"],
             fps=fps_f,
         ),
         _entry(
@@ -441,7 +441,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
                 "behavior:honest_frontal",
                 "behavior:impostor_swap",
                 "cond:normal_light",
-                "origin:public_cc0",
+                "origin:public_licensed",
             ],
             fps=fps_m,
         ),
@@ -451,7 +451,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             8.0,
             intel_lic,
-            ["stream:face", "persona:p01", "behavior:looking_away", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "persona:p01", "behavior:looking_away", "cond:normal_light", "origin:public_licensed"],
             fps=fps_f,
         ),
         _entry(
@@ -460,7 +460,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             10.0,
             intel_lic,
-            ["stream:face", "persona:p01", "behavior:looking_down", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "persona:p01", "behavior:looking_down", "cond:normal_light", "origin:public_licensed"],
             fps=fps_f,
         ),
         _entry(
@@ -469,7 +469,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             9.0,
             intel_lic,
-            ["stream:face", "persona:p02", "behavior:looking_down", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "persona:p02", "behavior:looking_down", "cond:normal_light", "origin:public_licensed"],
             fps=fps_m,
         ),
         _entry(
@@ -478,7 +478,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             10.5,
             intel_lic,
-            ["stream:face", "behavior:face_missing", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "behavior:face_missing", "cond:normal_light", "origin:public_licensed"],
             fps=fps_f,
         ),
         _entry(
@@ -487,7 +487,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             10.0,
             intel_lic,
-            ["stream:face", "persona:p01", "behavior:second_person", "cond:normal_light", "origin:public_cc0"],
+            ["stream:face", "persona:p01", "behavior:second_person", "cond:normal_light", "origin:public_licensed"],
             fps=fps_2,
         ),
         _entry(
@@ -505,7 +505,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "video",
             6.0,
             "BSD-3-Clause (OpenCV samples/data)",
-            ["stream:desk", "behavior:laptop", "origin:public_cc0"],
+            ["stream:desk", "behavior:laptop", "origin:public_licensed"],
             fps=12.0,
         ),
         _entry(
@@ -558,7 +558,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "audio",
             11.0,
             "Public Domain (US Government archive via whisper.cpp)",
-            ["stream:audio", "behavior:speech", "speech:clear", "origin:public_cc0"],
+            ["stream:audio", "behavior:speech", "speech:clear", "origin:public_licensed"],
             sample_rate=16000,
         ),
         _entry(
@@ -567,7 +567,7 @@ def _build_overlay_entries(pack_dir: Path, raw: dict[str, Path], fps_f: float, f
             "audio",
             11.0,
             "Public Domain (US Government archive via whisper.cpp)",
-            ["stream:audio", "behavior:speech", "speech:whisper", "origin:public_cc0"],
+            ["stream:audio", "behavior:speech", "speech:whisper", "origin:composited"],
             sample_rate=16000,
         ),
         _entry(

@@ -3,6 +3,7 @@ from ultralytics import YOLO
 import cv2
 import numpy as np
 import logging
+from pathlib import Path
 import threading
 import os
 
@@ -18,7 +19,7 @@ OBSERVED_CLASSES = {
 
 class ObjectDetector:
 
-    MODEL_NAME = "yolov8n.pt"  # nano — найшвидша версія
+    MODEL_NAME = str(Path(__file__).resolve().parents[1] / "yolov8n.pt")  # nano — найшвидша версія
 
     def __init__(self, confidence: float = 0.50):
         self.confidence = confidence

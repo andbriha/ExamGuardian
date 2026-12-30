@@ -38,6 +38,26 @@ A second person in a frame can trigger both face and object detectors. The count
 
 For more examples see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
 
+## What if I leave the CPU settings at their defaults?
+
+On a Ryzen 7 7735HS with 16 logical CPUs and 7.57 GiB available to Docker, the default profile missed 20 of 37 expected live events in a one-minute, 30-seat replay. The same inputs ran twice with four frame workers, two CPU threads per worker, a queue limit of 50, a shared 30 fps budget and staggered starts.
+
+| Measurement | Default profile | Four workers, first run | Four workers, repeat |
+| --- | ---: | ---: | ---: |
+| Live events found | 17/37 | 37/37 | 37/37 |
+| Processed face frames | 474 | 1,459 | 1,498 |
+| Busy ticks / HTTP 429 | 465 / 46 | 3 / 0 | 0 / 0 |
+| Longest camera gap | 8 s | 2 s | 2 s |
+| Successful identity checks | 54/54 | 60/60 | 60/60 |
+| Answer save p95 | 34 ms | 42 ms | 41 ms |
+| Unfinished desk clips about 90 seconds after upload | 17 | 17 | 16 |
+
+**All three runs failed the strict recording deadline.** All 900 answers and 90 video files were verified in each run. Playback was available while desk analysis continued. The last run detected nine absences, nine second-person events, three phones and 16 speech windows. No labeled negative window triggered an alert of the tested type. The teacher API confirmed every participant's identity receipts. Other tests shared the host during parts of the first four-worker run.
+
+**How long did the teacher wait?** In the repeat, 16 desk clips were still pending after 93 seconds. The queue was empty at the 195-second check. All 1,800 face samples and 1,800 desk samples had been processed. The seven clips with a phone were flagged. No phone flags appeared in the writing, shadow or clean desk controls. Inference reached about 2.9 GiB in sampled Docker statistics. The repeat had no missed requests during the live minute. A second Qt test started near the end of background processing.
+
+These are simulated clients replaying two people's footage. Use the four-worker profile below as a starting point for a comparable CPU host and rehearse before scheduling a group. Check the live event counts, saved answers and review queue separately. A green delivery status alone does not mean that the teacher has every observation.
+
 ## How does paired motion review behave under load?
 
 In a separate two-minute CPU rehearsal, the teacher journal captured every scripted event in both groups. **Both runs failed the strict test.** Some scheduled frames were skipped while previous requests were still in flight. Uploaded video was available for playback while much of the automatic review was still pending.

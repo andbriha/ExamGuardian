@@ -2,6 +2,8 @@
 from deepface import DeepFace
 import numpy as np
 import cv2
+from core.face_alignment import align_frame, alignment_for
+from core.pose_coordinates import identity_pose_ready
 import logging
 from collections import OrderedDict
 from hashlib import sha256
@@ -17,12 +19,13 @@ logger = logging.getLogger(__name__)
 
 class IdentityAnalyzer:
 
-    def __init__(self, model_name: str = "Facenet512", threshold: float = 0.40):
+    def __init__(self, model_name: str = "Facenet512", threshold: float = 0.40, *, liveness=None):
         self.model_name = model_name
         self.threshold  = threshold
         self._references = OrderedDict()
         self._reference_lock = Lock()
         self._compare_lock = Lock()
+        self._liveness = liveness
         self._warmup()
         DeepFace.build_model(model_name="Fasnet", task="spoofing")
 
@@ -49,29 +52,31 @@ class IdentityAnalyzer:
                                   interpolation=cv2.INTER_AREA)
         return img
 
-    def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
+    def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True, *, alignment=None) -> dict:
         # Face verification and periodic checks use the same DeepFace backend.
         with self._compare_lock:
-            return self._compare(reference_bytes, current_bytes, check_spoof)
+            return self._compare(reference_bytes, current_bytes, check_spoof, alignment)
 
-    def _compare(self, reference_bytes, current_bytes, check_spoof):
+    def _compare(self, reference_bytes, current_bytes, check_spoof, alignment=None):
         try:
             raw_cur = current_bytes if isinstance(current_bytes, np.ndarray) else self._decode(current_bytes)
-            cur_img = self._prepare_image(raw_cur)
+            cur_img = align_frame(self._prepare_image(raw_cur), alignment)
             ref_rep = self._reference(reference_bytes)
 
+            # MediaPipe landmarks handle head-roll alignment; OpenCV haarcascade_eye misaligns open mouths during speech.
             cur_rep = DeepFace.represent(
                 img_path          = cur_img,
                 anti_spoofing     = check_spoof,
                 model_name        = self.model_name,
                 detector_backend  = "opencv",
+                align             = False,
                 enforce_detection = True,
             )
 
             if not ref_rep or not cur_rep:
                 return {
                     "match": False,
-                    "distance": 1.0,
+                    "distance": None,
                     "threshold": self.threshold,
                     "reason": "no_face_detected",
                 }
@@ -95,7 +100,7 @@ class IdentityAnalyzer:
             if len(ref_rep) != 1 or len(cur_valid) != 1:
                 return {
                     "match": False,
-                    "distance": 1.0,
+                    "distance": None,
                     "threshold": self.threshold,
                     "reason": "no_face_detected",
                 }
@@ -140,10 +145,19 @@ class IdentityAnalyzer:
             if key in self._references:
                 self._references.move_to_end(key)
                 return self._references[key]
-        # Allow other sessions to read the cache during a slow model call.
-        result = DeepFace.represent(img_path=self._prepare_image(self._decode(reference_bytes)),
+        # The isolated CPU worker has no live detector to share. Load one only
+        # on the first cache miss, under the same serialization as compare().
+        if self._liveness is None:
+            from models.liveness_analyzer import LivenessAnalyzer
+            self._liveness = LivenessAnalyzer()
+        image = self._prepare_image(self._decode(reference_bytes))
+        pose = self._liveness.analyze_continuous(image)
+        if pose.get("quality_reason") == "multiple_faces" or not identity_pose_ready(pose):
+            return []
+        aligned = align_frame(image, alignment_for(pose))
+        result = DeepFace.represent(img_path=aligned,
                                     model_name=self.model_name,
-                                    detector_backend="opencv", enforce_detection=True)
+                                    detector_backend="opencv", align=False, enforce_detection=True)
         with self._reference_lock:
             self._references[key] = result
             self._references.move_to_end(key)

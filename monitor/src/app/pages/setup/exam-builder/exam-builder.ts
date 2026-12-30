@@ -52,6 +52,8 @@ export class ExamBuilderComponent implements OnInit {
   private authoringGeneration = 0;
 
   changeParticipantGroup() {
+    this.rosterGeneration++;
+    this.eyewearError = this.eyewearLoading = false;
     this.approvedStudents = [];
     this.unresolvedGlassesIds = [];
     this.missingGlassesCount = 0;
@@ -59,7 +61,7 @@ export class ExamBuilderComponent implements OnInit {
   }
 
   dismissMissingGlasses() {
-    if (!this.loadedEyewearRoster || !this.missingGlassesCount) return;
+    if (this.eyewearLoading || !this.loadedEyewearRoster || !this.missingGlassesCount) return;
     this.eyewearRoster = this.loadedEyewearRoster;
     this.unresolvedGlassesIds = [];
     this.missingGlassesCount = 0;
@@ -71,19 +73,21 @@ export class ExamBuilderComponent implements OnInit {
     if (this.eyewearLoading || this.eyewearRoster) return;
     const generation = ++this.rosterGeneration;
     this.eyewearLoading = true;
+    this.loadedEyewearRoster = undefined;
+    this.missingGlassesCount = 0;
     this.eyewearError = false;
     this.students.getAll().subscribe({
-      next: students => {
+      next: roster => {
         if (generation !== this.rosterGeneration) return;
+        const students = roster.filter(student => !student.anonymizedAt && student.isActive !== false);
         this.loadedEyewearRoster = students;
         const ids = new Set(this.unresolvedGlassesIds);
-        const approved = students.filter(student => ids.has(student.id));
+        const approved = students.filter(student => ids.has(student.id) && this.inParticipantGroup(student));
+        this.approvedStudents = approved;
         if (approved.length !== ids.size) {
-          this.approvedStudents = approved;
           this.missingGlassesCount = ids.size - approved.length;
           this.eyewearError = true;
         } else {
-          this.approvedStudents = approved;
           this.unresolvedGlassesIds = [];
           this.missingGlassesCount = 0;
           this.eyewearRoster = students;
@@ -102,9 +106,13 @@ export class ExamBuilderComponent implements OnInit {
     });
   }
 
+  inParticipantGroup(student: StudentDto) {
+    return !this.exam.allowedGroup || student.group === this.exam.allowedGroup;
+  }
+
   approveGlasses(id: string) {
     const student = this.eyewearRoster?.find(s => s.id === id);
-    if (!student || this.approvedStudents.includes(student)) return;
+    if (!student || !this.inParticipantGroup(student) || this.approvedStudents.includes(student)) return;
     this.approvedStudents.push(student);
   }
 

@@ -9,18 +9,15 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from . import runtime as _rt  # Ensures Inference import path and safe temp SQLite bootstrap
+from .runtime import REPLAY_START  # Ensures Inference import path and safe temp SQLite bootstrap
 
 from core.config import settings  # noqa: E402
 from core.verification import challenges as ver_challenges  # noqa: E402
 from core.verification import visual as ver_visual  # noqa: E402
-from core.verification_store import state_connection  # noqa: E402
 from models.frame_quality import quality_reason  # noqa: E402
 
 from .camera_optics import CameraRig, apply_camera_rig  # noqa: E402
 from .perturbations import FramePerturbation, apply_frame_perturbation, encode_jpeg_bytes  # noqa: E402
-
-del _rt
 
 
 # Expected server diagnostic reasons for each simulated human failure mode
@@ -74,13 +71,18 @@ class _GateLivenessAdapter:
         )
         if img is None:
             return {"has_face": False, "quality_reason": "no_face"}
+        if self._real is not None:
+            # Production evaluates exposure on the face. Bright backgrounds
+            # can dominate the whole-frame heuristic used by synthetic rigs.
+            pose = self._real.analyze_continuous(img)
+            if not pose.get("has_face") or pose.get("quality_reason"):
+                return pose
+            return {**pose, **(self._pose_override or {})}
         q = quality_reason(img)
         if q is not None:
             return {"has_face": False, "quality_reason": q}
         if self._pose_override is not None:
             return {"has_face": True, "quality_reason": None, **self._pose_override}
-        if self._real is not None:
-            return self._real.analyze_continuous(img)
         return {
             "has_face": True,
             "quality_reason": None,
@@ -100,13 +102,13 @@ class _GateIdentityAdapter:
     def set_mode(self, mode: str) -> None:
         self._mode = mode
 
-    def compare(self, ref_bytes: bytes, cur_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
+    def compare(self, ref_bytes: bytes, cur_bytes: bytes | np.ndarray, check_spoof: bool = True, *, alignment=None) -> dict:
         if self._mode in ("photo_spoof", "screen_replay") and check_spoof:
             return {"match": False, "distance": None, "threshold": 0.40, "reason": "spoof_suspected"}
         if self._mode == "impostor":
             return {"match": False, "distance": 0.71, "threshold": 0.40, "reason": "face_mismatch"}
         if self._real is not None:
-            return self._real.compare(ref_bytes, cur_bytes, check_spoof=check_spoof)
+            return self._real.compare(ref_bytes, cur_bytes, check_spoof=check_spoof, alignment=alignment)
         _ = hashlib.sha256(ref_bytes).digest()
         return {"match": True, "distance": 0.11, "threshold": 0.40, "reason": None}
 
@@ -134,21 +136,6 @@ def _target_pose_for(task: str, wrong_direction: bool = False) -> dict:
     return p
 
 
-def _init_verification_db(db_path: Path) -> None:
-    with state_connection(db_path, timeout=5) as db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, student TEXT, exam INTEGER, "
-            "task TEXT, expires REAL, baseline_yaw REAL, baseline_pitch REAL, last_hash TEXT, "
-            "target_since REAL, used INTEGER DEFAULT 0, lobby_start REAL, login_session TEXT, "
-            "sequence TEXT, step INTEGER DEFAULT 0, motion TEXT DEFAULT '{}', phrase TEXT, "
-            "speech_passed INTEGER DEFAULT 0, audio_buffer BLOB, audio_at REAL DEFAULT 0)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS challenge_frames (challenge TEXT, hash TEXT, PRIMARY KEY(challenge, hash))"
-        )
-
-
 def _unique_jpeg(base_frame: np.ndarray, salt: int) -> bytes:
     # Encode non-repeating 24-bit salt across an 8x8 top-left corner block so JPEG SHA-256 never collides
     # across 100+ gate frames while keeping human facial skin 100% untouched for MiniFASNet anti-spoof.
@@ -173,10 +160,10 @@ def run_student_gate_story(
     images_dir: Path,
     verification_db: Path,
     real_identity: object | None = None,
+    real_liveness: object | None = None,
     base_origin: str = "procedural",
-    clock_base: float = 2_000_000.0,
+    clock_base: float = REPLAY_START - 240,
 ) -> GateRunResult:
-    _init_verification_db(verification_db)
     (images_dir / f"{student_id}.jpg").write_bytes(reference_bytes)
 
     prev_key = settings.ai_api_key
@@ -188,8 +175,8 @@ def run_student_gate_story(
     def fake_time() -> float:
         return vclock[0]
 
-    live_adapter = _GateLivenessAdapter()
-    active_real_id = real_identity if base_origin in ("public_cc0", "private_pilot") else None
+    live_adapter = _GateLivenessAdapter(real_liveness)
+    active_real_id = real_identity if base_origin in ("public_cc0", "public_licensed", "private_pilot") else None
     id_adapter = _GateIdentityAdapter(real_identity=active_real_id)
     rig = initial_rig
     reasons: list[str] = []

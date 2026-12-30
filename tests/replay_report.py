@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 import hashlib
 import json
+import os
 import time
 
 import contract_client as core
@@ -140,7 +141,7 @@ def check_replay(students, minutes, quality, scores, identity):
     if any(s.errors for s in students):
         failures.append("missed or rejected requests")
     if len(identity) != len(students) or any(
-        not row.get("matches") or row.get("mismatches") for row in identity
+        not row.get("matches") or row.get("mismatches") or row.get("reference_missing") for row in identity
     ):
         failures.append("identity coverage")
     if any(
@@ -219,7 +220,7 @@ with sqlite3.connect('file:/app/state/observations.sqlite3?mode=ro', uri=True) a
         minMatches=min((x.get("matches", 0) for x in identity), default=0),
         **{
             key: sum(x.get(key, 0) for x in identity)
-            for key in ("checks", "matches", "mismatches", "face_frames")
+            for key in ("checks", "matches", "mismatches", "reference_missing", "face_frames")
         },
     )
     while time.monotonic() - start < 80 and checked(call("/health/ready"))["delivery"]["pending"]:
@@ -256,4 +257,17 @@ with sqlite3.connect('file:/app/state/observations.sqlite3?mode=ro', uri=True) a
     assert delivery == {"Delivered": len(students)}, delivery
     assert scores["verified"] == len(students) * minutes * 3
     assert not (scores["camera_unavailable"] or scores["desk_unavailable"])
+    # Optional diagnosis after scoring. Keep the strict snapshot unchanged
+    # even if all remaining recordings finish before container teardown.
+    if os.getenv("EXAMGUARDIAN_TEST_OBSERVE_DRAIN") == "1" and (
+        scores["camera_pending"] or scores["desk_pending"]
+    ):
+        snapshot = resources()
+        while snapshot["totalPending"] and time.monotonic() - start < 420:
+            time.sleep(5)
+            snapshot = resources()
+        log("reviewDrain", afterSeconds=round(time.monotonic() - start), **snapshot)
+        if not snapshot["totalPending"]:
+            final_scores = score_recordings(students, minutes, read, pool)
+            log("reviewDrainCoverage", **final_scores)
     return quality, scores, identity

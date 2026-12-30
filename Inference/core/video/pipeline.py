@@ -6,7 +6,8 @@ from core.config import settings
 from core.episodes import observe, read_session_meta, face_observations, VIDEO_TYPES
 from core.observation_policy import apply_policy
 from core.outbox import reschedule_emit, should_emit
-from core.pose_coordinates import evaluate_baseline_pose, frontal_relative, update_pose_baseline
+from core.face_alignment import alignment_for
+from core.pose_coordinates import evaluate_baseline_pose, frontal_relative, identity_pose_ready, update_pose_baseline
 from core.video.identity import IdentitySample, INCONCLUSIVE, apply_match, compare
 from core.video.storage import FrameStorage
 from models.gaze import gaze_features
@@ -54,6 +55,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     coverage = {
         "checks": int(coverage_state.get("checks", 0)),
         "matches": int(coverage_state.get("matches", 0)),
+        "reference_missing": int(coverage_state.get("reference_missing", 0)),
         "mismatches": int(coverage_state.get("mismatches", 0)),
         "last_verified_ts": coverage_state.get("last_verified_ts"),
         "skipped_non_frontal": int(coverage_state.get("skipped_non_frontal", 0)),
@@ -108,7 +110,8 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     if has_clean_face:
         coverage["face_frames"] += 1
         yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
-        is_frontal = frontal_relative(face_analysis, yaw0)
+        pose_ready = identity_pose_ready(face_analysis)
+        is_frontal = pose_ready and frontal_relative(face_analysis, yaw0)
         if not is_frontal:
             coverage["skipped_non_frontal"] += 1
             coverage["non_frontal_streak"] += 1
@@ -121,18 +124,18 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
             and starved_sec >= min(15, max(6, id_interval // 2))
             and abs(float(face_analysis.get("yaw", 0.0) or 0.0)) < 0.42
         )
-        eligible = is_frontal or starvation_fallback
+        eligible = pose_ready and (is_frontal or starvation_fallback)
         if eligible and identity_queue is None:
             # Offline scripts advance a virtual clock and consume the result inline.
             if should_emit(session_id, "identity_check", min_interval=id_interval, now=virtual_now):
                 coverage["non_frontal_streak"] = 0
-                identity_checked = True
                 ref_bytes = (
                     storage.read_reference(session.get("referenceId"))
                     if virtual_now is None
                     else storage.read_reference(session.get("referenceId"), now=virtual_now)
                 )
-                match = compare(identity, ref_bytes, decoded)
+                identity_checked = ref_bytes is not None
+                match = compare(identity, ref_bytes, decoded, alignment_for(face_analysis))
                 violations.extend(apply_match(coverage, match, relative_ts))
                 identity_verified = bool(match.get("match"))
                 if match.get("reason") in INCONCLUSIVE:
@@ -165,7 +168,7 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
         if time.time() - coverage.get("last_check_at", 0) >= delay:
             identity_queue.submit(IdentitySample(
                 session_id, relative_ts, id_interval, session["studentId"], session.get("referenceId"),
-                session["serverTimeUtc"], contents,
+                session["serverTimeUtc"], contents, alignment_for(face_analysis),
             ), identity)
 
     return {

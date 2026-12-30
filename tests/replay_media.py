@@ -139,6 +139,19 @@ class Replay:
             subprocess.run(["docker", "exec", ai, "mkdir", "-p", "/app/images/references"], check=True)
             subprocess.run(["docker", "cp", folder + "/.", ai + ":/app/images/references/"], check=True)
 
+        # The disposable service requires a valid check-in record as well as a photo.
+        seed = """
+import json, sys, time
+from core.verification.challenges import STATE_PATH
+from core.verification_store import state_connection
+
+with state_connection(STATE_PATH, timeout=5) as db:
+    db.executemany("INSERT INTO reference_cleanup(id, delete_after) VALUES (?, ?)",
+                   [(key, time.time() + 3600) for key in json.load(sys.stdin)])
+"""
+        subprocess.run(["docker", "exec", "-i", ai, "python", "-c", seed],
+                       input=json.dumps(keys), text=True, check=True)
+
     def frame(self, i, tick):
         person, mode, _, _ = profile(i, tick // 60)
         return self.frames[face_scene(person, mode, tick % 60)]

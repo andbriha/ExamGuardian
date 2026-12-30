@@ -5,7 +5,7 @@ title: "What we do not build"
 
 # What we intentionally do not build
 
-In a proctoring system, what you refuse to build matters as much as what you ship. Each omission below is a deliberate architectural choice, not an unfinished task.
+These four limits explain what happens on a student's computer, what the examiner sees and which decisions stay with people.
 
 ## No kernel drivers or invasive OS hooks
 
@@ -30,9 +30,3 @@ Environment checks use deterministic OS metadata, window/display rules and targe
 Live exam audio runs lightweight WebRTC voice-activity detection (VAD). Automatic Vosk transcription of every live speech window is **disabled by default** (`LIVE_AUDIO_TRANSCRIPTION=false`).
 
 **Why:** Running CPU speech recognition continuously for an entire class consumes substantial CPU time, produces error-prone transcripts across accents and background noise, and cannot identify who spoke. When a teacher sees a voice-activity episode, listening to 10 seconds of the actual face recording is faster and far more reliable.
-
-## No premature distributed infrastructure
-
-ExamGuardian runs as a single Docker Compose stack (`PostgreSQL`, `ASP.NET Core`, `FastAPI Inference`, `Nginx`) with durable SQLite outboxes and bounded in-process queues. We deliberately do **not** introduce Kafka, RabbitMQ, Redis, Kubernetes, gRPC, CQRS or Event Sourcing.
-
-**Why:** A school or university department needs an exam platform that one IT administrator can install, back up, restore and troubleshoot in an afternoon. Every added infrastructure component multiplies failure modes without improving exam fairness for a 15–60 student classroom.

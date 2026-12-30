@@ -1,0 +1,194 @@
+[
+  {
+    "actor": "01",
+    "split": "development",
+    "reference": {
+      "file": "02-01-01-01-01-01-01.mp4",
+      "sha256": "a61c20b35d194512f9acc9e6f442771b0224f0fca9eef3031e6383dda4155c2e",
+      "offset": 280755120,
+      "compressed": 3052917
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-01.mp4",
+      "sha256": "e5835b82c0794eb295c701822b10d5e155ae7b786d54df669fe07242c416d86e",
+      "offset": 307288920,
+      "compressed": 4323592
+    }
+  },
+  {
+    "actor": "02",
+    "split": "development",
+    "reference": {
+      "file": "02-01-01-01-01-01-02.mp4",
+      "sha256": "3baafb09f58934e0dcea711a7b33fa0ea93a1c1a12d76e2369b7105335ad2cde",
+      "offset": 286778785,
+      "compressed": 4542420
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-02.mp4",
+      "sha256": "591924e0a648bacf7eb5bbb4e49477593a9862e2178b944219fa67ef62812b74",
+      "offset": 319633040,
+      "compressed": 4970633
+    }
+  },
+  {
+    "actor": "03",
+    "split": "development",
+    "reference": {
+      "file": "02-01-01-01-01-01-03.mp4",
+      "sha256": "fd9f2d98f68408f2c8d2421abea6ee0c6fc2edd16b2d66196232ae575762e52c",
+      "offset": 285733002,
+      "compressed": 4299828
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-03.mp4",
+      "sha256": "9183915d021cc69ac3e32e4fdd3841e45b5e93a09cbb53a1f26d6e8b3bb7cb86",
+      "offset": 317403829,
+      "compressed": 4985952
+    }
+  },
+  {
+    "actor": "04",
+    "split": "development",
+    "reference": {
+      "file": "02-01-01-01-01-01-04.mp4",
+      "sha256": "45b4e2c7b54d68a0699c1179f30dec351f6e75682d6e679c2332673bc2a187e1",
+      "offset": 274973541,
+      "compressed": 4093729
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-04.mp4",
+      "sha256": "ddd12962c097797dacf5b539e8dee0c364e3e1f30be1ae5ec5856371e6315394",
+      "offset": 304662630,
+      "compressed": 4459115
+    }
+  },
+  {
+    "actor": "05",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-05.mp4",
+      "sha256": "7951a799f45bfdbde06e76cf4a1bdb435a39e32a5f546db5f26d945dc0d47a94",
+      "offset": 282764210,
+      "compressed": 4506012
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-05.mp4",
+      "sha256": "f85cd8b80099e88d136bf95561f4c74d8017046da16c9686bcf43882e8d0842f",
+      "offset": 315553937,
+      "compressed": 5296661
+    }
+  },
+  {
+    "actor": "06",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-06.mp4",
+      "sha256": "e6ae1ca778b07779776c531a15944200dac3f71d24b1067765c205d86fe06296",
+      "offset": 284959031,
+      "compressed": 4161626
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-06.mp4",
+      "sha256": "426bcb6c69ce9a1728ac5669ac34ba2b6577ffc37698ae8babd164f876069905",
+      "offset": 317305984,
+      "compressed": 5246470
+    }
+  },
+  {
+    "actor": "07",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-07.mp4",
+      "sha256": "6897dc3fa48698b4797b385ee4ea40364085eae8777e547f2c7da73146c0bdb8",
+      "offset": 284185389,
+      "compressed": 4904988
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-07.mp4",
+      "sha256": "a2d44f2dcae4237c70d60c5ccc2586680af15a3a127b030565c0e5ab9e670fdc",
+      "offset": 317094971,
+      "compressed": 4421090
+    }
+  },
+  {
+    "actor": "08",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-08.mp4",
+      "sha256": "7e65452c2f0187364d7d28ebbc1de3daf57808c75a312dbf604ba295c4a951d5",
+      "offset": 282731471,
+      "compressed": 4376005
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-08.mp4",
+      "sha256": "4c1aa66b346f40d731acbedd0e1d77ec801784ae20a98317009ce07a8b2fe6ff",
+      "offset": 313561342,
+      "compressed": 4338683
+    }
+  },
+  {
+    "actor": "09",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-09.mp4",
+      "sha256": "8dfdd2f463eb171898367daa407164302a9a409c7e21f667d5555f42defc57c1",
+      "offset": 262018232,
+      "compressed": 4090729
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-09.mp4",
+      "sha256": "f98e66941b5341630faf18db094264be83035630bcb502aa5b24ec3cbc67a08c",
+      "offset": 290997542,
+      "compressed": 4449924
+    }
+  },
+  {
+    "actor": "10",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-10.mp4",
+      "sha256": "85616047987e68036e80329f742ebd5d0da51a91e8052e8d2f8bcdaddfc71f3a",
+      "offset": 284601038,
+      "compressed": 4418112
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-10.mp4",
+      "sha256": "890fdf37a613433f25907a455b9478d76874bf5bf2eaf8802324f8dbe6350d0d",
+      "offset": 316568244,
+      "compressed": 4628170
+    }
+  },
+  {
+    "actor": "11",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-11.mp4",
+      "sha256": "f65daf085ff33437a8bff2a20590ef34b98922bd84a4eef29c92d19ec5a4974c",
+      "offset": 260675593,
+      "compressed": 3915166
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-11.mp4",
+      "sha256": "435becc3f1d914c06507a4fec13d11020026a5f56635b72656bc3b708078618e",
+      "offset": 288840515,
+      "compressed": 4589365
+    }
+  },
+  {
+    "actor": "12",
+    "split": "holdout",
+    "reference": {
+      "file": "02-01-01-01-01-01-12.mp4",
+      "sha256": "b5e5a4bc19fb1de5eb20ef05206e9f86264ebca251c1a5316fe06dc0c3b2cb3b",
+      "offset": 282023340,
+      "compressed": 4314744
+    },
+    "probe": {
+      "file": "02-01-02-01-02-02-12.mp4",
+      "sha256": "9b70fa7a65ffd111ecc8d8d058932e269b9e48f0b04abec368f96fb0ab0954f3",
+      "offset": 313273523,
+      "compressed": 4481146
+    }
+  }
+]

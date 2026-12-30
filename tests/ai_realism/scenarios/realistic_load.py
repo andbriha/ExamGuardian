@@ -7,6 +7,7 @@ import time
 from typing import Callable
 
 from ..composer import TimelineComposer
+from ..runtime import REPLAY_START
 from .structured_real import build_structured_scenarios
 
 
@@ -57,7 +58,7 @@ def run_biometric_load_benchmark(
                     item.jpeg_bytes,
                     item.relative_ts,
                     item.sample_interval,
-                    1_000_000.0 + float(item.relative_ts),
+                    REPLAY_START + float(item.relative_ts),
                 )
                 elapsed = (time.perf_counter() - t0) * 1000.0
                 local_lat.append(elapsed)
