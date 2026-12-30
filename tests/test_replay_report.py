@@ -104,6 +104,12 @@ class ReplayScoringTests(unittest.TestCase):
                          camera_clear=1, desk_clear=1, camera_motionClips=1, desk_motionClips=1)
         check_replay([self.student], 1, {"live": {"voice": Counter(hit=1)}}, scores, [{"matches": 1}])
 
+    def test_lost_reference_fails_even_after_a_successful_match(self):
+        self.student.errors = Counter()
+        with self.assertRaisesRegex(AssertionError, "identity coverage"):
+            check_replay([self.student], 1, {"live": {}}, Counter(),
+                         [{"matches": 1, "reference_missing": 1}])
+
     def test_completed_review_requires_motion_and_no_hands_in_empty_desk_scenes(self):
         self.student.errors = Counter()
         scores = Counter(camera_samples=60, desk_samples=60, camera_clear=1, desk_review=1,

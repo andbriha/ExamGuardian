@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import time
 
+from core.face_alignment import alignment_for, compare_frame
+from core.pose_coordinates import identity_pose_ready
 from core.challenges import frontal
 from core.verification_store import state_connection
 from .admission import issue_admission
@@ -18,14 +20,14 @@ def check_presence(row, frame, identity, liveness, exam_open):
     if now - state["last_seen"] > 35:
         raise ChallengeConflict("Presence expired. Verify again.")
     pose = liveness.analyze_continuous(frame)
-    if not pose.get("has_face") or pose.get("quality_reason") or not frontal(pose):
+    if not pose.get("has_face") or pose.get("quality_reason") or not identity_pose_ready(pose) or not frontal(pose):
         return {"verified": False, "stage": "lobby", "reason": "face_forward"}
 
     # Cheap presence samples between periodic identity checks. Never reuse a
     # pre-start match to issue the token, even if it was only seconds ago.
     if exam_open or now - state["matched"] >= 60:
         photo = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images")) / "references" / (row["id"] + ".jpg")
-        if not photo.is_file() or not identity.compare(photo.read_bytes(), frame, check_spoof=True).get("match"):
+        if not photo.is_file() or not compare_frame(identity, photo.read_bytes(), frame, True, alignment_for(pose)).get("match"):
             raise ChallengeConflict("Identity could not be confirmed. Verify again.")
         state["matched"] = now
 

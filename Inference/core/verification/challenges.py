@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import time
@@ -43,10 +44,26 @@ def _ensure_tables(db):
 
 
 STATE_PATH = Path(os.environ.get("VERIFICATION_STATE_PATH", "state/verification.sqlite3"))
-STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-with state_connection(STATE_PATH, timeout=5) as db:
-    db.execute("BEGIN IMMEDIATE")
-    _ensure_tables(db)
+
+
+def initialize_state(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with state_connection(path, timeout=5) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _ensure_tables(db)
+
+
+def ensure_state(db):
+    """Recover after the verification file was replaced while the service was running."""
+    count = db.execute("""SELECT count(*) FROM sqlite_master WHERE type='table'
+                          AND name IN ('challenges', 'challenge_frames', 'reference_cleanup')""").fetchone()[0]
+    if count != 3:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        _ensure_tables(db)
+
+
+initialize_state(STATE_PATH)
 
 
 # An issued admission can start an 8-hour attempt, plus a reconnect decision
@@ -55,7 +72,7 @@ _REFERENCE_GRACE = 9 * 3600
 
 
 def _expire(db, references, now):
-    db.execute("CREATE TABLE IF NOT EXISTS reference_cleanup (id TEXT PRIMARY KEY, delete_after REAL NOT NULL)")
+    ensure_state(db)
     cutoff = now - 300
     db.execute("""INSERT OR IGNORE INTO reference_cleanup
                   SELECT id, expires + ? FROM challenges WHERE used=1 AND expires < ?""",
@@ -72,30 +89,56 @@ def _expire(db, references, now):
 
 def read_session_reference(key, path, now=None):
     """Only called for an active session resolved by Core. Never revive an expired lease."""
-    if not key or not path.is_file():
+    if not key or not re.fullmatch(r"[A-Za-z0-9_-]+", key) or not path.is_file():
         return None
     try:
-        if key.startswith(("manual_", "dev_")):
-            # Manual and development references are owned by Core and have no SQLite challenge.
+        # Core owns the lifetime of approved manual photos. Development tokens have no photo.
+        if re.fullmatch(r"manual_[0-9a-f]{32}", key):
             return path.read_bytes()
         with state_connection(STATE_PATH, timeout=.5) as db:
-            db.execute("BEGIN IMMEDIATE")
-            _ensure_tables(db)
-            current_now = time.time() if now is None else float(now)
-            lease = db.execute("SELECT delete_after FROM reference_cleanup WHERE id=?", (key,)).fetchone()
-            if lease is not None:
-                if lease[0] <= current_now:
+            ensure_state(db)
+            current = time.time() if now is None else float(now)
+            row = db.execute("""
+                SELECT delete_after FROM reference_cleanup WHERE id=?
+                UNION ALL
+                SELECT expires + ? FROM challenges WHERE id=? AND used=1
+                LIMIT 1
+            """, (key, _REFERENCE_GRACE, key)).fetchone()
+            if not row or row[0] <= current:
+                return None
+            # Only take a write lock near expiry. Never shorten a concurrent renewal.
+            if row[0] < current + 2 * 3600:
+                db.execute("""
+                    INSERT OR IGNORE INTO reference_cleanup
+                    SELECT id, expires + ? FROM challenges WHERE id=? AND used=1
+                """, (_REFERENCE_GRACE, key))
+                renewed = db.execute("""
+                    UPDATE reference_cleanup SET delete_after = max(delete_after, ?)
+                    WHERE id=? AND delete_after > ?
+                """, (current + 2 * 3600, key, current))
+                if not renewed.rowcount:
                     return None
-                if lease[0] < current_now + 2 * 3600:
-                    db.execute("UPDATE reference_cleanup SET delete_after=? WHERE id=?", (current_now + 2 * 3600, key))
-                return path.read_bytes()
-            issued = db.execute("SELECT expires, used FROM challenges WHERE id=?", (key,)).fetchone()
-            if issued is not None:
-                if not issued[1] or issued[0] + _REFERENCE_GRACE <= current_now:
-                    return None
-            return path.read_bytes()
+        return path.read_bytes()
     except FileNotFoundError:
         return None
+
+
+def _remove_orphaned_photos(db, references, now):
+    # Only automatic check-ins use 32-byte URL-safe tokens. Leave Core-owned files alone.
+    for path in references.glob("*.jpg"):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", path.stem):
+            continue
+        try:
+            if path.stat().st_mtime > now - _REFERENCE_GRACE:
+                continue
+            registered = db.execute("""
+                SELECT 1 FROM challenges WHERE id=?
+                UNION ALL SELECT 1 FROM reference_cleanup WHERE id=?
+            """, (path.stem, path.stem)).fetchone()
+            if not registered:
+                path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass
 
 
 def cleanup_expired(now):
@@ -103,6 +146,10 @@ def cleanup_expired(now):
     with state_connection(STATE_PATH, timeout=5) as db:
         db.execute("BEGIN IMMEDIATE")
         _expire(db, references, now)
+    # A lost state file must not leave untracked portraits on disk indefinitely.
+    # Do directory I/O outside the writer transaction and only in the background.
+    with state_connection(STATE_PATH, timeout=5) as db:
+        _remove_orphaned_photos(db, references, now)
 
 
 async def cleanup_loop():
@@ -143,6 +190,7 @@ def active(challenge_id, student_id, task=None, connection=None):
     if connection is None:
         with state_connection(STATE_PATH) as db:
             return active(challenge_id, student_id, task, db)
+    ensure_state(connection)
     connection.row_factory = sqlite3.Row
     row = connection.execute("SELECT * FROM challenges WHERE id=?", (challenge_id,)).fetchone()
     if (

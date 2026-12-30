@@ -340,6 +340,18 @@ describe('ExamBuilderComponent', () => {
     expect(component.staleConflict).toBeFalse();
   });
 
+  it('ignores an old roster response after the participant group changes', () => {
+    const oldRoster = new Subject<StudentDto[]>();
+    spyOn(TestBed.inject(StudentService), 'getAll').and.returnValues(oldRoster, of([]));
+    component.loadEyewearRoster();
+    component.changeParticipantGroup();
+    component.loadEyewearRoster();
+    oldRoster.error(new Error('Old group unavailable'));
+    expect(component.eyewearError).toBeFalse();
+    expect(component.eyewearLoading).toBeFalse();
+    expect(component.eyewearRoster).toEqual([]);
+  });
+
   it('allows explicitly clearing deleted or anonymized students from glasses approvals without silent loss', () => {
     const service = TestBed.inject(ExamService);
     const students = TestBed.inject(StudentService);
@@ -368,7 +380,7 @@ describe('ExamBuilderComponent', () => {
       shuffleQuestions: false,
       shuffleOptions: false,
       allowedObjects: [],
-      glassesStudentIds: [kept.id, 'stu-deleted'],
+      glassesStudentIds: [kept.id, 'stu-deleted', 'stu-moved'],
       hasAttempts: false,
       policyVersion: 1,
       isDraft: true,
@@ -388,17 +400,29 @@ describe('ExamBuilderComponent', () => {
         },
       ],
     }));
-    spyOn(students, 'getAll').and.returnValue(of([kept]));
+    const retry = new Subject<StudentDto[]>();
+    const anonymized = { ...kept, id: 'stu-deleted', anonymizedAt: '2026-12-01T00:00:00Z' };
+    const moved = { ...kept, id: 'stu-moved', group: 'CS-2' };
+    const roster = [kept, anonymized, moved];
+    spyOn(students, 'getAll').and.returnValues(of(roster), retry, of(roster));
 
     component.loadForEditing(77);
     expect(component.eyewearError).toBeTrue();
-    expect(component.missingGlassesCount).toBe(1);
+    expect(component.missingGlassesCount).toBe(2);
     expect(component.isValid()).toBeFalse();
 
+    component.loadEyewearRoster();
+    component.dismissMissingGlasses();
+    expect(component.isValid()).toBeFalse();
+    retry.error(new Error('Offline'));
+    component.dismissMissingGlasses();
+    expect(component.isValid()).toBeFalse();
+    component.loadEyewearRoster();
     component.dismissMissingGlasses();
     expect(component.eyewearError).toBeFalse();
     expect(component.missingGlassesCount).toBe(0);
-    expect(component.eyewearRoster).toEqual([kept]);
+    expect(component.eyewearRoster).toEqual([kept, moved]);
+    component.approveGlasses(moved.id);
     expect(component.approvedStudents).toEqual([kept]);
     expect(component.isValid()).toBeTrue();
   });

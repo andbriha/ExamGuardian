@@ -27,12 +27,17 @@ _BOOT_TMP = Path(tempfile.gettempdir())
 os.environ.setdefault("OBSERVATION_STATE_PATH", str(_BOOT_TMP / "examguardian_ai_realism_obs_boot.sqlite3"))
 os.environ.setdefault("VERIFICATION_STATE_PATH", str(_BOOT_TMP / "examguardian_ai_realism_ver_boot.sqlite3"))
 
+from core.verification_store import state_connection  # noqa: E402
 from core import outbox  # noqa: E402
 from core.recording_review import inspect_clip  # noqa: E402
 from core.verification import challenges as ver_challenges  # noqa: E402
 from core.verification import visual as ver_visual  # noqa: E402
 from models.audio_analyzer import AudioAnalyzer  # noqa: E402
 from models.frame_quality import quality_reason  # noqa: E402
+
+
+# All offline pipelines use the same clock for check-in, retention and frame timestamps.
+REPLAY_START = 1_000_000.0
 
 
 class NoTranscriptSpeechStub:
@@ -113,7 +118,7 @@ class HeuristicIdentityAdapter:
     def set_hint(self, asset_id: str) -> None:
         self._hint = asset_id
 
-    def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True) -> dict:
+    def compare(self, reference_bytes: bytes, current_bytes: bytes | np.ndarray, check_spoof: bool = True, *, alignment=None) -> dict:
         hint = self._hint
         if check_spoof and ("photo_spoof" in hint or "screen_replay" in hint):
             return {"match": False, "distance": None, "threshold": 0.40, "reason": "spoof_suspected"}
@@ -172,6 +177,13 @@ class InferenceSandboxPaths:
     observations_db: Path
     verification_db: Path
 
+    def register_reference(self, key: str, data: bytes) -> None:
+        """Seed the same short-lived retention record as a completed check-in."""
+        with state_connection(self.verification_db, timeout=5) as db:
+            db.execute("INSERT OR REPLACE INTO reference_cleanup(id, delete_after) VALUES (?, ?)",
+                       (key, REPLAY_START + 9 * 3600))
+        (self.references_dir / f"{key}.jpg").write_bytes(data)
+
 
 @contextmanager
 def inference_sandbox() -> Iterator[InferenceSandboxPaths]:
@@ -184,6 +196,7 @@ def inference_sandbox() -> Iterator[InferenceSandboxPaths]:
         observations_db = root / "observations.sqlite3"
         verification_db = root / "verification.sqlite3"
 
+        ver_challenges.initialize_state(verification_db)
         prev_images = os.environ.get("INFERENCE_IMAGES_PATH")
         os.environ["INFERENCE_IMAGES_PATH"] = str(images_dir)
         try:

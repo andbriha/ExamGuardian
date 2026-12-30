@@ -9,7 +9,10 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from api.deps import get_identity_analyzer, identity_slot
+from api.deps import get_identity_analyzer, get_liveness_analyzer, identity_slot
+from core.challenges import frontal
+from core.face_alignment import alignment_for, compare_frame
+from core.pose_coordinates import identity_pose_ready
 from core.config import settings
 
 router = APIRouter()
@@ -22,7 +25,10 @@ def compare_opening_frame(reference: Path, frame: bytes) -> bool:
         return False
     if not reviewed or reviewed == frame:
         return False
-    result = get_identity_analyzer().compare(reviewed, frame, check_spoof=True)
+    pose = get_liveness_analyzer().analyze_continuous(frame)
+    if not pose.get("has_face") or pose.get("quality_reason") or not identity_pose_ready(pose) or not frontal(pose):
+        return False
+    result = compare_frame(get_identity_analyzer(), reviewed, frame, True, alignment_for(pose))
     return bool(result.get("match"))
 
 

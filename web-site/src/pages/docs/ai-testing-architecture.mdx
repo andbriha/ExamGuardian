@@ -89,6 +89,41 @@ The last command writes `tests/ai_realism/results/real_mini_dataset/real_eval_re
 | R09–R10 | Mixed speech and keyboard noise triggered voice activity. A brief cough produced no event. The transcription service is stubbed. |
 | R11 | In the original WebRTC-only run, repeated cough audio also triggered voice activity. This diagnostic sits outside the pass count. A reviewer must interpret the sound. |
 
+## Can the model match a tilted enrollment photo?
+
+A fixed regression uses 24 speech clips from 12 RAVDESS actors. The first clip supplies a portrait. The second supplies the comparison frames. All 38 sampled frames matched their own portrait. All 132 directed comparisons with another actor produced a measured mismatch. An inconclusive comparison fails the test. The same actors appear in many pairs.
+
+| What changed | What the run measured |
+| --- | --- |
+| Tilt the reference by 28° or 40° | All eight actors matched at each angle with anti-spoofing enabled. |
+| Tilt the current frame by 28° or 40° | All eight matched at each angle with anti-spoofing enabled. |
+| Tilt the current frame by 58° | The periodic check deferred all eight comparisons before calling the identity model. |
+
+These are digitally rotated images. The original `holdout` group helped diagnose alignment problems, so these scores describe a repeatable regression test. Estimating error rates requires new participants and recording conditions.
+
+### What can a recorded face tell us?
+
+The passive model rejected all eight simulated print images and all eight phone-screen composites. **It accepted all eight fullscreen composites.** In the separate gesture test, none of the prerecorded clips completed the fixed sequence. The positive control used scripted gesture coordinates with real face and image-quality checks. A physical replay and a person performing randomized gestures remain separate pilot exercises.
+
+### How much of a phone needs to be visible?
+
+The detector found a digitally overlaid phone in all six fixtures for each moderate condition, including a 32° angle and 35% hand coverage. In a darker scene with greater overlap and a steeper angle, it found only one of six. Ten scenes without a phone produced no phone alert. A missing alert cannot establish that the desk was clear. The hand and paper scenes use synthetic movement and cannot assess legibility.
+
+### What reaches the teacher?
+
+A 20-second Docker rehearsal uses two native Qt clients, looped video, WAV audio, a synthetic screen and test admission tokens. Both sessions delivered their recordings. Core reported two periodic checks per session. Only the matching student had a verified timestamp. The other session showed an identity observation, speech and two desk clips flagged for a phone. Scores came from the submitted answers.
+
+The test checks all three chunk counts, the first camera frame, completed camera and desk reviews, and teacher-visible identity receipts. A timeout fails the run. This exercise starts after admission and cannot assess camera drivers or the experience of following instructions.
+
+To repeat these checks, prepare the mixed-media pack above and follow the prerequisites in `tests/ai_realism/README.md`. The first command downloads the speech samples. Add `--offline` to require the local cache.
+
+```bash
+python -m tests.ai_realism.scripts.run_ravdess_holdout_eval
+python -m tests.ai_realism.scripts.run_pad_eval
+python -m tests.ai_realism.scripts.run_multimodal_stress_eval
+python -m tests.ai_realism.scripts.run_qt_real_media_e2e
+```
+
 ## Paired camera controls
 
 After preparing the mixed-media dataset, run `python Inference/download_motion_models.py` and `python -m tests.ai_realism.scripts.check_paired_motion` from the repository root with the Inference environment. The optional `--hands PATH` argument takes a local copy of the pinned MediaPipe hand fixture for offline runs.

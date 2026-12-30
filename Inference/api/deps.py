@@ -19,7 +19,7 @@ def get_identity_analyzer():
         from core.video.identity_process import IdentityProcess
         return IdentityProcess(settings.identity_threshold)
     from models.identity_analyzer import IdentityAnalyzer
-    return IdentityAnalyzer(threshold=settings.identity_threshold)
+    return IdentityAnalyzer(threshold=settings.identity_threshold, liveness=get_liveness_analyzer())
 
 @lru_cache
 def get_object_detector() -> ObjectDetector:

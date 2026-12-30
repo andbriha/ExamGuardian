@@ -27,6 +27,28 @@ from tests.ai_realism.scripts.build_eval_pack import inspect_media_file  # noqa:
 
 
 class AiRealismInteractionTests(unittest.TestCase):
+    def test_impostor_check_requires_a_completed_comparison(self):
+        from tests.ai_realism.scripts.run_real_dataset_eval import biometric_outcome
+
+        for reason in ("identity_unavailable", "no_face_detected", "spoof_suspected", "face_too_small"):
+            self.assertEqual(biometric_outcome({"match": False, "reason": reason}), "inconclusive")
+        mismatch = {"match": False, "reason": "face_mismatch", "distance": 0.73}
+        self.assertEqual(biometric_outcome(mismatch), "mismatch")
+        self.assertEqual(biometric_outcome({**mismatch, "distance": float("nan")}), "inconclusive")
+        self.assertEqual(biometric_outcome({"match": True, "distance": 0.11}), "match")
+
+    def test_identity_coverage_counts_eligible_frames_and_consecutive_gaps(self):
+        from tests.ai_realism.scripts.run_real_dataset_eval import summarize_coverage
+
+        ok = {"same": "match", "different": "mismatch", "quality": None}
+        rows = [ok, {**ok, "quality": "too_dark"}, {**ok, "same": "inconclusive"}, ok]
+        stats = summarize_coverage(rows)
+        self.assertEqual((stats["eligible"], stats["samples"]), (3, 4))
+        self.assertEqual(stats["same"], {"match": 2, "mismatch": 0, "inconclusive": 1,
+                                         "longest_gap_samples": 2})
+        self.assertEqual(stats["different"]["mismatch"], 3)
+        self.assertEqual(stats["different"]["longest_gap_samples"], 1)
+
     def test_file_uri_resolver_handles_rfc8089_and_raw_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / "sub folder" / "ref_p01.jpg"

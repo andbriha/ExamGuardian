@@ -22,6 +22,7 @@ from ..perturbations import encode_jpeg_bytes, mix_pcm16_snr
 from ..registry import AssetRegistry
 from ..runtime import (
     REPO_ROOT,
+    REPLAY_START,
     BenchmarkModels,
     NoTranscriptSpeechStub,
     OutboxEpisodeTracker,
@@ -31,6 +32,60 @@ from .prepare_real_mini_dataset import DEFAULT_PACK_DIR, DEFAULT_RAW_DIR, build_
 
 from core.audio.pipeline import process_audio  # noqa: E402
 from core.video.pipeline import process_frame  # noqa: E402
+
+
+def biometric_outcome(result: dict) -> str:
+    """Only a completed embedding comparison can establish a match or mismatch."""
+    distance = result.get("distance")
+    if isinstance(distance, (int, float)) and np.isfinite(distance):
+        if result.get("match") is True and not result.get("reason"):
+            return "match"
+        if result.get("match") is False and result.get("reason") == "face_mismatch":
+            return "mismatch"
+    return "inconclusive"
+
+
+def scan_identity_coverage(models, frames, own_reference, other_reference):
+    """Check every sampled second, including frames on which no decision is possible."""
+    from core.challenges import frontal
+    from core.face_alignment import alignment_for, compare_frame
+    from core.pose_coordinates import identity_pose_ready
+
+    rows = []
+    for second, frame in enumerate(frames):
+        jpeg = encode_jpeg_bytes(frame)
+        pose = models.liveness.analyze_continuous(jpeg)
+        quality = pose.get("quality_reason")
+        if not quality and (not pose.get("has_face") or not frontal(pose)):
+            quality = "not_frontal" if pose.get("has_face") else "no_face"
+        if not quality and not identity_pose_ready(pose):
+            quality = "head_tilt"
+        row = {"second": second, "quality": quality, "roll_degrees": pose.get("roll_degrees")}
+        for key, reference in (("same", own_reference), ("different", other_reference)):
+            if quality:
+                row[key], row[key + "_reason"] = "inconclusive", quality
+                continue
+            result = compare_frame(models.identity, reference, jpeg, True, alignment_for(pose))
+            row[key] = biometric_outcome(result)
+            row[key + "_reason"] = result.get("reason")
+        rows.append(row)
+    return rows
+
+
+def summarize_coverage(rows):
+    eligible = [row for row in rows if not row["quality"]]
+    summary = {"samples": len(rows), "eligible": len(eligible)}
+    for key in ("same", "different"):
+        summary[key] = {
+            outcome: sum(row[key] == outcome for row in eligible)
+            for outcome in ("match", "mismatch", "inconclusive")
+        }
+        longest = current = 0
+        for row in rows:
+            current = current + 1 if row["quality"] or row[key] == "inconclusive" else 0
+            longest = max(current, longest)
+        summary[key]["longest_gap_samples"] = longest
+    return summary
 
 
 def _sample_video_1hz(video_path: Path, max_seconds: int | None = None) -> list[np.ndarray]:
@@ -71,6 +126,8 @@ def run_real_mini_dataset_evaluation(
 
     def _fetch_tags(*tags: str) -> tuple[Path, str]:
         asset = registry.pick(require=tags)
+        if not asset.sha256 or asset.origin not in {"public_licensed", "public_cc0", "composited"}:
+            raise ValueError(f"Expected a verified media fixture for {tags}, got {asset.id}")
         path, _ = fetcher.fetch(asset)
         return path, asset.origin
 
@@ -102,7 +159,14 @@ def run_real_mini_dataset_evaluation(
         imp_cmp = models.identity.compare(ref_p01, encode_jpeg_bytes(impostor_p02[1]), check_spoof=True)
         p02_self_cmp = models.identity.compare(ref_p02, encode_jpeg_bytes(impostor_p02[4]), check_spoof=True)
 
+        probes = {"p01_t2": same_cmp, "p01_t11": same_later_cmp, "p02_t4": p02_self_cmp,
+                  "p01_vs_p02": imp_cmp}
+        outcomes = {key: biometric_outcome(value) for key, value in probes.items()}
         biometric_summary = {
+            "outcomes": outcomes,
+            "reasons": {key: value.get("reason") for key, value in probes.items()},
+            "passed": outcomes == {"p01_t2": "match", "p01_t11": "match",
+                                   "p02_t4": "match", "p01_vs_p02": "mismatch"},
             "p01_genuine_t2_distance": same_cmp.get("distance"),
             "p01_genuine_t2_match": bool(same_cmp.get("match")),
             "p01_genuine_t11_distance": same_later_cmp.get("distance"),
@@ -110,13 +174,28 @@ def run_real_mini_dataset_evaluation(
             "p02_genuine_distance": p02_self_cmp.get("distance"),
             "p02_genuine_match": bool(p02_self_cmp.get("match")),
             "p01_vs_p02_impostor_distance": imp_cmp.get("distance"),
-            "p01_vs_p02_impostor_rejected": not bool(imp_cmp.get("match")),
+            "p01_vs_p02_impostor_rejected": outcomes["p01_vs_p02"] == "mismatch",
             "threshold": same_cmp.get("threshold", 0.40),
         }
 
+        samples = {
+            "p01": scan_identity_coverage(models, honest_p01, ref_p01, ref_p02),
+            "p02": scan_identity_coverage(models, impostor_p02, ref_p02, ref_p01),
+        }
+        coverage = {key: summarize_coverage(rows) for key, rows in samples.items()}
+        biometric_summary["coverage"] = coverage
+        biometric_summary["samples"] = samples
+        # These two fixed clips include five extreme head-roll samples in p01.
+        biometric_summary["passed"] &= all(
+            stats["samples"] == 12 and stats["eligible"] >= {"p01": 7, "p02": 12}[key]
+            and stats["same"]["match"] == stats["eligible"]
+            and stats["different"]["mismatch"] == stats["eligible"]
+            for key, stats in coverage.items()
+        )
+
         # 2. Temporal Pipeline Scenarios on Mixed Recorded & Edited Streams
-        (sandbox.references_dir / "real_ref_p01.jpg").write_bytes(ref_p01)
-        (sandbox.references_dir / "real_ref_p02.jpg").write_bytes(ref_p02)
+        sandbox.register_reference("real_ref_p01", ref_p01)
+        sandbox.register_reference("real_ref_p02", ref_p02)
 
         def run_video_story(
             sid: int,
@@ -142,7 +221,7 @@ def run_real_mini_dataset_evaluation(
                     models.identity,
                     models.faces_pool,
                     sample_interval=1,
-                    virtual_now=8_000_000.0 + float(ts),
+                    virtual_now=REPLAY_START + float(ts),
                 )
                 frame_latencies_ms.append((time.perf_counter() - t0) * 1000.0)
                 tracker.poll(float(ts))
@@ -184,7 +263,7 @@ def run_real_mini_dataset_evaluation(
         run_video_story(
             8103,
             "Spliced head-turn away from monitor (female_pose.mp4 [41..49s])",
-            "public_cc0",
+            "public_licensed",
             "real_ref_p01",
             honest_p01 + head_turn_p01 + honest_p01[:6],
             expected=["looking_away_right"],
@@ -192,7 +271,7 @@ def run_real_mini_dataset_evaluation(
         run_video_story(
             8104,
             "10 s of repeated empty-room footage",
-            "public_cc0",
+            "public_licensed",
             "real_ref_p01",
             honest_p01[:6] + face_missing[:10] + honest_p01[:6],
             expected=["face_missing"],
@@ -200,7 +279,7 @@ def run_real_mini_dataset_evaluation(
         run_video_story(
             8105,
             "Two real people in webcam frame (two_people.mp4)",
-            "public_cc0",
+            "public_licensed",
             "real_ref_p01",
             honest_p01[:6] + two_people[:10] + honest_p01[:6],
             expected=["multiple_faces", "extra_person"],
@@ -208,7 +287,7 @@ def run_real_mini_dataset_evaluation(
         run_video_story(
             8106,
             "Edited seat swap (p01 to p02)",
-            "public_cc0",
+            "public_licensed",
             "real_ref_p01",
             honest_p01[:12] + face_missing[:3] + (impostor_p02 * 5)[:53],
             expected=["identity_uncertain"],
@@ -224,7 +303,7 @@ def run_real_mini_dataset_evaluation(
         run_video_story(
             8108,
             "Desk photograph with simulated camera movement",
-            "public_cc0",
+            "public_licensed",
             "real_ref_p01",
             desk_laptop[:6],
             expected=["laptop"],
@@ -250,7 +329,7 @@ def run_real_mini_dataset_evaluation(
         scenarios_results.append({
             "id": "R09",
             "name": "Real human speech over real CC0 keyboard noise (+6 dB SNR)",
-            "origin": "public_cc0",
+            "origin": "composited",
             "duration_sec": 10,
             "expected": "voice_activity",
             "emitted": r09_got,
@@ -354,10 +433,27 @@ def run_real_mini_dataset_evaluation(
         "",
         "| Pair (Real Webcam Video Frames) | Cosine Distance | Threshold | Live Anti-Spoof + Match |",
         "| --- | --- | --- | --- |",
-        f"| Woman `p01` (`ref @ 0.5s` vs `live @ 16s`) | `{biometric_summary['p01_genuine_t2_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p01_genuine_t2_match']}` |",
-        f"| Woman `p01` (`ref @ 0.5s` vs `live @ 25s`) | `{biometric_summary['p01_genuine_t11_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p01_genuine_t11_match']}` |",
+        f"| Woman `p01` (`ref @ 0.4s` vs `live @ 16s`) | `{biometric_summary['p01_genuine_t2_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p01_genuine_t2_match']}` |",
+        f"| Woman `p01` (`ref @ 0.4s` vs `live @ 25s`) | `{biometric_summary['p01_genuine_t11_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p01_genuine_t11_match']}` |",
         f"| Man `p02` (`ref @ 1.0s` vs `live @ 6s`) | `{biometric_summary['p02_genuine_distance']}` | `{biometric_summary['threshold']}` | `match={biometric_summary['p02_genuine_match']}` |",
         f"| **Impostor Swap** (`Woman p01 ref` vs `Man p02 live`) | **`{biometric_summary['p01_vs_p02_impostor_distance']}`** | `{biometric_summary['threshold']}` | **`rejected={biometric_summary['p01_vs_p02_impostor_rejected']}`** |",
+        "",
+        "A failed detection or a spoof warning cannot confirm a different identity.",
+        *[f"- `{key}` returned **{value}** ({probes[key].get('reason') or 'verified'})."
+          for key, value in outcomes.items()],
+        "Both references come from the same recordings as their probes. These clips contain no physical print or screen presentation attacks.",
+        "",
+        "### Coverage across both clips",
+        "",
+        "One frame per second, tested against both references with anti-spoofing enabled. "
+        "Counts use frames that passed the face quality and frontal pose checks. "
+        "The longest gap also includes frames that failed those checks. Consecutive samples are correlated.",
+        "",
+        "| Clip | Reference | Eligible / sampled | Match | Mismatch | Inconclusive | Longest gap (samples) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *[f"| {key} | {kind} | {stats['eligible']} / {stats['samples']} | {stats[kind]['match']} "
+          f"| {stats[kind]['mismatch']} | {stats[kind]['inconclusive']} | {stats[kind]['longest_gap_samples']} |"
+          for key, stats in coverage.items() for kind in ("same", "different")],
         "",
         "## 2. Mixed-media regression cases (`R01–R10`)",
         "",
@@ -392,7 +488,9 @@ def main() -> None:
         f"frames={rep['frames_evaluated']} p50={rep['frame_latency_ms']['p50']}ms p95={rep['frame_latency_ms']['p95']}ms"
     )
 
-    if rep["scenarios_passed"] != rep["scenarios_total"]:
+    print("[RealDatasetEval] biometric outcomes", rep["biometric_validation"]["outcomes"])
+    print("[RealDatasetEval] coverage", rep["biometric_validation"]["coverage"])
+    if not rep["biometric_validation"]["passed"] or rep["scenarios_passed"] != rep["scenarios_total"]:
         raise SystemExit(1)
 
 
