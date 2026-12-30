@@ -27,8 +27,10 @@ internal static class ApiServices
 
         services.AddSingleton<AttemptPolicyCache>();
         services.AddHostedService<DeadlineWorker>();
+        services.AddHostedService<RetentionWorker>();
         services.AddSingleton<VideoInspector>();
         services.AddSingleton<RecordingStorage>();
+        services.AddSingleton<RecordingChecklistService>();
         services.AddScoped<RecordingService>();
         services.AddScoped<RetentionMaintenance>();
         services.AddScoped<DataAccessAuditService>();

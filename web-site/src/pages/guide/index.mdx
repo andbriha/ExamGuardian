@@ -29,7 +29,7 @@ Before choosing exam settings, read [Why ExamGuardian works this way](/why) and 
 
 ### Eyewear and mirrors
 
-Ask students about corrective glasses before scheduling. Select the participant group, choose **Approve corrective glasses** under **Exam rules**, and add each student by name and login. Changing the group clears selections. Confirm the list before creating the exam. Approvals apply only to that exam. There is no approval editor after creation.
+Ask students about corrective glasses before scheduling. Select the participant group, choose **Approve corrective glasses** under **Exam rules**, and add each student by name and login. Changing the group clears selections. Confirm the list before the first attempt starts — you can update approvals with **Edit** on the Exams page until any student begins an attempt.
 
 Smart glasses are prohibited even with prescription lenses. Students must remove or cover mirrors in the exam area. The desktop client shows the individual rule and asks students to confirm before verification. If approval is missing, resolve it before starting the attempt.
 
@@ -50,6 +50,7 @@ Open **Exams → Create exam**. Enter the subject and choose the participant gro
 |---|---|
 | Scheduled start | Questions become available after this time and successful admission. Check the displayed time zone. |
 | Waiting room | Choose how many minutes early students can begin checks (1–60). The form suggests 15. Enter 0 to open checks at the scheduled start. |
+| Entry window | Optional flexible start window (0–180 min). Enter 0 for a fixed end bell shared by everyone; set 15–20 to let students who start within that window keep their full exam duration even if check-in takes a few minutes. |
 | Duration | Core enforces the attempt deadline. Reopening a client does not reset it. |
 | Attempt limit | Limits how many attempts the participant can start. |
 | Passing score | Determines the academic outcome from answers. |
@@ -78,7 +79,7 @@ If you allow the scratchpad, ask students to check their exam listing for the no
 
 Notes are visible when screen recording is enabled. They stay in memory and disappear when the attempt ends or the app closes, even if the teacher later approves a restart. The scratchpad does not change the rules for paper, phones or head movements. A student may look down because they are tired. Review the surrounding recording before deciding what happened.
 
-The attempt captures the exam definition and policy at start. Do not expect later edits to rewrite an already running attempt.
+The attempt captures the exam definition and policy at start. When creating or editing an exam, use **Save as draft** to keep the sitting hidden from students while you refine questions, rules or eyewear approvals, and select **Publish scheduled exam** when ready. On **Exams**, you can select **Edit** to adjust the schedule, rules, eyewear approvals or questions (keeping attached listening audio intact) until the first student starts an attempt; if another tab saves changes first, the editor warns you to reload the latest version instead of overwriting it. Once an attempt exists, editing locks automatically (`409 Conflict`); select **Duplicate** to clone the full exam (including all questions and listening audio) into a fresh hidden draft for a retake or second cohort.
 
 **Ready to continue:** the student can see the assigned exam at the intended time, and the policy matches the instructions given to participants.
 
@@ -145,11 +146,12 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 ### Start the exam
 
 1. Launch the native client and select the application origin. Use HTTPS for production.
-2. Sign in, review the recording/privacy information, and prepare the camera and microphone.
-3. Close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
-4. The client lists upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
-6. At the scheduled start, face the camera for a fresh identity check. The exam opens automatically after admission. Restarting the app in the waiting room or losing confirmed presence for more than 35 seconds requires verification again. The deadline stays fixed.
+2. Sign in and optionally select **Check my setup** before exam day to rehearse your computer environment, webcam framing and lighting, live microphone speech level (filtering out steady background noise), local screen capture (when screen recording is enabled) and a three-upload server connection test without recording video or consuming an attempt.
+3. Review the recording/privacy information, agree to the policy, close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
+4. The client lists published upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
+5. If automatic verification fails repeatedly or the AI service is unavailable, select **Face camera &amp; request examiner check-in**. The app captures a front-facing photo, then a second photo with the requested gesture or code. Keep identity documents out of view. Wait for the examiner in the same window.
+6. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
+7. Face the camera again when the exam opens. An automatic check-in needs a fresh match. If the examiner approved you early, the system compares a new photo with the reference they reviewed. If the match is uncertain or the service is busy, wait for the examiner to compare the photos. The app opens the questions once admission is complete. Restarting the app in the waiting room requires a new check. Automatic verification also expires after 35 seconds without confirmed presence.
 
 **If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
 
@@ -158,6 +160,40 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 ## 4. Monitor the attempt
 
 > **Optional step — you do not have to watch live webcams.** In **Strict** and **Balanced** modes, Core enforces the deadline, scores objective questions and collects clips automatically. You can skip this step during the exam and go straight to [5. Review and record the outcome](#5-review-and-record-the-outcome) afterwards. Open **Live monitoring** only if you want to check waiting-room entry, approve a mid-exam restart or device override, or run a **Lenient** exam where students may request extra time.
+
+### Who needs a response?
+
+Open **Live monitoring → Monitor sessions**. The roster updates every eight seconds. Requests rise to the top while the attempt you are watching stays open. The player shows uploaded recordings, so there may be a delay between an action and its appearance here.
+
+| What you need to know | Where to look |
+| --- | --- |
+| Is someone waiting for me? | **Requests** shows manual check-in requests (when automated verification fails), restart requests and **Lenient** extra time requests. For manual check-ins, inspect both re-encoded JPEG photos side-by-side (the live prompt capture and either the enrolled profile photo or — when no profile photo exists — the student's clean front-facing camera frame), select how you verified identity (**Enrolled profile photo**, **I know this student**, or **Independent course check**) and record a written note before approving or denying entry. |
+| Has someone lost contact? | **Connection** lists active attempts awaiting reconnection or without recent contact. Check **Device status** for camera, audio and identity checks. A gap alone cannot tell you why contact stopped. |
+| What needs checking? | **Evidence to review** includes open observations, late answers, required recording checks and clips still being analyzed. **Check uploads** covers partial or unknown delivery and finished attempts awaiting upload. |
+| Whose work still needs a decision? | **Marks &amp; decisions** shows finished attempts awaiting written marks or a final verdict. Open **Grade work** or **Review attempt**. The same safeguards apply in **Reports**. |
+| Did a campus outage affect the group? | Select **+ Extend group time**, add 1 to 30 minutes and explain why. This affects active attempts only. A connected app updates on the next heartbeat. An offline app can resume if time remains on the server when it reconnects. |
+
+### When a student needs help at opening
+
+Open **Requests** and look for **Opening photo review**. Compare the opening photo with the previously reviewed reference. The student does not need to repeat the gesture. Confirm only if you recognize the same person. Otherwise follow your course's independent verification procedure. Write a short explanation the student can read. A referral can happen during an outage and carries no misconduct verdict.
+
+The attempt and its printable report show **Manual examiner review** even if the automatic comparison succeeded at opening. When editing exam rules, wait for existing glasses permissions to load. If the list is incomplete, retry before saving. Changing the participant group clears the previous group's exceptions.
+
+### When connectivity returns after the countdown
+
+The app locks answers at zero. After five minutes it pauses recording while waiting for Core. If Core confirms a later deadline, the client continues the attempt and resumes capture. Review the timestamped gap with the student's activity log. A gap can leave delivery marked **Partial** even if all recorded clips arrived.
+
+One attempt can appear in several filters. Search by name or exact attempt number, such as **#5**. **Next** moves through the matching list. If a decision removes the student from a filter, the player stays on that attempt until you choose another.
+
+### What happened during this attempt?
+
+Use **Open events** for the whole exam. Select an event to open the right attempt at its recorded time. Check the name and attempt number above the player. **Observations** shows only this attempt. Select **Review event** to pause playback and record your decision. Choose **Full evidence and decision history** if you need the original frame or earlier decisions in a separate tab.
+
+**Save and next** looks for another new observation in the same attempt. If evidence is insufficient, the event stays in **Awaiting evidence**. When another reviewer has changed the event, select **Refresh and keep notes**, compare the last saved reason with your draft and choose the verdict again. Saving an observation reopens the attempt for review unless access was permanently closed. Check the final verdict separately.
+
+Select **Questions &amp; answers** to open **Review by question** and see the prompt and server saves. If an offline change needs a decision, **Review late answers** takes you to the first unresolved change. Select a time to replay it. Use the player’s **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
+
+### Compare camera views
 
 For paper exams, open **Desk** to see the face and desk at the same time. The main camera checks for faces and objects including phones during the exam. When `RECORDING_REVIEW=1`, desk analysis samples uploaded clips for possible phones about once per second of video. It can lag behind the attempt. Select a **Possible phone** time range to compare both recordings. Missing timing or unavailable analysis leaves gaps. No marker does not rule out a phone.
 
@@ -174,10 +210,6 @@ Only newly processed desk clips include these comparisons. The server needs a cl
 Phone and downward-looking observations open the paired desk view when available. Check whether the student is writing before interpreting a downward glance. Identity observations open the face view. Check eyewear against the permission manually. Neither view can reliably identify hidden electronics.
 
 
-Open **Live monitoring → Monitor sessions**. Start with **Resume &amp; extra time** if a student is waiting for continuation or a **Lenient** extension. **Check delivery** lists partial or unknown recordings and finished attempts still awaiting upload. **Pending review** counts sessions with open observations. A single session can appear in several filters. The roster refreshes every eight seconds.
-
-Search by student or session ID. Confirm the name and session number above the player. Expand **Device status** for camera analysis, microphone analysis and periodic frontal identity re-check status. Select **Review by question** to see the actual prompt and whether the server has a saved answer. Select a time to replay the recording. Use **Refresh** after a delayed upload. [Learn how to read a return or a gap](/docs/review-evidence#review-by-question).
-
 **Compare the same moment across recordings.** Open **Attempt timeline** and pick a time. If the face video has a gap, check whether **Desk** or **Screen** covers the same point. Use **Play from 3s earlier** to see what led up to it. [Read the tracks and their limits](/docs/review-evidence#read-the-attempt-timeline).
 
 <figure class="guide-example">
@@ -187,7 +219,7 @@ Search by student or session ID. Confirm the name and session number above the p
   <figcaption>Practice exam with fictional students. Maya returned to Q1. The two edit markers show what her app reported. The saved time comes from the server. <a href="/guides/attempt-timeline.png">View full size</a></figcaption>
 </figure>
 
-Use **Device checks** to inspect focus changes, background programs, camera placement notices (`camera_off_center`) or virtualization signals. Client-reported device events are marked `source="client"` with `confidence=0` and are rate-limited per student so one machine cannot flood the queue. Open **Technical details** if support needs the original report. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
+Use **Open events → Device checks** to inspect focus changes, background programs, camera placement notices (`camera_off_center`) or virtualization signals. Client-reported device events are marked `source="client"` with `confidence=0` and are rate-limited per student so one machine cannot flood the queue. Select the event and expand **Observations → Details** to read the available context. A check can flag a host service or fail to complete. This alone cannot show that the student used a virtual machine to answer a question. **All open** includes device checks as well as other outstanding observations.
 
 ### Review gaze estimates
 
@@ -211,12 +243,40 @@ Open **Reports**, choose the group and exam, then search by name or login. Each 
 
 <figure class="guide-example">
   <a href="/guides/reports-review.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Reports page with group summary, verdicts and CSV/PDF export in a new tab">
-    <img src="/guides/reports-review.png" width="1366" height="1240" loading="lazy" alt="Reports page showing Mathematics group scores, Accepted and Awaiting decision verdicts, Only pending decisions filter and PDF/CSV downloads" />
+    <img src="/guides/reports-review.png" width="1366" height="1240" loading="lazy" alt="Reports for six students on a geometry exam, with written work, observation decisions and recording checks outstanding" />
   </a>
   <figcaption>Post-exam Reports archive: clean attempts with no blocking observations can be reviewed and approved without watching live footage. <a href="/guides/reports-review.png">View full size</a></figcaption>
 </figure>
 
-Use **Only pending decisions** to find finished attempts awaiting review. The summary counts always refer to the full group. For example, a group of 80 may show 12 pending rows while the summary still shows 80 students.
+### Work through a class
+
+Choose a review type beside **Start review**. For a class with two essays and three flagged attempts, you can mark both essays first, inspect the three recordings, then return to the remaining decisions. A student may need both kinds of review.
+
+| Choose | What opens |
+|---|---|
+| **Pending work** | Finished attempts that still need marks or a final decision, including cases left as insufficient evidence. |
+| **Written responses** | Work awaiting marks. Read the prompt and answer together. Enter whole points, or choose **Zero** or **Full marks**. A blank field is still ungraded. Check the total and student name before confirming. Saved marks are final. |
+| **Evidence checks** | Open cases with required or confirmed observations, recording checks, pending analysis, delivery issues, late answers or insufficient evidence. A pending context-only observation by itself stays out of this list. |
+| **All finished** | Every matching student whose latest attempt is finished, including students with saved decisions. Use the roster to inspect earlier attempts. |
+
+The list uses your current search and filters across all pages. **Only pending decisions** narrows it to attempts still awaiting their first verdict (`UnderReview`). Clear that checkbox to include cases already marked **Insufficient evidence**. The summary counts always refer to the full group.
+
+Use the student selector to jump back, or **Skip** to leave a case for later. Moving away discards unsaved work if you confirm. The progress bar counts saves in this list. When another student finishes, return to the roster and start a new list to include them.
+
+In **Written responses**, saving the marks opens the next student. In **Pending work**, marking keeps the same attempt open for a separate integrity decision. If an offline answer arrived late, choose **Compare late answers**, resolve the difference and refresh the attempt before grading.
+
+### Inspect a disputed moment
+
+<figure>
+  <a href="/guides/evidence-checks.png" target="_blank" rel="noopener" aria-label="Open the evidence review example in a new tab">
+    <img src="/guides/evidence-checks.png" width="1366" height="900" loading="lazy" alt="An attempt with speech activity at six seconds and a separate face camera check at four seconds" />
+  </a>
+  <figcaption>Example with test data. The recording check at 0:04 and the speech observation at 0:06 are separate questions. <a href="/guides/evidence-checks.png">View full size</a></figcaption>
+</figure>
+
+Open the timestamp in **Observations to check**. Listen to the surrounding seconds if audio is available. Was the voice part of a listening question? Check the question timeline before deciding. Record the observation decision in the new tab, return here and choose **Refresh attempt status**. Also inspect any listed recording checks. A missing face for a moment says little about what was said.
+
+Use **Save and next** after recording your reason. If the server declines the save, the same student and reason stay on screen. At the end, check the roster again for skipped cases and unfinished work.
 
 Check these three outcomes independently.
 
@@ -319,7 +379,7 @@ Older accounts and passwords changed independently appear as **Not saved**. If n
 
 ## 9. Share a group results PDF
 
-In **Reports**, select a group and an exam, then choose **Student results → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. The summary shows the number of students, accepted grades and the average of those grades out of 100. A confirmed zero counts toward the average. A dash means no mark is available.
+In **Reports**, select a group and an exam, then choose **Group PDF → Prepare group PDF**. Inspect the preview before downloading. The document includes the whole current group even if the working table is filtered. The summary shows the number of students, accepted grades and the average of those grades out of 100. A confirmed zero counts toward the average. A dash means no mark is available.
 
 Each row shows the latest attempt status, earned and possible points, and the grade out of 100. With one category, the points column already covers the entire exam. With more than four categories, the PDF splits the breakdown into numbered parts. Each part repeats the overall points and grade. Do not add these totals together.
 

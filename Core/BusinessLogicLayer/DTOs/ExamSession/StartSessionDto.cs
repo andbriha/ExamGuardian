@@ -3,6 +3,7 @@ namespace BusinessLogicLayer.DTOs.ExamSession;
 
 public class StartSessionDto
 {
+    public int? ExpectedPolicyVersion { get; set; }
     public Guid StudentId { get; set; }
     public bool SupportsAnswerRevisions { get; set; }
     public bool SupportsRecordingOptions { get; set; }

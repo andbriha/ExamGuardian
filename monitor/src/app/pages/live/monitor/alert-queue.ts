@@ -37,7 +37,7 @@ export class AlertQueue {
       const device = !!deviceContext(alert.raw.violationType);
       if (filter === 'device' && !device) return false;
       if (filter === 'new' && (waiting || device)) return false;
-      return !search || [alert.studentName, alert.type].join(' ').toLocaleLowerCase().includes(search);
+      return !search || String(alert.sessionId) === search.replace(/^#/, '') || [alert.studentName, alert.type].join(' ').toLocaleLowerCase().includes(search);
     });
   });
 

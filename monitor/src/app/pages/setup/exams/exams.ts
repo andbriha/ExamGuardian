@@ -1,19 +1,24 @@
 import { Confirmation } from '../../../confirmation';
-import { ViewChild, Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { ViewChild, Component, OnInit, OnDestroy, ChangeDetectorRef, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 
 import { ExamService } from '../../../services/exam.service';
 
 export interface ExamSummary {
   id: number;
+  hasAttempts?: boolean;
   title: string;
   description: string;
   startTime: string;
   timeZoneId?: string;
   durationMinutes: number;
+  scheduledEndTime?: string;
+  entryWindowMinutes?: number;
+  entryClosesUtc?: string;
+  activeDeadlineUtc?: string;
   questionsCount: number;
-  status: 'upcoming' | 'active' | 'completed';
+  status: 'draft' | 'upcoming' | 'active' | 'completed';
 }
 
 @Component({
@@ -28,6 +33,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
   exams: ExamSummary[] = [];
   readonly filters = [
     { key: 'all', label: 'All' },
+    { key: 'draft', label: 'Draft' },
     { key: 'active', label: 'Active' },
     { key: 'upcoming', label: 'Scheduled' },
     { key: 'completed', label: 'Completed' },
@@ -59,6 +65,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
   constructor(
     private examService: ExamService,
     private cdr: ChangeDetectorRef,
+    @Optional() private router?: Router,
   ) {}
 
   ngOnInit() {
@@ -76,11 +83,12 @@ export class ExamsComponent implements OnInit, OnDestroy {
     let changed = false;
     for (const exam of this.exams) {
       const start = Date.parse(exam.startTime);
+      if (exam.status === 'draft') continue;
       const previous = exam.status;
       exam.status =
         now < start
           ? 'upcoming'
-          : now >= start + exam.durationMinutes * 60000
+          : now >= this.endTime(exam)
             ? 'completed'
             : 'active';
       if (previous !== exam.status) changed = true;
@@ -89,7 +97,7 @@ export class ExamsComponent implements OnInit, OnDestroy {
   }
   private readonly formats = new Map<string, Intl.DateTimeFormat>();
 
-  formatStart(exam: ExamSummary) {
+  formatStart(exam: ExamSummary, at = exam.startTime) {
     const timeZone = exam.timeZoneId || 'Europe/Chisinau';
     let format = this.formats.get(timeZone);
     if (!format) {
@@ -100,12 +108,18 @@ export class ExamsComponent implements OnInit, OnDestroy {
       });
       this.formats.set(timeZone, format);
     }
-    return format.format(new Date(exam.startTime));
+    return format.format(new Date(at));
   }
+  private endTime(exam: ExamSummary) {
+    const scheduled = exam.scheduledEndTime ? Date.parse(exam.scheduledEndTime)
+      : Date.parse(exam.startTime) + exam.durationMinutes * 60000;
+    return Math.max(scheduled, exam.activeDeadlineUtc ? Date.parse(exam.activeDeadlineUtc) : 0);
+  }
+
   formatEnd(exam: ExamSummary) {
     return this.formatStart({
       ...exam,
-      startTime: new Date(Date.parse(exam.startTime) + exam.durationMinutes * 60000).toISOString(),
+      startTime: new Date(this.endTime(exam)).toISOString(),
     });
   }
   loadExams() {
@@ -119,13 +133,18 @@ export class ExamsComponent implements OnInit, OnDestroy {
           : 0;
         this.exams = (data || []).map((e) => ({
           id: e.id,
+          hasAttempts: e.hasAttempts,
           title: e.title,
           description: e.description ?? '',
           startTime: e.scheduledStartTime ?? e.createdAt ?? '',
           timeZoneId: e.timeZoneId,
           durationMinutes: e.durationMinutes,
+          scheduledEndTime: e.scheduledEndTime,
+          activeDeadlineUtc: e.activeDeadlineUtc,
+          entryWindowMinutes: e.entryWindowMinutes,
+          entryClosesUtc: e.entryClosesUtc,
           questionsCount: e.questionCount ?? e.questions?.length ?? 0,
-          status:
+          status: e.isDraft ? 'draft' :
             e.scheduledStartTime && Date.parse(e.scheduledStartTime) > Date.now()
               ? 'upcoming'
               : 'active',
@@ -143,6 +162,25 @@ export class ExamsComponent implements OnInit, OnDestroy {
         }
         this.exams = [];
         this.cdr.detectChanges();
+      },
+    });
+  }
+
+  duplicateExam(exam: ExamSummary) {
+    this.notice = '';
+    this.examService.duplicate(exam.id).subscribe({
+      next: (copy) => {
+        if (this.router) {
+          void this.router.navigate(['/edit-exam', copy.id]);
+        } else {
+          this.notice = `Created copy #${copy.id} (${copy.title}).`;
+          this.loadExams();
+        }
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.notice = err.error?.message || 'Could not duplicate the exam.';
+        this.cdr.markForCheck();
       },
     });
   }

@@ -1,12 +1,12 @@
 <section class="extension">
-  <strong>Extra time requested by {{ student.name }}</strong>
+  <strong>Extra time requested by {{ student.name }} (#{{ student.sessionId }})</strong>
   <small>Decide by {{ student.extensionUntil | date:'mediumTime' }}. A connection gap cannot prove why contact stopped.
     Without approval only previously saved answers count.</small>
   @if (student.measuredOutageSeconds) {
     <small>Server-observed contact gap: {{ student.measuredOutageSeconds }} s total@if (student.lastOutageSeconds && student.lastOutageSeconds !== student.measuredOutageSeconds) { (last gap {{ student.lastOutageSeconds }} s)}.</small>
   }
   @if ((student.concurrentOutageCount ?? 0) > 0) {
-    <small>{{ student.concurrentOutageCount }} other student(s) in this exam had a contact gap around the same time (possible shared network outage).</small>
+    <small>{{ student.concurrentOutageCount }} other {{ student.concurrentOutageCount === 1 ? "student" : "students" }} in this exam had a contact gap around the same time (possible shared network outage).</small>
   } @else {
     <small>No other students in this exam had a contact gap at the same time.</small>
   }
@@ -15,7 +15,7 @@
   </label>
   <label>Extra minutes <input type="number" min="1" max="15" step="1" [(ngModel)]="extraMinutes"></label>
   <div>
-    <button class="secondary" [disabled]="saving() || unavailable || !reason.trim() || !(extraMinutes >= 1 && extraMinutes <= 15) || !!(extraMinutes % 1)"
+    <button class="action" [disabled]="saving() || unavailable || !reason.trim() || !(extraMinutes >= 1 && extraMinutes <= 15) || !!(extraMinutes % 1)"
       (click)="decide(extraMinutes)">Grant extra time</button>
     <button class="secondary" [disabled]="saving() || unavailable || !reason.trim()"
       (click)="decide(0)">Keep saved answers</button>

@@ -60,6 +60,7 @@ class NginxHardeningTests(unittest.TestCase):
             )
         )
         config = pathlib.Path(__file__).resolve().parents[1] / "monitor/nginx.tls.conf"
+        landing = pathlib.Path(__file__).resolve().parents[1] / "Landing"
         subprocess.run(
             [
                 "docker", "run", "-d", "--name", cls.name,
@@ -68,6 +69,7 @@ class NginxHardeningTests(unittest.TestCase):
                 "--add-host", "api:127.0.0.1",
                 "--add-host", "ai_service:127.0.0.1",
                 "--mount", f"type=bind,source={config},target=/etc/nginx/conf.d/default.conf,readonly",
+                "--mount", f"type=bind,source={landing},target=/usr/share/nginx/html/landing,readonly",
                 "--mount", f"type=bind,source={root},target=/etc/nginx/tls,readonly",
                 "nginx:alpine",
             ],
@@ -93,17 +95,25 @@ class NginxHardeningTests(unittest.TestCase):
         conn.request(method, path)
         resp = conn.getresponse()
         headers = {k.lower(): v for k, v in resp.getheaders()}
-        resp.read()
+        body = resp.read()
         conn.close()
-        return resp.status, headers
+        return resp.status, headers, body
 
     def test_enforcing_csp_header_present_without_report_only(self):
-        for path in ("/monitor/1", "/landing/release-manifest.json", "/landing/ExamGuardian_Setup.exe"):
+        for path in ("/monitor/1", "/landing/", "/landing/verify.js", "/landing/release-manifest.json", "/landing/ExamGuardian_Setup.exe"):
             with self.subTest(path=path):
-                _, headers = self._https("GET", path)
+                status, headers, body = self._https("GET", path)
                 self.assertIn("content-security-policy", headers)
                 self.assertIn("script-src 'self'", headers["content-security-policy"])
                 self.assertNotIn("content-security-policy-report-only", headers)
+                if path == "/landing/":
+                    self.assertEqual(status, 200)
+                    html = body.decode("utf-8", errors="replace")
+                    self.assertIn('src="verify.js"', html)
+                    self.assertNotIn("onclick=", html.lower())
+                elif path == "/landing/verify.js":
+                    self.assertEqual(status, 200)
+                    self.assertIn("release-manifest.json", body.decode("utf-8", errors="replace"))
 
     def test_internal_api_and_ai_violation_ingest_blocked_externally(self):
         for method, path in (
@@ -115,7 +125,7 @@ class NginxHardeningTests(unittest.TestCase):
             ("POST", "/api/violations/"),
         ):
             with self.subTest(method=method, path=path):
-                status, _ = self._https(method, path)
+                status, _, _ = self._https(method, path)
                 self.assertEqual(status, 404)
 
 

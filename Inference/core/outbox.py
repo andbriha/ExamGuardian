@@ -149,12 +149,14 @@ def reschedule_emit(
         db.execute("UPDATE streaks SET last_sent=? WHERE session=? AND kind=?", (target_last_sent, session, kind))
 
 def _pending():
+    now = time.time()
     with connect() as db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='audio_windows'").fetchone():
-            db.execute("DELETE FROM audio_windows WHERE touched<?", (time.time() - 60,))
+            db.execute("DELETE FROM audio_windows WHERE touched<?", (now - 60,))
+        db.execute("DELETE FROM outbox WHERE dead=1 AND next_try>0 AND next_try<?", (now - 7 * 86400,))
         return db.execute(
             "SELECT id,payload,attempts FROM outbox WHERE dead=0 AND next_try<=? ORDER BY next_try LIMIT 20",
-            (time.time(),)
+            (now,)
         ).fetchall()
 
 

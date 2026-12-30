@@ -1,0 +1,47 @@
+<div class="decision-form">
+  <label>
+    Verdict for this observation
+    <select [(ngModel)]="review.decision" [disabled]="review.busy">
+      <option value="">Select a decision</option>
+      <option value="Dismissed">Recognition error</option>
+      <option value="NoViolation">Event occurred without a violation</option>
+      <option value="InsufficientEvidence">Insufficient data: awaiting evidence</option>
+      <option value="Confirmed">Violation confirmed</option>
+    </select>
+  </label>
+  <p *ngIf="review.decision === 'Confirmed'">
+    Specify the prohibited action and the applicable rule. This decision does not change the
+    academic score.
+  </p>
+  <p *ngIf="review.decision === 'InsufficientEvidence'">
+    Specify which evidence is missing. The observation will remain open for review.
+  </p>
+  <label>
+    Reason for decision (required)
+    <textarea
+      rows="4"
+      maxlength="2000"
+      [(ngModel)]="review.notes"
+      [disabled]="review.busy"
+      placeholder="Explanation for the record"
+    ></textarea>
+  </label>
+  <small>{{ review.notes.length }}/2000 · {{ hint }}</small>
+  <p role="status" *ngIf="review.success">{{ review.success }}</p>
+  <div class="action-btns">
+    <button
+      class="secondary"
+      [disabled]="cannotSave"
+      (click)="submitDecision.emit(false)"
+    >
+      Save decision
+    </button>
+    <button
+      class="action"
+      [disabled]="cannotSave"
+      (click)="submitDecision.emit(true)"
+    >
+      Save and next
+    </button>
+  </div>
+</div>

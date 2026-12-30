@@ -12,7 +12,7 @@ ApplicationWindow {
     function bypass(control) { return typeof DevVM !== "undefined" && DevVM.active.indexOf(control)>=0 }
     onActiveChanged: { if (isExamActive && !active && !bypass("focusEnforcement")) ExamVM.reportFocusLoss() }
 
-    readonly property bool finishingRecordings: session.phase === ExamSession.Stopping
+    readonly property bool finishingRecordings: session.phase === ExamSession.Stopping || session.phase === ExamSession.Pausing
     property int pendingVideoUploads: 0
     property bool exitConfirmed: false
     property var gazeModel: null
@@ -130,6 +130,14 @@ ApplicationWindow {
     function enterExamMode() {
         session.prepare()
     }
+    function pauseAtDeadline() {
+        session.pauseAtDeadline()
+        capture.stopPreview()
+    }
+    function resumeAfterExtension() {
+        capture.resumePreview()
+        session.resumeAfterExtension()
+    }
     function exitExamMode() { session.stop() }
 
     function lockWindow() {
@@ -151,6 +159,27 @@ ApplicationWindow {
         mainWindow.height = 768
     }
 
+    function returnToCatalog() {
+        MediaVM.cancelManualCheckIn()
+        capture.stopPreview()
+        mainWindow.flags = Qt.Window
+        mainWindow.showNormal()
+        ExamVM.selectExam(0)
+        if (stackView.depth >= 2)
+            stackView.pop(stackView.get(1))
+        ExamVM.loadAvailableExams()
+        rulesChanged.open()
+    }
+    Connections { target: ExamVM; function onExamUpdated() { mainWindow.returnToCatalog() } }
+    Connections { target: MediaVM; function onExamUpdated() { mainWindow.returnToCatalog() } }
+    Dialog {
+        id: rulesChanged
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Exam updated")
+        standardButtons: Dialog.Ok
+        Label { text: qsTr("Select the exam again to review the updated rules and schedule.") }
+    }
     StackView {
         id: stackView
         anchors.fill: parent

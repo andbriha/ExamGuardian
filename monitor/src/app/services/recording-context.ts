@@ -10,7 +10,8 @@ import { activityLabels, matchPaperActivity, PaperChange, PaperContext, Question
 import { EvidencePlayer } from './evidence-player';
 
 import { AttemptTimeline } from '../review/attempt-timeline';
-import { momentAt, TrackView, visitMoments, Moment } from '../review/attempt-tracks';
+import { PairedMotion } from '../review/paired-motion';
+import { momentAt, recordingReasons, TrackView, visitMoments, Moment } from '../review/attempt-tracks';
 import { QuestionReview } from '../review/question-review';
 import { Action, QuestionHistory } from '../review/question-history';
 import { getViolationLabel } from './observation-presentation';
@@ -41,6 +42,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
   @Input() screen = true;
   @Input() gaze = false;
   @Input() desk = false;
+  @Input() preferredView?: 'camera' | 'desk';
   @Input() observation?: string;
   @Input() observations: ViolationAlertDto[] = [];
   @Input() duration = 0;
@@ -51,6 +53,22 @@ export class RecordingContext implements OnChanges, OnDestroy {
   @Output() navigated = new EventEmitter<void>();
   @ViewChild('face') face?: ElementRef<HTMLVideoElement>;
   @ViewChild(QuestionReview) journal?: QuestionReview;
+  @ViewChild(QuestionReview, { read: ElementRef }) private journalHost?: ElementRef<HTMLElement>;
+
+  @Output() answerReviewed = new EventEmitter<void>();
+
+  get questionAtCursor() {
+    const number = this.currentQuestion;
+    return number == null ? undefined : this.questions.find(q => q.number === number);
+  }
+
+  showJournal(late = false, question?: QuestionHistory) {
+    this.journal?.reveal(late);
+    if (question) this.journal?.inspect(question);
+    const host = this.journalHost?.nativeElement;
+    host?.querySelector('button')?.focus({ preventScroll: true });
+    host?.scrollIntoView({ block: 'start' });
+  }
   readonly Math = Math;
   readonly stamp = stamp;
   readonly observationLabel = getViolationLabel;
@@ -61,10 +79,19 @@ export class RecordingContext implements OnChanges, OnDestroy {
   companionPlaying = false;
   listError = '';
   private mediaRequest?: Subscription;
-  deskPhones: {start: number; end: number}[] = [];
+  deskObjects: {start: number; end: number; label: string}[] = [];
   paperChanges: PaperContext[] = [];
+  private motionInputs?: { face: VideoChunkDto[]; desk: VideoChunkDto[]; model: PairedMotion };
+  get pairedMotion() {
+    const face = this.player.chunks, desk = this.deskClips;
+    if (!this.motionInputs || this.motionInputs.face !== face || this.motionInputs.desk !== desk)
+      this.motionInputs = { face, desk, model: new PairedMotion(face, desk) };
+    return this.motionInputs.model;
+  }
   paperLimit = 30;
   paperComparisons = 0;
+  visiblePageSamples = 0;
+  reviewedDeskSamples = 0;
   missingPaperClips = 0;
   incompleteDeskReview = false;
   @Input() live = false;
@@ -99,6 +126,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
   readonly labels = activityLabels;
 
   private initialView(): View {
+    if (!this.observation && this.preferredView === 'camera') return 'camera';
     if (this.observation === 'cell_phone') return this.desk ? 'desk' : 'camera';
     if (this.observation && ['face_missing', 'identity_uncertain', 'multiple_faces', 'extra_person',
         'earphone_detected', 'micro_earpiece'].includes(this.observation)) return 'camera';
@@ -109,8 +137,9 @@ export class RecordingContext implements OnChanges, OnDestroy {
 
   private summarizeDesk(clips: VideoChunkDto[]) {
     const changes: PaperChange[] = [];
-    this.deskPhones = [];
+    this.deskObjects = [];
     this.paperComparisons = this.missingPaperClips = 0;
+    this.visiblePageSamples = this.reviewedDeskSamples = 0;
     this.incompleteDeskReview = !clips.length;
     for (const clip of clips) {
       const review = clip.cameraReview;
@@ -120,6 +149,10 @@ export class RecordingContext implements OnChanges, OnDestroy {
         continue;
       }
       if (review.paper) {
+        if (review.samples != null && review.paper.visibleSamples != null) {
+          this.reviewedDeskSamples += review.samples;
+          this.visiblePageSamples += review.paper.visibleSamples;
+        }
         this.paperComparisons += review.paper.comparisons;
         for (const change of review.paper.changes) {
           changes.push({before: offset + change.before, after: offset + change.after});
@@ -128,8 +161,8 @@ export class RecordingContext implements OnChanges, OnDestroy {
         this.missingPaperClips++;
       }
       for (const event of review.intervals) {
-        if (event.reason === 'cell_phone')
-          this.deskPhones.push({start: offset + event.start, end: offset + event.end});
+        if (event.reason === 'cell_phone' || event.reason === 'edge_candidate')
+          this.deskObjects.push({start: offset + event.start, end: offset + event.end, label: recordingReasons[event.reason]});
       }
     }
     this.paperChanges = matchPaperActivity(changes, this.logging && !this.gaze ? this.deskActivity : this.samples);
@@ -137,6 +170,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
 
   ngOnChanges(changes: SimpleChanges) {
     if (changes['sessionId'] || changes['expired']) {
+      this.motionInputs = undefined;
       this.companion?.nativeElement.pause();
       this.questions = [];
       this.deskActivity = [];

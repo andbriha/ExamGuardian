@@ -1,4 +1,4 @@
-param([switch]$RestartCore, [switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
+param([switch]$OpeningIdentity, [switch]$RestartCore, [switch]$NativeOnly, [switch]$DevelopmentTools, [switch]$KeepEnvironment, [switch]$ProductionEnvironment, [string]$InferencePython, [string]$PythonExecutable="python",
       [switch]$TwoStudents, [ValidateRange(2,50)][int]$Students, [ValidateRange(15,150)][int]$ChunkSeconds=15, [string]$AiImage="examguardian-dev-ai_service", [string]$WeightsVolume="examguardian-dev_deepface_cache",
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
@@ -14,6 +14,12 @@ if ($RestartCore -and (!$ProductionEnvironment -or $DevelopmentTools -or $Native
     throw 'Run -RestartCore separately with -ProductionEnvironment.'
 }
 $protectedPorts=@(4200,4321,5000,5432,8000,8080,8081)
+. (Join-Path $PSScriptRoot 'disposable-ports.ps1')
+$ApiPort = Resolve-DisposablePort $ApiPort ($protectedPorts + @($AiPort, $NativeHttpsPort)) -Explicit:($PSBoundParameters.ContainsKey('ApiPort'))
+$AiPort = Resolve-DisposablePort $AiPort ($protectedPorts + @($ApiPort, $NativeHttpsPort)) -Explicit:($PSBoundParameters.ContainsKey('AiPort'))
+if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+    $NativeHttpsPort = Resolve-DisposablePort $NativeHttpsPort ($protectedPorts + @($ApiPort, $AiPort)) -Explicit:($PSBoundParameters.ContainsKey('NativeHttpsPort'))
+}
 if (($protectedPorts -contains $ApiPort) -or ($protectedPorts -contains $AiPort) -or ($ApiPort -eq $AiPort)) {
     throw 'ApiPort and AiPort must be distinct disposable loopback ports outside standard dev/prod ports.'
 }
@@ -57,6 +63,12 @@ if ($Gpu -and !($Students -or $TwoStudents -or $RestartInference)) {
 if ($FaceTransitions -and ($RestartInference -or $FrameInterval -ne 1 -or !($Students -or $TwoStudents))) {
     throw 'Use -FaceTransitions with -Students or -TwoStudents at one frame per second.'
 }
+if ($OpeningIdentity) {
+    if ($RestartCore -or $RestartInference -or $NativeOnly -or $Students -or $ReplayMinutes) {
+        throw 'Run -OpeningIdentity separately from recovery and load tests.'
+    }
+    $TwoStudents = $true
+}
 if ($RestartInference) {
     if ($Students -or $TwoStudents -or $Cohorts -gt 1 -or $Questions -gt 1 -or $CooldownSeconds -or $FrameInterval -gt 1) {
         throw 'Run -RestartInference separately from the load test.'
@@ -85,12 +97,12 @@ try {
     docker network create $network | Out-Null; Check-Exit 'Test network'
     docker run -d --name $db --network $network --network-alias db @dbStorage -e POSTGRES_USER=tester -e POSTGRES_PASSWORD=examguardian-test-only -e POSTGRES_DB=examguardian_test postgres:16-alpine | Out-Null; Check-Exit 'Test database'
     $ready=$false
-    for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
+    for ($i=0;$i -lt 30;$i++) { docker exec $db pg_isready -h 127.0.0.1 -U tester -d examguardian_test *> $null; if ($LASTEXITCODE -eq 0) {$ready=$true;break}; Start-Sleep -Seconds 1 }
     if (!$ready) {throw 'Test database not ready.'}
     $runtimeEnvironment=if($ProductionEnvironment){'Production'}else{'Development'}
     $apiSettings=@('-e', 'ConnectionStrings__DefaultConnection=Host=db;Database=examguardian_test;Username=tester;Password=examguardian-test-only', '-e', "Jwt__Key=$jwtKey", '-e', "Jwt__Issuer=$jwtIssuer", '-e', "Jwt__Audience=$jwtAudience", '-e', "AiService__ApiKey=$aiKey", '-e', 'Bootstrap__ExaminerLogin=admin', '-e', "Bootstrap__ExaminerPassword=$bootstrapPassword", '-e', "Development__AllowIdentityBypass=$devFlag", '-e', "ASPNETCORE_ENVIRONMENT=$runtimeEnvironment", '-e', 'Security__AuthRequestsPerMinute=10000', '-e', 'Logging__LogLevel__Default=Warning')
     if ($ProductionEnvironment) {
-        $apiSettings += @('-e', 'Privacy__RequireExplicitConsent=true')
+        # Exercise the production consent default without a configuration override.
         $prevPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         $before = docker run --rm --network $network @apiSettings examguardian-core-contract:local 2>&1
         $beforeExit = $LASTEXITCODE
@@ -105,7 +117,7 @@ try {
         if ($env:INFERENCE_STAGGER_CAMERA_START -eq 'true') {
             $apiSettings += @('-e', 'AiService__StaggerCameraStart=true')
         }
-        $apiSettings += @('-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
+        $apiSettings += @('-e', 'AiService__InternalUrl=http://ai_service:8000', '-v', "${images}:/app/InferenceImages", '-e', 'INFERENCE_IMAGES_PATH=/app/InferenceImages')
         $apiSettings += @('-v', "${recordings}:/app/ExamVideos", '-e', 'RECORDING_REVIEW=1')
     }
     if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
@@ -147,7 +159,11 @@ try {
     if ($TwoStudents) {
         $source = Join-Path $root 'Inference'
         $mounts = @('-v', "${recordings}:/app/recordings:ro", '-e', 'RECORDING_REVIEW_PATH=/app/recordings')
-        foreach ($part in @('api','core','main.py','model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
+        $parts = @('api','core','main.py','model-manifest.json','download_motion_models.py')
+        foreach ($model in 'motion','silero') {
+            if (Test-Path -LiteralPath "$source/models/$model" -PathType Container) { $parts += "models/$model" }
+        }
+        foreach ($part in $parts + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
             $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
         }
         $aiSettings = @()
@@ -156,7 +172,7 @@ try {
         }
         if ($AiMallocArenas) { $aiSettings += @('-e', "MALLOC_ARENA_MAX=$AiMallocArenas") }
         if ($QueueLimit) { $aiSettings += @('-e', "INFERENCE_QUEUE_LIMIT=$QueueLimit") }
-        docker run -d --name $ai --pids-limit 256 --network $network -p "127.0.0.1:${AiPort}:8000" @mounts @aiSettings -e OMP_WAIT_POLICY=PASSIVE -e OPENBLAS_NUM_THREADS=1 -e INFERENCE_CPU_THREADS -e INFERENCE_FRAME_WORKERS -e INFERENCE_FRAME_BUDGET_FPS -e INFERENCE_STAGGER_CAMERA_START `
+        docker run -d --name $ai --pids-limit 256 --network $network --network-alias ai_service -p "127.0.0.1:${AiPort}:8000" @mounts @aiSettings -e OMP_WAIT_POLICY=PASSIVE -e OPENBLAS_NUM_THREADS=1 -e INFERENCE_CPU_THREADS -e INFERENCE_FRAME_WORKERS -e INFERENCE_FRAME_BUDGET_FPS -e INFERENCE_STAGGER_CAMERA_START `
             -v "${stateVolume}:/app/state" -v "${images}:/app/images" -v "${WeightsVolume}:/home/app/.deepface:ro" `
             -e INFERENCE_IMAGES_PATH=/app/images -e "AI_API_KEY=$aiKey" `
             -e "JWT__ISSUER=$jwtIssuer" -e "JWT__AUDIENCE=$jwtAudience" $AiImage | Out-Null
@@ -184,6 +200,11 @@ try {
         $env:EXAMGUARDIAN_TEST_FACE_TRANSITIONS=[int]$FaceTransitions.IsPresent
         $env:EXAMGUARDIAN_TEST_CHUNK_SECONDS="$ChunkSeconds"
         $env:EXAMGUARDIAN_TEST_AI_CONTAINER=$ai
+        if ($OpeningIdentity) {
+            & $PythonExecutable (Join-Path $PSScriptRoot 'test_opening_identity.py')
+            Check-Exit 'Real-model waiting-room identity check'
+            return
+        }
         if ($RestartInference) {
             & $PythonExecutable (Join-Path $PSScriptRoot 'test_inference_restart.py')
             Check-Exit 'Inference restart'
@@ -199,10 +220,17 @@ try {
         return
     }
     if ($env:EXAMGUARDIAN_NATIVE_CLIENT) {
+        if ($env:EXAMGUARDIAN_REHEARSAL_CLIENT) {
+            & $PythonExecutable (Join-Path $PSScriptRoot 'rehearsal_multi_qt.py')
+            Check-Exit 'Multi-process Qt recording and individual disconnect'
+        }
         & $PythonExecutable (Join-Path $PSScriptRoot 'test_native_contract.py')
         Check-Exit 'Native Qt login, consent and recovery contracts'
         if ($NativeOnly) { return }
     }
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_entry_window.py'); Check-Exit 'Entry window contracts'
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_manual_checkin_contract.py'); Check-Exit 'Manual check-in contracts'
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_pilot_operations_contract.py'); Check-Exit 'Pilot operations contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_core_contract.py'); Check-Exit 'Core contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_group_workflow.py'); Check-Exit 'Group workflow contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_security_workflow.py'); Check-Exit 'Security workflow contracts'

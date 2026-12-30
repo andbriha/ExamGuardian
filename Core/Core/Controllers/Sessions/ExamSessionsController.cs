@@ -17,6 +17,7 @@ public class ExamSessionsController(
     IExamSessionService sessions,
     IExamSessionQueries queries,
     ISessionReviewService reviews,
+    RecordingChecklistService checklist,
     SessionAccess access,
     AdmissionValidator admission,
     AttemptTokens tokens,
@@ -34,7 +35,11 @@ public class ExamSessionsController(
     public async Task<IActionResult> GetById(int id)
     {
         if (!await access.CanReadAsync(User, id)) return NotFound();
-        return Ok(await queries.GetByIdAsync(id, forExaminer: User.IsInRole(SystemRoles.Examiner)));
+        var examiner = User.IsInRole(SystemRoles.Examiner);
+        var session = await queries.GetByIdAsync(id, forExaminer: examiner);
+        if (examiner && session is { IsFinished: true } && session.EvidenceStatus != "Expired")
+            session.RecordingReview = checklist.Inspect(id, session.StartTime, session.IntegrityHistoryJson, session.EvidenceManifestJson);
+        return Ok(session);
     }
 
     [HttpGet("by-student/{studentId:guid}")]
@@ -58,10 +63,10 @@ public class ExamSessionsController(
         if (dto.StudentId == Guid.Empty) return Unauthorized();
         if (dto.ConsentAccepted == false || (config.GetValue<bool>("Privacy:RequireExplicitConsent") && dto.ConsentAccepted != true))
             return BadRequest(new { message = "Explicit privacy and recording consent is required before starting the exam." });
-        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId);
+        dto.LoginSession = User.FindFirst("sid")?.Value ?? "";
+        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId, dto.LoginSession);
         if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
         dto.AdmissionId = proof.Id;
-        dto.LoginSession = User.FindFirst("sid")!.Value;
         var active = await access.LatestAttemptAsync(User, dto.ExamId, Request.Headers["X-Session-Token"], activeOnly: true);
         dto.CurrentClientId = active?.ClientId;
         try
@@ -80,6 +85,8 @@ public class ExamSessionsController(
         catch (BusinessLogicLayer.Services.Sessions.ResumeRequiredException ex) {
             return Conflict(new { code = "resume_required", sessionId = ex.SessionId, message = ex.Message });
         }
+        catch (BusinessLogicLayer.Services.Sessions.ExamUpdatedException ex)
+        { return Conflict(new { code = "exam_updated", policyVersion = ex.Version, message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
@@ -160,27 +167,26 @@ public class ExamSessionsController(
             var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
             if (attempt.AdmissionId?.StartsWith("dev_") == true)
                 return Conflict(new { message = "DEV attempt: identity verification was skipped. This result cannot be accepted." });
-            if (!request.RecordingChecked && (ApprovedInterruptions.Read(attempt).Count > 0 || ApprovedInterruptions.HasUnresolvedInterruption(attempt)))
+            var review = checklist.Inspect(id, attempt.StartTime, attempt.IntegrityHistoryJson, attempt.EvidenceManifestJson);
+            if (!request.RecordingChecked && review.Interruption)
                 return Conflict(new { code = "check_recording", message =
-                    "Review camera and screen recordings around each interruption. Delivery can include an authorized or documented gap." });
-            if (attempt.EvidenceStatus != "Delivered" && !request.AcceptIncompleteEvidence)
+                    "Review the available recordings around each interruption." });
+            if (attempt.EvidenceStatus != "Delivered")
             {
                 if (attempt.EvidenceStatus == "Expired")
                     return Conflict(new { message = "Evidence expired before review and cannot be accepted." });
-                return Conflict(new { code = "incomplete_evidence", message =
-                    "Complete evidence is required for acceptance. Confirm accepting a documented recording gap or use Inconclusive." });
+                if (!request.AcceptIncompleteEvidence)
+                    return Conflict(new { code = "incomplete_evidence", message =
+                        "Complete evidence is required for acceptance. Confirm accepting a documented recording gap or use Inconclusive." });
             }
-        }
-        if (request.Verdict == "Accepted" && RecordingReview.Enabled)
-        {
-            var manifest = await access.VisibleSessions(User).Where(s => s.Id == id)
-                .Select(s => s.EvidenceManifestJson).SingleOrDefaultAsync();
-            var review = RecordingReview.Summarize(id, manifest);
-            if (review.Pending)
+            if (review.Pending > 0)
                 return Conflict(new { message = "Wait for the recorded camera review to finish." });
-            if (!request.RecordingChecked && review.Flagged.Count > 0)
+            if (!request.RecordingChecked && review.Clips.Count > 0)
                 return Conflict(new { code = "check_recording", message =
-                    $"Review clips {string.Join(", ", review.Flagged)} and the corresponding screen recordings. Analysis flagged intervals or was unavailable." });
+                    "Review the marked clips before accepting this attempt. Refresh the attempt to see the checklist." });
+            if ((review.Clips.Count > 0 || request.RecordingVersion != null) && request.RecordingVersion != review.Version)
+                return Conflict(new { code = "recording_changed", message =
+                    "The recording checklist changed. Refresh the attempt and check the updated clips." });
         }
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return StatusCode(428, new {message="Refresh the attempt before making a decision."});
         try { return Ok(await reviews.ReviewSessionAsync(id,SessionAccess.UserId(User),request.Verdict,request.Notes,request.ExpectedVersion,request.AcceptIncompleteEvidence)); }
@@ -189,4 +195,5 @@ public class ExamSessionsController(
     }
 }
 
-public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false, bool AcceptIncompleteEvidence = false);
+public record SessionReview(string Verdict, string Notes, string? ExpectedVersion, bool RecordingChecked = false,
+    bool AcceptIncompleteEvidence = false, string? RecordingVersion = null);

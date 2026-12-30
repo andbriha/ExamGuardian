@@ -2,6 +2,8 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public class CreateExamDto
 {
+    public int? ExpectedPolicyVersion { get; set; }
+    public bool IsDraft { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public DateTime? ScheduledStartTime { get; set; }
@@ -11,6 +13,7 @@ public class CreateExamDto
     public string? AllowedGroup { get; set; }
     public int MaxAttempts { get; set; } = 1;
     public int PassingScore { get; set; } = 60;
+    public int EntryWindowMinutes { get; set; }
     public int LobbyMinutes { get; set; }
     public bool RecordScreen { get; set; } = true;
     public bool EstimateGaze { get; set; }

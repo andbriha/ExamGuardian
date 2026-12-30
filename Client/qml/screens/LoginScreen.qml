@@ -249,7 +249,7 @@ Page {
             Label {
                 width: availableWidth
                 wrapMode: Text.Wrap
-                text: "<b>1. Process Analysis:</b> SHA-256 hashes of all running programs will be collected.<br>" +
+                text: "<b>1. Environment Checks:</b> Running apps, virtual machines, displays and cameras are checked locally against exam rules. No full software list is uploaded.<br>" +
                       "<b>2. Blocking:</b> System keys Alt+Tab and Win will be disabled.<br>" +
                       "<b>3. Monitoring:</b> Camera and microphone monitoring will be active. Screen recording depends on the exam settings. Video may remain on this PC until delivery is confirmed."
             }

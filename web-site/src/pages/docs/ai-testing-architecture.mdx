@@ -87,7 +87,32 @@ The last command writes `tests/ai_realism/results/real_mini_dataset/real_eval_re
 | R03–R06 | Edited head-turn, empty-room, two-person and simulated seat-swap clips. Expected alerts appeared. R05 produced two distinct cards. The identity comparison involved only two people. |
 | R07–R08 | The pasted phone produced a phone event. The panned laptop photograph produced both `laptop` and `face_missing`. An expected alert can pass the check even when other alerts appear. |
 | R09–R10 | Mixed speech and keyboard noise triggered voice activity. A brief cough produced no event. The transcription service is stubbed. |
-| R11 | Repeated cough audio also triggered voice activity. This diagnostic sits outside the pass count. A reviewer must interpret the sound. |
+| R11 | In the original WebRTC-only run, repeated cough audio also triggered voice activity. This diagnostic sits outside the pass count. A reviewer must interpret the sound. |
+
+## Paired camera controls
+
+After preparing the mixed-media dataset, run `python Inference/download_motion_models.py` and `python -m tests.ai_realism.scripts.check_paired_motion` from the repository root with the Inference environment. The optional `--hands PATH` argument takes a local copy of the pinned MediaPipe hand fixture for offline runs.
+
+The test compares seven clips with motion analysis on and off. It fails if the original phone, face or paper result changes. Two additional controls place the same hand photograph on a synthetic desk, once stationary and once shifted. Both reveal the same marks after the photo disappears. Only the shifted photo should register movement. The test prints sequential processing times and, on Linux, the change in process RSS.
+
+These separate clips and composites test the detectors and their wiring. They do not measure error rates on real students writing with a pen. The Angular tests cover clock offsets, delayed delivery, missing and overlapping clips. The isolated Docker test `./tests/run-core-contracts.ps1 -PaperActivity` checks two independent attempts with different writing times.
+
+## Audio regression checks
+
+Run `python -m tests.ai_realism.scripts.check_audio --speakers --phrases` from the repository root with both model files installed. See [Inference setup](https://github.com/andbriha/ExamGuardian/blob/dev/Inference/README.md) for model installation and source licenses. The script sends five two-second packets per ten-second example through the audio window, episode logic and local delivery queue. It counts teacher events. A successful upload alone is insufficient.
+
+| Input | WebRTC only | With Silero confirmation |
+|---|---|---|
+| Silence, brief cough, two seconds of speech, speech allowed | No events | No events |
+| Continuous typing and repeated coughing, tested separately | One event in each case | No events |
+| Recorded speech, the same sample at 20% amplitude, and two mixes with typing | One event in each case | One event in each case |
+| Six speakers reading English digits, each clean and mixed with typing at +6 and 0 dB | 18 of 18 marked | 18 of 18 marked |
+
+The six-speaker test uses the [Free Spoken Digit Dataset v1.0.10](https://github.com/Jakobovski/free-spoken-digit-dataset/tree/v1.0.10) by Jakobovski and contributors. Short recordings were joined and mixed in memory. One quiet speaker was initially missed in all three conditions. Bounded gain on the detector input fixed those cases. This makes the set a regression check used during tuning. It cannot estimate performance on unseen rooms or speakers. The legacy `speech:whisper` sample in the real mini-set is ordinary speech at lower volume. Actual whispers, conversations through a wall and an exam's own listening clips need separate trials.
+
+In a CPU Docker run, the 95th percentile for processing a two-second packet rose from about 2 ms to 23 ms across the ten basic examples, including local persistence. This was a sequential run with no HTTP or classroom load.
+
+For admission, 41 of 42 five-syllable reference sequences matched on the first pass. The remaining sequence matched after adding a second of silence to the test input. No incorrect sequence matched. This exercises the recognizer on the supplied recordings. It does not test a student's accent, a real microphone or the origin of the sound. The app pauses microphone capture while playing its examples.
 
 ## Autonomous 3D camera-geometry & Production Docker cohort benchmark
 

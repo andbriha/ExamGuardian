@@ -19,6 +19,8 @@ QtObject {
     property string disconnectPolicy: "Balanced"
     signal extensionPending()
     signal extensionGranted()
+    signal durationUpdated()
+    signal timerResumed()
     property bool recordQuestionActivity: false
     property bool estimateGaze: false
     property bool requireDeskCamera: false
@@ -50,5 +52,7 @@ QtObject {
     property int submissions: 0
     function submitAnswers(answers) { submissions++ }
     function enterExamMode() {}
+    function pauseAtDeadline() { isExamActive = false }
+    function resumeAfterExtension() { isExamActive = true }
     function exitExamMode() { isExamActive = false }
 }

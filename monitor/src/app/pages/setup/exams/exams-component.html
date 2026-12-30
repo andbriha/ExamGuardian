@@ -73,25 +73,47 @@
         <div class="schedule">
           @if (exam.startTime) {
             <strong>{{ formatStart(exam) }}</strong>
-            <span>Ends {{ formatEnd(exam) }}</span>
+            @if (exam.entryWindowMinutes && exam.entryClosesUtc) {
+              <span>Start before {{ formatStart(exam, exam.entryClosesUtc) }}</span>
+              <span>Latest finish {{ formatEnd(exam) }}</span>
+            } @else {
+              <span>Ends {{ formatEnd(exam) }}</span>
+            }
             <span>{{ exam.timeZoneId || 'Europe/Chisinau' }}</span>
           } @else {
             No date set
           }
         </div>
         <span class="badge" [ngClass]="exam.status">{{
-          exam.status === 'active'
+          exam.status === 'draft' ? 'Draft' : exam.status === 'active'
             ? 'Active'
             : exam.status === 'upcoming'
               ? 'Scheduled'
               : 'Completed'
         }}</span>
         <div class="actions">
+          @if (!exam.hasAttempts) {
+            <a
+              [routerLink]="['/edit-exam', exam.id]"
+              [attr.aria-label]="'Edit exam ' + exam.title"
+              >Edit</a
+            >
+          }
+          <button
+            type="button"
+            class="secondary"
+            (click)="duplicateExam(exam)"
+            [attr.aria-label]="'Duplicate exam ' + exam.title"
+          >
+            Duplicate
+          </button>
+          @if (exam.status !== 'draft') {
           <a
             [routerLink]="['/monitor', exam.id]"
             [attr.aria-label]="'View sessions for ' + exam.title"
             >Sessions <svg aria-hidden="true"><use href="ui.svg#arrow" /></svg
           ></a>
+          }
           <button
             (click)="deleteExam(exam.id)"
             title="Delete exam"

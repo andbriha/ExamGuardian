@@ -16,7 +16,9 @@ This root `tests/` directory verifies **cross-service contracts**, **deployment/
 ## Safety Guard Against Live Environments
 
 Destructive contract tests never connect to standard development (`:8081`, `:8000`, `:4200`, `:4321`) or production (`:80`, `:443`, `:8080`, `:5432`) ports.
-`contract_client.is_disposable_contract_env()` enforces that `EXAMGUARDIAN_TEST_URL` (default `http://127.0.0.1:55111`) and `EXAMGUARDIAN_TEST_AI_URL` (default `http://127.0.0.1:55112`) point strictly to disposable loopback ports spun up by `run-core-contracts.ps1` (configurable via `-ApiPort` and `-AiPort`).
+The contract runner prefers loopback ports 55111 (Core), 55112 (Inference) and 55113 (native HTTPS). If a default port is busy or reserved, the runner prints a replacement before starting Docker. The autonomous trial uses the same fallback for 56411 and 56412. Explicit `-ApiPort`, `-AiPort` and `-NativeHttpsPort` overrides stay fixed.
+
+`contract_client.py` checks the loopback URLs supplied by the runner in `EXAMGUARDIAN_TEST_URL` and `EXAMGUARDIAN_TEST_AI_URL` before running the matching contracts.
 
 ## Common Commands
 

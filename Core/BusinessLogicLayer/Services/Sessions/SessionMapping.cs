@@ -60,6 +60,7 @@ internal static class SessionMapping
         AcceptedWithGap = s.AcceptedWithGap,
         ConsentAcceptedAtUtc = s.ConsentAcceptedAtUtc,
         ConsentPolicyVersion = s.ConsentPolicyVersion,
+        CheckInMethod = CheckInAccess.MethodForReport(s.AdmissionId, s.PreviousAdmissionIds),
         ConsentSummaryJson = s.ConsentSummaryJson,
         AnswerRevision = s.AnswerRevision,
         SavedAnswers = ReceiptAnswers(s, includeWritten)

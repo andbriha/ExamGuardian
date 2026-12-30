@@ -24,6 +24,11 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         var attempt = await Details.SingleOrDefaultAsync(s => s.Id == id);
         if (attempt == null) return null;
         var detail = attempt.ToDto(forExaminer: forExaminer);
+        if (forExaminer)
+        {
+            detail.EvidenceManifestJson = attempt.EvidenceManifestJson;
+            detail.LateAnswerCount = LateAnswerReview.PendingCount(attempt.LateAnswersJson);
+        }
         detail.RecordScreen = attempt.RecordsScreen();
         detail.EstimateGaze = attempt.EstimatesGaze();
         detail.RecordQuestionActivity = attempt.RecordsQuestionActivity();
@@ -61,6 +66,8 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
             AllowDigitalScratchpad = root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("AllowDigitalScratchpad", out var pad)
                 && pad.ValueKind == JsonValueKind.True,
+            EntryWindowMinutes = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("EntryWindowMinutes", out var window)
+                ? window.GetInt32() : 0,
             DurationMinutes = session.DurationMinutes,
             PassingScore = session.PassingScore,
             Questions = SessionSnapshot.Questions(root).Select((q, index) => new QuestionDto

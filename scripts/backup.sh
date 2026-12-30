@@ -6,9 +6,10 @@ PROJECT_NAME=""
 ENV_FILE=""
 COMPOSE_FILES=()
 PROFILE=""
+METADATA_ONLY=0
 
 usage() {
-  echo "Usage: $0 [--production|--dev] [--project-name NAME] [--env-file PATH] [-f COMPOSE_FILE]... <destination> [database] [database_user]" >&2
+  echo "Usage: $0 [--production|--dev] [--metadata-only] [--project-name NAME] [--env-file PATH] [-f COMPOSE_FILE]... <destination> [database] [database_user]" >&2
   exit 1
 }
 
@@ -37,6 +38,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --dev)
       PROFILE="dev"
+      shift
+      ;;
+    --metadata-only)
+      METADATA_ONLY=1
       shift
       ;;
     --project-name)
@@ -143,15 +148,17 @@ trap cleanup EXIT
 
 compose exec -T db pg_dump -U "$DATABASE_USER" -d "$DATABASE" -Fc -f "$DB_ARCHIVE"
 compose cp "db:${DB_ARCHIVE}" "${TARGET}/database.dump"
-compose cp "api:/app/ExamVideos" "${TARGET}/videos"
-compose cp "api:/app/InferenceImages" "${TARGET}/images"
+if [ "$METADATA_ONLY" -eq 0 ]; then
+  compose cp "api:/app/ExamVideos" "${TARGET}/videos"
+  compose cp "api:/app/InferenceImages" "${TARGET}/images"
+fi
 compose cp "api:/app/credential-keys" "${TARGET}/credential-keys"
 
 BACKUP_CODE='import sqlite3,pathlib,sys; p=pathlib.Path(sys.argv[1]); p.mkdir(); files=list(pathlib.Path("/app/state").glob("*.sqlite3")); [sqlite3.connect(str(f)).backup(sqlite3.connect(str(p/f.name))) for f in files]'
 compose exec -T ai_service python -c "$BACKUP_CODE" "$STATE_ARCHIVE"
 compose cp "ai_service:${STATE_ARCHIVE}" "${TARGET}/state"
 
-python3 - "$TARGET" "$DATABASE" "$DATABASE_USER" <<'PY'
+python3 - "$TARGET" "$DATABASE" "$DATABASE_USER" "$METADATA_ONLY" <<'PY'
 import datetime, hashlib, json, pathlib, sys
 
 target = pathlib.Path(sys.argv[1]).resolve()
@@ -160,6 +167,7 @@ meta = {
     "databaseUser": sys.argv[3],
     "createdUtc": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
     "format": 1,
+    "metadataOnly": sys.argv[4] == "1",
 }
 (target / "backup.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 

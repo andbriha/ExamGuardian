@@ -139,3 +139,61 @@ class PaperTests(unittest.TestCase):
             self.assertEqual(result["status"], "review")
             self.assertNotIn("paper", result)
             self.assertEqual(result["intervals"], [{"start": 0, "end": 5, "reason": "cell_phone"}])
+
+    def test_thick_strokes_and_narrow_fingers_on_a_partly_hidden_page(self):
+        base = desk()
+        cv.ellipse(base, (180, 260), (48, 34), 0, 0, 360, (120, 165, 220), -1)
+        # Draw the strokes directly so the test is independent of font rasterization.
+        marked = base.copy()
+        fingers = base.copy()
+        for x in (310, 346, 382):
+            cv.line(marked, (x, 285), (x, 310), (35,) * 3, 6)
+            cv.line(marked, (x - 12, 297), (x + 12, 297), (35,) * 3, 6)
+            cv.line(fingers, (x, 285), (x, 350), (120, 165, 220), 6)
+
+        for name, frame, expected in (
+            ("ink", marked, [{"before": 0, "after": 1}]),
+            ("fingers", fingers, []),
+        ):
+            with self.subTest(name=name):
+                review = PaperReview()
+                for second, image in enumerate([base, frame, frame]):
+                    review.observe(image, second)
+                    self.assertTrue(review.recovered)
+                self.assertEqual(review.compared, 2)
+                self.assertEqual(review.changes, expected)
+
+    def test_tilted_and_edge_occluded_sheet_recovers_outline_without_false_marks(self):
+        def tilted_sheet(old_ink=False, new_ink=False, hand_shift=None):
+            img = np.full((540, 720, 3), (55, 80, 115), np.uint8)
+            pts = np.int32([[210, 45], [520, 75], [545, 470], [175, 450]])
+            cv.fillConvexPoly(img, pts, (235, 235, 235))
+            cv.putText(img, "Q1", (260, 130), cv.FONT_HERSHEY_SIMPLEX, 1, (35, 35, 35), 2)
+            if old_ink:
+                cv.putText(img, "a=1", (215, 265), cv.FONT_HERSHEY_SIMPLEX, 0.9, (35, 35, 35), 2)
+            if new_ink:
+                cv.putText(img, "y = 7", (330, 340), cv.FONT_HERSHEY_SIMPLEX, 1, (30, 30, 30), 2)
+            if hand_shift is not None:
+                cv.ellipse(img, (195 + hand_shift, 260), (48, 34), 0, 0, 360, (120, 165, 220), -1)
+            return img
+
+        review = PaperReview()
+        # Frame 0: clear tilted sheet with existing ink; frames 1-2: hand covers left border & old ink;
+        # frames 3-4: hand lifts away, uncovering old ink -> must NOT trigger a new-writing change.
+        for sec, frame in enumerate([
+            tilted_sheet(old_ink=True),
+            tilted_sheet(old_ink=True, hand_shift=0),
+            tilted_sheet(old_ink=True, hand_shift=6),
+            tilted_sheet(old_ink=True),
+            tilted_sheet(old_ink=True),
+        ]):
+            review.observe(frame, sec)
+            self.assertIsNotNone(review.corners, f"Expected outline at {sec}s")
+        self.assertFalse(review.recovered)
+        self.assertEqual(review.changes, [])
+
+        # Frames 5-6: new ink appears on the uncovered region while the hand rests on the left border.
+        review.observe(tilted_sheet(old_ink=True, new_ink=True, hand_shift=0), 5)
+        self.assertTrue(review.recovered)
+        review.observe(tilted_sheet(old_ink=True, new_ink=True, hand_shift=0), 6)
+        self.assertEqual(review.changes, [{"before": 4, "after": 5}])

@@ -18,6 +18,9 @@ if (!$PythonExecutable) {
 }
 
 $protectedPorts = @(80, 443, 4200, 4321, 5000, 5432, 8000, 8080, 8081)
+. (Join-Path $PSScriptRoot 'disposable-ports.ps1')
+$ApiPort = Resolve-DisposablePort $ApiPort ($protectedPorts + $AiPort) -Explicit:($PSBoundParameters.ContainsKey('ApiPort'))
+$AiPort = Resolve-DisposablePort $AiPort ($protectedPorts + $ApiPort) -Explicit:($PSBoundParameters.ContainsKey('AiPort'))
 if (($protectedPorts -contains $ApiPort) -or ($protectedPorts -contains $AiPort) -or ($ApiPort -eq $AiPort)) {
     throw 'ApiPort and AiPort must be distinct disposable loopback ports outside standard dev/prod ports.'
 }
@@ -65,7 +68,7 @@ try {
 
     $ready = $false
     for ($i = 0; $i -lt 30; $i++) {
-        docker exec $db pg_isready -U tester -d examguardian_test *> $null
+        docker exec $db pg_isready -h 127.0.0.1 -U tester -d examguardian_test *> $null
         if ($LASTEXITCODE -eq 0) { $ready = $true; break }
         Start-Sleep -Seconds 1
     }
@@ -108,7 +111,11 @@ try {
 
     $source = Join-Path $root 'Inference'
     $mounts = @('-v', "${recordings}:/app/recordings:ro", '-e', 'RECORDING_REVIEW_PATH=/app/recordings')
-    foreach ($part in @('api', 'core', 'main.py', 'model-manifest.json') + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
+    $parts = @('api','core','main.py','model-manifest.json','download_motion_models.py')
+    foreach ($model in 'motion','silero') {
+        if (Test-Path -LiteralPath "$source/models/$model" -PathType Container) { $parts += "models/$model" }
+    }
+    foreach ($part in $parts + @(Get-ChildItem "$source/models/*.py" | ForEach-Object { "models/$($_.Name)" })) {
         $mounts += @('--mount', "type=bind,source=$source/$part,target=/app/$part,readonly")
     }
 

@@ -27,6 +27,18 @@ private slots:
         qputenv("EXAMGUARDIAN_URL", "http://127.0.0.1:" + QByteArray::number(server.serverPort()));
     }
 
+    void freshPromptDoesNotChangeCards() {
+        ExamCatalog catalog(network, this);
+        QSignalSpy changed(&catalog, &ExamCatalog::examsChanged);
+        for (int hands : {1, 2}) {
+            catalog.refresh("test");
+            respond("GET /api/Exams ", QByteArray("[{\"id\":42,\"deskCheckHands\":") + QByteArray::number(hands) + "}]");
+            QTRY_VERIFY(!catalog.loading());
+            QCOMPARE(catalog.find(42).value("deskCheckHands").toInt(), hands);
+            QCOMPARE(changed.count(), 1);
+        }
+    }
+
     void refreshUpdatesClockWithoutRebuildingCards() {
         ExamCatalog catalog(network, this);
         QSignalSpy changed(&catalog, &ExamCatalog::examsChanged);

@@ -76,6 +76,14 @@ class CoreContracts(ExamFixture):
         self.assertEqual([s["id"] for s in data["sessions"]], [session["id"]])
         self.assertNotIn("savedAnswers", data["sessions"][0])
         self.assertNotIn("integrityHistoryJson", data["sessions"][0])
+        self.assertEqual(data["sessions"][0]["checkInMethod"], "Automatic")
+        self.execute_fixture_sql(f"""UPDATE "Sessions" SET "PreviousAdmissionIds"=ARRAY['manual_prior']
+            WHERE "Id"={int(session['id'])}""")
+        status, archive = request(path + "&search=" + login.upper(), token=self.teacher)
+        self.assertEqual(status, 200)
+        record = next(row for row in archive["sessions"] if row["id"] == session["id"])
+        self.assertEqual(record["checkInMethod"], "ManualExaminerReview")
+        self.assertNotIn("previousAdmissionIds", record)
 
     def test_partial_legacy_policy_keeps_live_fallbacks(self):
         _, attempt = self.start()
@@ -752,6 +760,7 @@ class CoreContracts(ExamFixture):
         review = f"/api/ExamSessions/{sid}/review"
         payload = {"verdict": "Accepted", "notes": "Checked interruption recordings", "expectedVersion": state["reviewVersion"]}
         _, latest = request(path, token=self.teacher)
+        self.assertTrue(latest["recordingReview"]["interruption"])
         payload["expectedVersion"] = latest["reviewVersion"]
         self.assertEqual(request(review, "POST", payload, self.teacher)[0], 409)
         self.assertEqual(request(review, "POST", {**payload, "recordingChecked": True}, self.teacher)[0], 200)
@@ -1822,7 +1831,7 @@ class CoreContracts(ExamFixture):
         self.assertEqual(datetime.datetime.fromisoformat(exp_drain["serverTimeUtc"]), deadline_dt)
         self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=60", extra_headers=exp_headers)[0], 404)
         self.execute_fixture_sql(
-            f'''UPDATE "Sessions" SET "DeadlineUtc"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(exp_id)}'''
+            f'''UPDATE "Sessions" SET "IsFinished"=FALSE, "EndTime"=NULL, "Status"='InProgress', "DeadlineUtc"=NOW()-INTERVAL '15 seconds' WHERE "Id"={int(exp_id)}'''
         )
         self.assertEqual(request(f"{exp_url}?studentId={student}&captureSeconds=0", extra_headers=exp_headers)[0], 404)
 

@@ -9,4 +9,6 @@ evaluation-results
 *.log
 
 models/phoneme-model
+models/silero
+models/motion
 notebooks

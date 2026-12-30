@@ -16,7 +16,7 @@ small {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin: 18px 0;
+  margin: 12px 0;
   align-items: center;
 }
 label {
@@ -53,11 +53,9 @@ button:hover:not(:disabled) {
   background: var(--tint);
 }
 .summary {
-  padding: 14px;
-  background: var(--paper);
-  border-radius: 10px;
+  gap: 10px;
 }
-.summary button {
+.summary button:first-of-type {
   margin-left: auto;
 }
 caption {
@@ -67,7 +65,7 @@ caption {
 }
 th,
 td {
-  padding: 14px 10px;
+  padding: 10px;
   border-top: 1px solid var(--line);
 }
 th {
@@ -115,6 +113,8 @@ summary {
   .sheet {
     padding: 16px;
   }
+}
+@container (max-width: 670px) {
   caption {
     display: block;
   }
@@ -135,3 +135,28 @@ summary {
     font-weight: 400;
   }
 }
+
+.review-start {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: white;
+}
+.review-start div { flex: 1 1 260px; }
+.review-start p { font-size: 13px; color: #c4d7e6; margin-top: 4px; }
+.review-start select { width: auto; color: var(--ink); min-height: 42px; }
+.review-start button { background: #99efdc; color: #103634; border: none; min-height: 42px; padding-inline: 18px; }
+.exports > summary { font-weight: 600; color: var(--accent); }
+.exports p { margin-block: 10px; font-weight: 400; }
+.needs-check { margin-top: 3px; color: #87430c; font-weight: 600; }
+@media(max-width: 600px) {
+  .review-start select, .review-start button { width: 100%; }
+}
+
+.filters:first-of-type { margin-top: 0; }
+.exports:not([open]) { display: none; }

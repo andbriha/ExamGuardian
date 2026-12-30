@@ -9,6 +9,10 @@ launcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launcher)
 
 class LauncherTests(unittest.TestCase):
+    def test_compose_defaults_to_explicit_consent(self):
+        base = (launcher.ROOT / "compose.base.yml").read_text(encoding="utf-8")
+        self.assertIn("Privacy__RequireExplicitConsent=$""{PRIVACY_REQUIRE_EXPLICIT_CONSENT:-true}", base)
+
     def test_initializes_private_dev_config_and_checks_without_starting(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

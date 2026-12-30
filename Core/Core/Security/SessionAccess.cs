@@ -29,18 +29,8 @@ public sealed class SessionAccess(AppDbContext db, AttemptTokens tokens)
     public Task<bool> OwnsSessionAsync(ClaimsPrincipal user, int sessionId) =>
         db.Sessions.AnyAsync(s => s.Id == sessionId && s.StudentId == UserId(user));
 
-    public Task<List<int>> AvailableExamsAsync(ClaimsPrincipal user) =>
-        AvailableExams(UserId(user)).Select(e => e.Id).ToListAsync();
-
-    public IQueryable<Exam> AvailableExams(Guid id) {
-        var student = db.Users.Where(u => u.Id == id && u.Role == SystemRoles.Student);
-        // Catalog includes upcoming exams; StartAsync still enforces the admission window.
-        var now = DateTime.UtcNow;
-        return db.Exams.Where(e => student.Any(u => e.AllowedGroup == null || e.AllowedGroup == "" || e.AllowedGroup == u.Group)
-            && (e.ScheduledStartTime ?? e.CreatedAt).AddMinutes(e.DurationMinutes) > now
-            && !e.Sessions.Any(s => s.StudentId == id && s.IntegrityVerdict == ExamSession.Retake)
-            && (e.Sessions.Any(s => s.StudentId == id && !s.IsFinished) || e.Sessions.Count(s => s.StudentId == id) < e.MaxAttempts));
-    }
+    public IQueryable<Exam> AvailableExams(Guid id) =>
+        BusinessLogicLayer.Services.Exams.ExamAvailability.ForStudent(db, id, DateTime.UtcNow);
 
     private sealed record ClientAccess(int Id, string ActiveClientId, string? EvidenceClientId, string Verdict);
 

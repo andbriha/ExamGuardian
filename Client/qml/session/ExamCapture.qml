@@ -12,6 +12,7 @@ Item {
     readonly property var deskDevice: findDesk(devices.videoInputs, deskId, faceId)
     readonly property bool deskReady: !!deskDevice && deskCamera.active && freshness.running && deskFrames >= 3
     property int deskFrames: 0
+    property int deskSequence: 0
     readonly property alias deskRecorder: deskWriter
 
     function findDesk(inputs, desk, face) {
@@ -32,6 +33,11 @@ Item {
         camera.active = true
         cameraSession.videoOutput = output
         return devices.defaultVideoInput.description
+    }
+
+    function resumePreview() {
+        previewing = true
+        camera.active = true
     }
 
     function stopPreview() {
@@ -80,6 +86,7 @@ Item {
     }
     property Item deskPreview: null
     readonly property alias deskSink: deskOutput.videoSink
+    readonly property alias deskContentRect: deskOutput.contentRect
     VideoOutput {
         id: deskOutput
         parent: capture.deskPreview || capture
@@ -92,6 +99,7 @@ Item {
         function onVideoFrameChanged() {
             if (!deskCamera.active || deskOutput.sourceRect.width <= 0) return
             if (capture.deskFrames < 3) capture.deskFrames++
+            if (capture.deskPreview) capture.deskSequence++
             freshness.restart()
         }
     }
@@ -122,6 +130,7 @@ Item {
             encodingMode: MediaRecorder.AverageBitRateEncoding
             videoBitRate: 500000
             videoResolution: {
+                if (!capture.targetScreen) return Qt.size(-1, -1)
                 const scale = Math.min(1, 1280 / capture.targetScreen.width, 720 / capture.targetScreen.height)
                 return Qt.size(2 * Math.floor(capture.targetScreen.width * scale / 2),
                                2 * Math.floor(capture.targetScreen.height * scale / 2))

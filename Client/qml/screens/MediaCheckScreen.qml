@@ -20,6 +20,24 @@ Page {
     // 7: Verified, waiting for a fresh server-approved face check at opening
     // 8: Camera exposure preflight, before verification or optional gaze calibration
     // 9: Local desk preview and framing check for paper exams only
+    // 10: Manual examiner check-in prompt and live capture
+    // 11: Waiting for examiner check-in decision (or scheduled open after approval)
+    property int failedAttempts: 0
+    property bool manualFallbackAvailable: false
+    property int manualRequestId: 0
+    property string manualPrompt: ""
+    property string manualCode: ""
+    property string manualNote: ""
+    property string manualStatus: ""
+    property bool manualBusy: false
+    property bool manualApprovedWaiting: false
+
+    function isServiceUnavailable(message) {
+        const lower = (message || "").toLowerCase()
+        return lower.indexOf("unavailable") >= 0 || lower.indexOf("timeout") >= 0
+            || lower.indexOf("503") >= 0 || lower.indexOf("connection") >= 0
+            || lower.indexOf("unreachable") >= 0 || lower.indexOf("failed to connect") >= 0
+    }
     property string light: "waiting"
     property bool checkingLight: false
     Timer {
@@ -82,7 +100,7 @@ Page {
     function updateCountdown() {
         remaining = Math.max(0, Math.ceil((Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs()) / 1000))
     }
-    Timer { running: step === 7; interval: 1000; repeat: true; onTriggered: mediaPage.updateCountdown() }
+    Timer { running: step === 7 || (step === 11 && manualApprovedWaiting); interval: 1000; repeat: true; onTriggered: mediaPage.updateCountdown() }
     property string audioStatus: "Microphone: waiting"
     property string syllables: ""
     property bool pronunciationPlaying: false
@@ -100,7 +118,7 @@ Page {
         repeat: false
         running: false
         onTriggered: {
-            if (mediaPage.StackView.status !== StackView.Active) return
+            if (mediaPage.StackView.view && mediaPage.StackView.status !== StackView.Active) return
             if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
                 step = 6
                 errorMessage = qsTr("No live desk video. Reconnect both checked cameras before continuing.")
@@ -112,7 +130,7 @@ Page {
     }
 
     Connections {
-        enabled: mediaPage.StackView.status === StackView.Active || mediaPage.StackView.status === StackView.Activating
+        enabled: !mediaPage.StackView.view || mediaPage.StackView.status === StackView.Active || mediaPage.StackView.status === StackView.Activating
         target: MediaVM
         function onLightingChecked(quality) {
             if (step !== 8 || !checkingLight) return
@@ -126,7 +144,68 @@ Page {
         function onVerificationAudioStatus(message) { audioStatus = message }
         function onVerificationProgress(current, total) { actionNumber = current; totalActions = total }
 
-        function onVerificationError(message) { autoProceedTimer.stop(); step = 6; errorMessage = message; progressHint = "" }
+        function onVerificationError(message) {
+            autoProceedTimer.stop()
+            step = 6
+            errorMessage = message
+            progressHint = ""
+            failedAttempts++
+            if (failedAttempts >= 2 || isServiceUnavailable(message))
+                manualFallbackAvailable = true
+        }
+        function onManualCheckInPrepared(requestId, promptText, code) {
+            manualBusy = false
+            manualRequestId = requestId
+            manualPrompt = promptText
+            manualCode = code
+            manualStatus = ""
+            manualApprovedWaiting = false
+            step = 10
+        }
+        function onManualCheckInPending(requestId) {
+            manualBusy = false
+            manualRequestId = requestId
+            manualStatus = qsTr("Waiting for examiner approval…")
+            step = 11
+        }
+        function onManualCheckInWaitingRoom(reviewerNotes) {
+            manualBusy = false
+            manualApprovedWaiting = true
+            updateCountdown()
+            manualStatus = reviewerNotes
+                ? qsTr("Approved by examiner (%1). Waiting for the scheduled start…").arg(reviewerNotes)
+                : qsTr("Approved by examiner. Waiting for the scheduled start…")
+            step = 11
+        }
+        function onManualCheckInApproved(reviewerNotes) {
+            manualBusy = false
+            manualApprovedWaiting = false
+            step = 5
+            errorMessage = ""
+            progressHint = (reviewerNotes ? qsTr("Examiner approved check-in: %1. ").arg(reviewerNotes) : qsTr("Examiner approved check-in. "))
+                + qsTr("Proceeding to the exam...")
+            autoProceedTimer.start()
+        }
+        function onManualCheckInDenied(message) {
+            manualBusy = false
+            manualApprovedWaiting = false
+            manualRequestId = 0
+            step = 6
+            errorMessage = qsTr("Manual check-in denied: %1").arg(message)
+            progressHint = ""
+            manualFallbackAvailable = true
+        }
+        function onManualCheckInError(message) {
+            manualBusy = false
+            if (step === 11 && remaining <= 0) manualApprovedWaiting = false
+            if (step === 10 || step === 11) {
+                manualStatus = message
+            } else {
+                step = 6
+                errorMessage = message
+                progressHint = ""
+            }
+        }
         function onVerificationPhaseChanged(phase) {
             verificationPhase = phase
             if (phase === "lobby") {
@@ -158,7 +237,10 @@ Page {
         }
     }
 
-    Component.onDestruction: MediaVM.stopVerificationSession()
+    Component.onDestruction: {
+        MediaVM.stopVerificationSession()
+        MediaVM.cancelManualCheckIn()
+    }
 
     Component.onCompleted: {
         const camName = preview.startPreview(videoOutput)
@@ -187,10 +269,12 @@ Page {
     }
 
     Loader {
+        id: deskCheck
         anchors.fill: parent
         active: mediaPage.step === 9
         sourceComponent: DeskCheck {
             capture: mediaPage.preview
+            requestedHands: ExamVM.selectedExam.deskCheckHands || 0
             onConfirmed: mediaPage.step = 8
         }
     }
@@ -201,7 +285,7 @@ Page {
         width: Math.min(640, parent.width - 40)
         spacing: 15
 
-        StageHeading { step: 4; title: mediaPage.step === 8 ? "Camera lighting" : mediaPage.step === 7 ? qsTr("Waiting room") : qsTr("Identity verification"); symbol: "camera" }
+        StageHeading { step: 4; title: mediaPage.step === 8 ? "Camera lighting" : mediaPage.step === 7 ? qsTr("Waiting room") : (mediaPage.step === 10 || mediaPage.step === 11) ? qsTr("Examiner check-in") : qsTr("Identity verification"); symbol: "camera" }
 
         Label {
             visible: mediaPage.step === 7
@@ -224,6 +308,7 @@ Page {
 
         // Video block
         Rectangle {
+            id: mainFacePanel
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(300, mediaPage.height * 0.34)
             color: "#122f4d"
@@ -232,6 +317,7 @@ Page {
 
             VideoOutput {
                 id: videoOutput
+                parent: deskCheck.item ? deskCheck.item.facePanel : mainFacePanel
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
                 visible: step !== 1 // Hide if a virtual camera is detected
@@ -371,6 +457,139 @@ Page {
                         MediaVM.startVerificationSession()
                     }
                 }
+
+                AppButton {
+                    objectName: "manualCheckInBtn"
+                    visible: mediaPage.manualFallbackAvailable
+                    enabled: !mediaPage.manualBusy
+                    text: mediaPage.manualBusy ? qsTr("Preparing…") : qsTr("Face camera & request examiner check-in")
+                    onClicked: {
+                        mediaPage.manualBusy = true
+                        mediaPage.manualStatus = ""
+                        MediaVM.prepareManualCheckIn(ExamVM.selectedExam.policyVersion || 1)
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            visible: step === 10
+            Layout.fillWidth: true
+            spacing: 10
+
+            Label {
+                Layout.fillWidth: true
+                padding: 12
+                wrapMode: Text.WordWrap
+                font.pixelSize: 15
+                font.bold: true
+                color: "#122f4d"
+                text: mediaPage.manualPrompt
+                background: Rectangle { radius: 10; color: "#e4eff7"; border.color: "#94b8d7" }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#475569"
+                font.pixelSize: 13
+                text: qsTr("Your front-facing photo is ready. Follow the prompt and send both photos. At opening, the app may send one more camera frame. Keep documents out of view.")
+            }
+
+            TextField {
+                objectName: "manualCheckInNote"
+                Layout.fillWidth: true
+                maximumLength: 500
+                text: mediaPage.manualNote
+                onTextChanged: mediaPage.manualNote = text
+                placeholderText: qsTr("Optional note for examiner (e.g. glasses glare, dim lighting, webcam focus)")
+                enabled: !mediaPage.manualBusy
+            }
+
+            Label {
+                visible: mediaPage.manualStatus.length > 0
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#b91c1c"
+                text: mediaPage.manualStatus
+            }
+
+            RowLayout {
+                spacing: 10
+                AppButton {
+                    objectName: "submitManualCheckInBtn"
+                    highlighted: true
+                    enabled: !mediaPage.manualBusy && mediaPage.manualRequestId > 0
+                    text: mediaPage.manualBusy ? qsTr("Sending…") : qsTr("Capture prompt & send both photos")
+                    onClicked: {
+                        mediaPage.manualBusy = true
+                        mediaPage.manualStatus = ""
+                        MediaVM.submitManualCheckIn(mediaPage.manualRequestId, mediaPage.errorMessage, mediaPage.manualNote)
+                    }
+                }
+                AppButton {
+                    text: qsTr("Back")
+                    enabled: !mediaPage.manualBusy
+                    onClicked: {
+                        MediaVM.cancelManualCheckIn()
+                        mediaPage.manualRequestId = 0
+                        mediaPage.step = 6
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            visible: step === 11
+            Layout.fillWidth: true
+            spacing: 10
+
+            Label {
+                Layout.fillWidth: true
+                padding: 12
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 15
+                font.bold: true
+                color: mediaPage.manualApprovedWaiting ? "#166534" : "#122f4d"
+                text: mediaPage.manualStatus.length > 0 ? mediaPage.manualStatus : qsTr("Waiting for examiner approval…")
+                background: Rectangle {
+                    radius: 10
+                    color: mediaPage.manualApprovedWaiting ? "#dcfce7" : "#e4eff7"
+                    border.color: mediaPage.manualApprovedWaiting ? "#86efac" : "#94b8d7"
+                }
+            }
+
+            Label {
+                visible: mediaPage.manualApprovedWaiting && mediaPage.remaining > 0
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 20
+                font.bold: true
+                color: "#102b43"
+                text: qsTr("Exam opens in %1:%2")
+                      .arg(Math.floor(mediaPage.remaining / 60))
+                      .arg(String(mediaPage.remaining % 60).padStart(2, "0"))
+            }
+
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: "#475569"
+                text: qsTr("Check-in code: %1 · Keep this window open. Keep your face visible. At opening, your new photo may need examiner review.").arg(mediaPage.manualCode)
+            }
+
+            AppButton {
+                objectName: "cancelManualCheckInBtn"
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Cancel request")
+                onClicked: {
+                    MediaVM.cancelManualCheckIn()
+                    mediaPage.manualRequestId = 0
+                    mediaPage.manualApprovedWaiting = false
+                    mediaPage.step = 6
+                }
             }
         }
 
@@ -387,7 +606,7 @@ Page {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.max(76, progressLabel.implicitHeight + 24) : 0
-            visible: progressHint.length > 0 && step !== 1 && step !== 6 && step !== 8
+            visible: progressHint.length > 0 && step !== 1 && step !== 6 && step !== 8 && step !== 10 && step !== 11
             color: (step === 5 || step === 7) ? "#E8F5E9" : "#FFF8E1"
             border.color: (step === 5 || step === 7) ? "#81C784" : "#FFD54F"
             radius: 8

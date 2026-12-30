@@ -84,7 +84,7 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         # These tests exercise the security/state protocol independently of model accuracy.
         deps = types.ModuleType("api.deps")
-        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "first_camera_turn", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "review_delay_ms"]:
+        for name in ["get_liveness_analyzer", "get_identity_analyzer", "get_audio_analyzer", "get_object_detector", "analysis_slot", "first_camera_turn", "identity_slot", "verification_slot", "audio_slot", "audio_gate", "capacity_status", "review_delay_ms"]:
             setattr(deps,name,lambda: None)
         route_modules = {"api.deps": deps}
         # The route annotations reference these two model classes at import time.
@@ -98,6 +98,42 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         from core.config import settings
         cls.settings = settings
         cls.settings.ai_api_key = "isolated-admission-test-api-key-2026"
+
+    async def test_opening_photo_needs_authenticated_match_and_spoof_check(self):
+        from contextlib import asynccontextmanager
+        from pathlib import Path
+        from unittest.mock import Mock, AsyncMock
+        from api.routes import opening_check as route
+
+        @asynccontextmanager
+        async def available(_student):
+            yield
+
+        student = uuid4()
+        reference = "manual_" + uuid4().hex
+        req = types.SimpleNamespace(headers={"content-type": "image/jpeg", "content-length": "5"},
+                                    body=AsyncMock(return_value=b"frame"))
+        with self.assertRaises(HTTPException) as denied:
+            await route.opening_check(student, reference, req)
+        self.assertEqual(denied.exception.status_code, 403)
+        req.body.assert_not_awaited()
+        req.headers["x-api-key"] = self.settings.ai_api_key
+        identity = Mock()
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"INFERENCE_IMAGES_PATH": root}), \
+                patch.object(route, "identity_slot", available), \
+                patch.object(route, "get_identity_analyzer", return_value=identity):
+            path = Path(root) / "references" / (reference + ".jpg")
+            path.parent.mkdir()
+            self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
+            path.write_bytes(b"frame")
+            self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
+            identity.compare.assert_not_called()
+            path.write_bytes(b"reviewed")
+            identity.compare.return_value = {"match": False}
+            self.assertEqual((await route.opening_check(student, reference, req)).status_code, 409)
+            identity.compare.return_value = {"match": True}
+            self.assertEqual((await route.opening_check(student, reference, req)).status_code, 204)
+            identity.compare.assert_called_with(b"reviewed", b"frame", check_spoof=True)
 
     async def test_legacy_clients_and_missing_model_receive_visual_tasks(self):
         user = {"id": str(uuid4())}
@@ -425,6 +461,38 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(admission["exam_id"],"9")
         self.assertEqual(admission["sub"],user["id"])
         with self.assertRaises(HTTPException): await verify(b"replayed")
+
+    async def test_later_checkin_preserves_used_reference_but_cannot_replay_challenge(self):
+        from pathlib import Path
+        from core.verification import challenges
+        user = str(uuid4())
+        photo = Path(_temporary.name, user + ".jpg")
+        photo.write_bytes(b"original")
+        key, expires = challenges.create(user, 9, ["turn_left"], "")
+        reference = photo.parent / "references" / (key + ".jpg")
+        with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
+            db.execute("UPDATE challenges SET used=1 WHERE id=?", (key,))
+            db.execute("INSERT INTO challenge_frames VALUES (?,?)", (key, "sample"))
+            db.commit()
+        photo.write_bytes(b"changed")
+        with patch.object(challenges.time, "time", return_value=expires + 600):
+            challenges.create(str(uuid4()), 10, ["turn_left"], "")
+        self.assertEqual(reference.read_bytes(), b"original")
+        with self.assertRaises(challenges.ChallengeConflict):
+            challenges.active(key, user)
+        with closing(sqlite3.connect(challenges.STATE_PATH)) as db:
+            self.assertIsNone(db.execute("SELECT id FROM challenges WHERE id=?", (key,)).fetchone())
+            self.assertIsNone(db.execute("SELECT hash FROM challenge_frames WHERE challenge=?", (key,)).fetchone())
+        from core.video.storage import FrameStorage
+        with patch.object(challenges.time, "time", return_value=expires + 8 * 3600):
+            self.assertEqual(FrameStorage.read_reference(key), b"original")
+        challenges.cleanup_expired(expires + 9 * 3600)
+        self.assertTrue(reference.exists())
+        with patch.object(challenges.time, "time", return_value=expires + 10 * 3600):
+            self.assertIsNone(FrameStorage.read_reference(key))
+        self.assertTrue(reference.exists())
+        challenges.cleanup_expired(expires + 10 * 3600)
+        self.assertFalse(reference.exists())
 
     async def test_new_challenge_replaces_previous_unused_challenge_and_reference(self):
         from pathlib import Path

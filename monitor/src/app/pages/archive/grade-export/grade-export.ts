@@ -28,7 +28,7 @@ export class GradeExportComponent implements OnInit {
     this.service.download(exam.examId,this.selectedGroup).subscribe({next:blob=>{
       const url=URL.createObjectURL(blob);const link=document.createElement('a');
       link.href=url;link.download=`exam-${exam.examId}-grades.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      this.success='CSV downloaded. Check username and column mapping in Moodle.';this.downloading=null;this.cdr.markForCheck();
+      this.success='CSV downloaded. Check username and column mapping in your LMS.';this.downloading=null;this.cdr.markForCheck();
     },error:async error=>{
       try { this.error=JSON.parse(await error.error.text()).message; } catch { this.error='Could not download CSV. Try again.'; }
       this.downloading=null;this.refresh(false);this.cdr.markForCheck();

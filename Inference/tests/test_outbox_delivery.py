@@ -145,3 +145,20 @@ class OutboxDelivery(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(pool.map(put, range(80))), list(range(80)))
         self.assertEqual(outbox.status()["pending"], 80)
         self.assertFalse(outbox._writes)
+
+    def test_expired_dead_outbox_rows_are_pruned_after_seven_days(self):
+        now = 1_800_000_000.0
+        with outbox.connect() as db:
+            db.execute(
+                "INSERT INTO outbox(id,payload,attempts,next_try,error,dead) VALUES (?,?,?,?,?,1)",
+                ("old-dead", "{}", 3, now - 8 * 86400, "HTTP 404"),
+            )
+            db.execute(
+                "INSERT INTO outbox(id,payload,attempts,next_try,error,dead) VALUES (?,?,?,?,?,1)",
+                ("recent-dead", "{}", 3, now - 2 * 86400, "HTTP 404"),
+            )
+        with patch.object(outbox.time, "time", return_value=now):
+            self.assertEqual(outbox._pending(), [])
+        with outbox.connect() as db:
+            remaining = [r[0] for r in db.execute("SELECT id FROM outbox ORDER BY id").fetchall()]
+        self.assertEqual(remaining, ["recent-dead"])

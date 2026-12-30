@@ -66,7 +66,7 @@ Page {
                 }
                 Label {
                     visible: ExamVM.selectedExam.requireDeskCamera === true
-                    text: qsTr("Paper is allowed. Your second camera records your desk during the exam. Keep both hands and the entire sheet visible. Remove phones and private items. If recording analysis is enabled, the server checks samples for phones and possible new marks on paper. Question numbers and timed actions such as answer edits are logged for comparison, even without gaze tracking. This log excludes answer and note text.")
+                    text: qsTr("Paper is allowed. Keep both hands and the entire sheet in the desk recording. Remove phones and private items. During setup you can check hand movement in both previews. If recording analysis is enabled, the server checks samples for phones and new marks. Your teacher can compare head, shoulder and hand movements with paper changes, question numbers and timed actions, even without gaze tracking. These movement cues do not affect your score. The activity log excludes answer and note text.")
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -85,7 +85,7 @@ Page {
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText
                     text: "<b>1. Identity verification</b><br>" +
-                          "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge.<br><br>" +
+                          "After you agree, the client sends camera frames to the server for an identity check and a head-movement challenge. If you request examiner check-in, the examiner receives a front-facing photo and a prompt photo. After early approval, a new photo at opening is compared with the reviewed reference. If the match cannot be confirmed, your examiner reviews the new photo. Recording continues for up to five minutes while the app checks a timeout. It pauses after that and resumes if the server confirms extra time.<br><br>" +
                           "<b>2. Recording</b><br>" +
                           (ExamVM.selectedExam.recordScreen === false ? "Your camera and microphone are used. Screen recording is off. " :
                            "Your camera, microphone and screen are used. ") +

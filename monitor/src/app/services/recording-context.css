@@ -1,4 +1,5 @@
 :host { display:block; container-type:inline-size; }
+app-question-review { display: block; scroll-margin-top: 16px; }
 .pair { display:grid; gap:10px; align-items:start; }
 @container (min-width:420px) { .split { grid-template-columns:minmax(0,2fr) minmax(0,3fr); } }
 section { min-width:0; display:grid; gap:7px; }
@@ -24,5 +25,9 @@ summary { cursor:pointer; color:var(--muted); }
 .events .paper-change button { border:0; border-radius:6px; padding:6px 8px; }
 .paper-moments { display:flex; align-items:center; flex-wrap:wrap; gap:6px; width:100%; }
 .paper-moments strong { margin-right:auto; }
+.motion-context { width:100%; color:var(--muted); line-height:1.5; }
 .events .paper-moments button { background:#e3f4f1; color:#085c54; }
 .events .paper-moments button:hover { background:#cce9e4; }
+.moment { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.moment button { background: none; border: 0; font-weight: 600; color: var(--accent); }
+.moment span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

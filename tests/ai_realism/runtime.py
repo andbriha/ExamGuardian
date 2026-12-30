@@ -132,7 +132,8 @@ class BenchmarkModels:
         self.audio = AudioAnalyzer(aggressiveness=2, threshold_seconds=3.0)
         self.faces_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
         if backend == "real":
-            from api.deps import get_identity_analyzer, get_liveness_analyzer, get_object_detector
+            from api.deps import get_audio_analyzer, get_identity_analyzer, get_liveness_analyzer, get_object_detector
+            self.audio = get_audio_analyzer()
 
             prev_cwd = Path.cwd()
             try:

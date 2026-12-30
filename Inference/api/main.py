@@ -4,6 +4,7 @@ from api.auth import close_auth_clients
 from core.model_integrity import verify_weights
 import asyncio
 from core.video.runtime import FrameRuntime
+from core.verification.challenges import cleanup_loop
 from core.video.identity_process import IdentityProcess
 from core.config import settings
 from contextlib import ExitStack, suppress
@@ -12,7 +13,7 @@ from core.recording_review import run_reviews
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from api.routes import frame, audio, verify_session
+from api.routes import frame, audio, verify_session, opening_check
 from api.deps   import (get_liveness_analyzer, get_identity_analyzer,
                          get_object_detector, get_audio_analyzer, capacity_status, review_delay_ms)
 from models.phoneme_analyzer import get_phoneme_analyzer
@@ -35,7 +36,7 @@ async def lifespan(app: FastAPI):
             await run_in_threadpool(identity.warmup)
         app.state.identity = identity
         detector = get_object_detector()
-        get_audio_analyzer()
+        app.state.audio_confirmation = get_audio_analyzer().confirmation is not None
         app.state.phoneme_available = (await run_in_threadpool(get_phoneme_analyzer)).available
         runtime = resources.enter_context(FrameRuntime(settings.inference_frame_workers))
         await runtime.warmup(liveness, detector)
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
             review_faces = LivenessAnalyzer(yaw_threshold=settings.yaw_threshold,
                                              pitch_threshold=settings.pitch_threshold)
             resources.callback(review_faces._detector.close)
+        cleanup = asyncio.create_task(cleanup_loop())
         worker = asyncio.create_task(delivery_loop())
         reviews = asyncio.create_task(run_reviews(review_faces, review_delay_ms, detector))
         try:
@@ -55,6 +57,9 @@ async def lifespan(app: FastAPI):
         finally:
             reviews.cancel()
             worker.cancel()
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
             with suppress(asyncio.CancelledError):
                 await reviews
             with suppress(asyncio.CancelledError):
@@ -76,6 +81,7 @@ app = FastAPI(
 app.include_router(frame.router)
 app.include_router(audio.router)
 app.include_router(verify_session.router)
+app.include_router(opening_check.router)
 
 @app.get("/")
 async def root():
@@ -89,6 +95,7 @@ async def ready():
     degraded = delivery["failed"] > 0 or fallback or identity["failed"] > 0 or identity["unavailable"]
     return {"ready": True, "delivery": delivery, "degraded": degraded,
             "detector_fallback": fallback,
+            "audio_confirmation": app.state.audio_confirmation,
             "models": app.state.model_hashes, "speech_recognition": app.state.phoneme_available,
             "identity": identity,
             "capacity": capacity_status()}

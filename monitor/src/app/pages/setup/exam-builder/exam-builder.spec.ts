@@ -1,6 +1,7 @@
 import { pcmWave } from './listening-audio';
 import { ExamService } from '../../../services/exam.service';
-import { EMPTY } from 'rxjs';
+import { StudentDto, StudentService } from '../../../services/student.service';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -23,6 +24,23 @@ describe('ExamBuilderComponent', () => {
     fixture = TestBed.createComponent(ExamBuilderComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('defaults to a fixed deadline and sends only valid entry windows', () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    expect(component.exam.entryWindowMinutes).toBe(0);
+    component.exam.title = 'Pilot';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.questions = [];
+    component.addQuestion('written');
+    component.questions[0].text = 'Explain your answer';
+    for (const minutes of [-1, 0.5, 181]) {
+      component.exam.entryWindowMinutes = minutes;
+      expect(component.isValid()).toBeFalse();
+    }
+    component.exam.entryWindowMinutes = 15;
+    component.createExam();
+    expect(create.calls.mostRecent().args[0].entryWindowMinutes).toBe(15);
   });
 
   it('requires activity logging for balanced review only', async () => {
@@ -144,5 +162,244 @@ describe('ExamBuilderComponent', () => {
     expect(create).toHaveBeenCalledWith(jasmine.objectContaining({
       shuffleQuestions: true, shuffleOptions: true
     }));
+  });
+
+  it('loads authoring details for editing, preserves existing audio, and locks when attempts exist', () => {
+    const service = TestBed.inject(ExamService);
+    spyOn(service, 'getAuthoring').and.returnValue({
+      subscribe: (obs: { next: (v: unknown) => void }) => {
+        obs.next({
+          id: 42,
+          title: 'Algorithms Midterm',
+          description: 'Bring scratch paper',
+          scheduledStartTime: '2027-05-10T08:00:00Z',
+          scheduledStartLocal: '2027-05-10T11:00',
+          timeZoneId: 'Europe/Chisinau',
+          durationMinutes: 90,
+          allowedGroup: 'CS-101',
+          maxAttempts: 1,
+          passingScore: 70,
+          entryWindowMinutes: 15,
+          lobbyMinutes: 10,
+          recordScreen: true,
+          estimateGaze: false,
+          disconnectPolicy: 'Balanced',
+          recordQuestionActivity: true,
+          requireDeskCamera: true,
+          allowDigitalScratchpad: true,
+          allowSpeech: false,
+          flagHeadMovement: true,
+          shuffleQuestions: true,
+          shuffleOptions: false,
+          allowedObjects: ['book'],
+          glassesStudentIds: [],
+          hasAttempts: false,
+          questions: [
+            {
+              id: 77,
+              text: 'Listen and choose',
+              points: 2,
+              reportCategory: 'Listening',
+              written: false,
+              multipleAnswers: true,
+              correctIndex: 0,
+              correctIndices: [0, 2],
+              hasAudio: true,
+              audioBytes: 32000,
+              orderIndex: 0,
+              options: ['Alpha', 'Beta', 'Gamma'],
+            },
+          ],
+        });
+        return { unsubscribe() {} };
+      }
+    } as never);
+    const update = spyOn(service, 'update').and.returnValue(EMPTY);
+
+    component.loadForEditing(42);
+    expect(component.editingExamId).toBe(42);
+    expect(component.lockedByAttempts).toBeFalse();
+    expect(component.exam.allowBook).toBeTrue();
+    expect(component.questions[0].kind).toBe('multipleChoice');
+    expect(component.questions[0].correctIndices).toEqual([0, 2]);
+    expect(component.questions[0].existingAudio).toEqual({ questionId: 77, bytes: 32000 });
+    expect(component.isValid()).toBeTrue();
+
+    component.exam.title = 'Algorithms Midterm (Updated)';
+    component.createExam();
+    expect(update).toHaveBeenCalledWith(42, jasmine.objectContaining({
+      title: 'Algorithms Midterm (Updated)',
+      questions: [jasmine.objectContaining({
+        preserveAudioQuestionId: 77,
+        correctIndices: [0, 2],
+      })],
+    }));
+
+    component.lockedByAttempts = true;
+    expect(component.isValid()).toBeFalse();
+  });
+
+  it('distinguishes stale version conflicts from attempt locks and preserves save confirmation', () => {
+    const service = TestBed.inject(ExamService);
+    const authoringPayload = {
+      id: 42,
+      title: 'Draft Exam',
+      description: '',
+      scheduledStartTime: '2027-05-10T06:00:00Z',
+      scheduledStartLocal: '2027-05-10T09:00',
+      timeZoneId: 'Europe/Chisinau',
+      durationMinutes: 60,
+      allowedGroup: '',
+      maxAttempts: 1,
+      passingScore: 60,
+      entryWindowMinutes: 0,
+      lobbyMinutes: 15,
+      recordScreen: true,
+      estimateGaze: false,
+      disconnectPolicy: 'Strict' as const,
+      recordQuestionActivity: false,
+      requireDeskCamera: false,
+      allowDigitalScratchpad: false,
+      allowSpeech: false,
+      flagHeadMovement: true,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      allowedObjects: [],
+      glassesStudentIds: [],
+      hasAttempts: false,
+      policyVersion: 2,
+      isDraft: true,
+      questions: [
+        {
+          id: 10,
+          text: 'Question 1',
+          points: 1,
+          reportCategory: 'General',
+          written: false,
+          multipleAnswers: false,
+          correctIndex: 0,
+          hasAudio: false,
+          audioBytes: 0,
+          orderIndex: 0,
+          options: ['A', 'B'],
+        },
+      ],
+    };
+    const getAuthoring = spyOn(service, 'getAuthoring').and.returnValue(of(authoringPayload));
+    const update = spyOn(service, 'update');
+
+    component.loadForEditing(42);
+    expect(component.lockedByAttempts).toBeFalse();
+    expect(component.staleConflict).toBeFalse();
+
+    // Multi-tab 409 with code="exam_updated" must NOT lock the form as attempts_exist.
+    update.and.returnValue(throwError(() => ({
+      status: 409,
+      error: { code: 'exam_updated', message: 'Another edit was saved. Reload the exam before editing again.' },
+    })));
+    component.createExam(true);
+    expect(component.staleConflict).toBeTrue();
+    expect(component.lockedByAttempts).toBeFalse();
+    expect(component.isValid()).toBeTrue();
+
+    // Reloading latest clears staleConflict.
+    component.reloadLatest();
+    expect(component.staleConflict).toBeFalse();
+    expect(getAuthoring).toHaveBeenCalledTimes(2);
+
+    const pending = new Subject<StudentDto[]>();
+    const roster = spyOn(TestBed.inject(StudentService), 'getAll').and.returnValue(pending);
+    const student = { id:'student-1', fullName:'Alex', login:'alex', role:'Student' };
+    getAuthoring.and.returnValue(of({...authoringPayload, glassesStudentIds:[student.id]}));
+    component.reloadLatest();
+    expect(component.isValid()).toBeFalse();
+    pending.error(new Error('Disconnected'));
+    expect(component.isValid()).toBeFalse();
+    roster.and.returnValue(of([]));
+    component.loadEyewearRoster();
+    expect(component.isValid()).toBeFalse();
+    roster.and.returnValue(of([student]));
+    component.loadEyewearRoster();
+    expect(component.isValid()).toBeTrue();
+    expect(component.approvedStudents).toEqual([student]);
+
+    // Saving an edited draft preserves successMsg even though loadForEditing refreshes question IDs.
+    update.and.returnValue(of({ id: 42 } as any));
+    component.createExam(true);
+    expect(update.calls.mostRecent().args[1].glassesStudentIds).toEqual([student.id]);
+    expect(component.successMsg).toBe('Draft saved. Hidden from students.');
+    expect(component.staleConflict).toBeFalse();
+
+    // 409 with code="attempts_exist" locks editing.
+    update.and.returnValue(throwError(() => ({
+      status: 409,
+      error: { code: 'attempts_exist', message: 'Attempts already started.' },
+    })));
+    component.createExam(false);
+    expect(component.lockedByAttempts).toBeTrue();
+    expect(component.staleConflict).toBeFalse();
+  });
+
+  it('allows explicitly clearing deleted or anonymized students from glasses approvals without silent loss', () => {
+    const service = TestBed.inject(ExamService);
+    const students = TestBed.inject(StudentService);
+    const kept = { id: 'stu-kept', fullName: 'Kept Student', login: 'kept', group: 'CS-1', role: 'Student' };
+    spyOn(service, 'getAuthoring').and.returnValue(of({
+      id: 77,
+      title: 'Draft With Removed Student',
+      description: '',
+      scheduledStartTime: '2027-06-10T06:00:00Z',
+      scheduledStartLocal: '2027-06-10T09:00',
+      timeZoneId: 'Europe/Chisinau',
+      durationMinutes: 60,
+      allowedGroup: 'CS-1',
+      maxAttempts: 1,
+      passingScore: 60,
+      entryWindowMinutes: 0,
+      lobbyMinutes: 15,
+      recordScreen: true,
+      estimateGaze: false,
+      disconnectPolicy: 'Strict',
+      recordQuestionActivity: false,
+      requireDeskCamera: false,
+      allowDigitalScratchpad: false,
+      allowSpeech: false,
+      flagHeadMovement: true,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      allowedObjects: [],
+      glassesStudentIds: [kept.id, 'stu-deleted'],
+      hasAttempts: false,
+      policyVersion: 1,
+      isDraft: true,
+      questions: [
+        {
+          id: 1,
+          text: 'Q1',
+          points: 1,
+          reportCategory: 'General',
+          written: false,
+          multipleAnswers: false,
+          correctIndex: 0,
+          hasAudio: false,
+          audioBytes: 0,
+          orderIndex: 0,
+          options: ['A', 'B'],
+        },
+      ],
+    }));
+    spyOn(students, 'getAll').and.returnValue(of([kept]));
+
+    component.loadForEditing(77);
+    expect(component.eyewearError).toBeTrue();
+    expect(component.missingGlassesCount).toBe(1);
+    expect(component.isValid()).toBeFalse();
+
+    component.dismissMissingGlasses();
+    expect(component.eyewearError).toBeFalse();
+    expect(component.missingGlassesCount).toBe(0);
+    expect(component.eyewearRoster).toEqual([kept]);
+    expect(component.approvedStudents).toEqual([kept]);
+    expect(component.isValid()).toBeTrue();
   });
 });

@@ -26,6 +26,11 @@ RUN case "$TORCH_BACKEND" in cpu|cu126) ;; *) echo "Unsupported TORCH_BACKEND"; 
     pip install --no-cache-dir -r /tmp/torch.txt --index-url "https://download.pytorch.org/whl/$TORCH_BACKEND" && \
     pip install --no-cache-dir -r requirements.lock
 
+COPY download_vad_model.py ./
+RUN python download_vad_model.py
+COPY download_motion_models.py ./
+RUN python download_motion_models.py
+
 # Copy the rest of the inference source code
 COPY . .
 RUN python download_speech_model.py

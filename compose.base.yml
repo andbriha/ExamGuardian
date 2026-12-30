@@ -12,7 +12,7 @@ services:
       - app_network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-postgres} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -34,6 +34,7 @@ services:
       - Jwt__Issuer=${JWT__ISSUER}
       - Jwt__Audience=${JWT__AUDIENCE}
       - Jwt__LifetimeMinutes=${JWT__LIFETIME_MINUTES:-15}
+      - AiService__InternalUrl=http://ai_service:8000
       - AiService__ApiKey=${AiService__ApiKey}
       - INFERENCE_IMAGES_PATH=/app/InferenceImages
       - AiService__StaggerCameraStart=${INFERENCE_STAGGER_CAMERA_START:-false}
@@ -43,7 +44,8 @@ services:
       - Bootstrap__ExaminerLogin=${BOOTSTRAP_EXAMINER_LOGIN:-}
       - Bootstrap__ExaminerPassword=${BOOTSTRAP_EXAMINER_PASSWORD:-}
       - Seed__DemoExam=${SEED_DEMO_EXAM:-false}
-      - Privacy__RequireExplicitConsent=${PRIVACY_REQUIRE_EXPLICIT_CONSENT:-false}
+      - Privacy__RequireExplicitConsent=${PRIVACY_REQUIRE_EXPLICIT_CONSENT:-true}
+      - Retention__Days=${RETENTION__DAYS:-0}
     volumes:
       - shared_images:/app/InferenceImages
       - exam_videos:/app/ExamVideos

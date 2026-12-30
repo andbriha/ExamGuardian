@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using BusinessLogicLayer.Services.Exams;
 using Core.Importing.Qti;
 using Core.Importing.Students;
 using Core.Documents;
@@ -10,6 +11,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+var startUtc = new DateTime(2027, 1, 1, 9, 0, 0, DateTimeKind.Utc);
+var flexible = new ExamSchedule(startUtc, 60, 15);
+Check(!flexible.AllowsStart(startUtc.AddTicks(-1)) && flexible.AllowsStart(startUtc), "Entry opens at the start");
+Check(flexible.AllowsStart(startUtc.AddMinutes(15).AddTicks(-1)) && !flexible.AllowsStart(startUtc.AddMinutes(15)), "Entry closes exactly at the cutoff");
+Check(flexible.DeadlineFor(startUtc.AddMinutes(8)) == startUtc.AddMinutes(68), "Full personal duration");
+Check(new ExamSchedule(startUtc, 60, 0).DeadlineFor(startUtc.AddMinutes(8)) == startUtc.AddMinutes(60), "Fixed bell");
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("NoViolation"), "Real but innocent events permit acceptance");
 Check(!BusinessLogicLayer.Services.Proctoring.ObservationPolicy.IsCleared("InsufficientEvidence"), "Unknown events cannot become cleared");
 Check(BusinessLogicLayer.Services.Proctoring.ObservationPolicy.Priority("cell_phone") == "Warning", "Object evidence is a warning");

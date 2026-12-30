@@ -1,0 +1,17 @@
+:host { display: block; min-width: 0; }
+label { font-weight: 600; min-width: 0; }
+textarea,
+select {
+  padding: 10px;
+  border: 1px solid #b8c9d8;
+  border-radius: 8px;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+  background: white;
+}
+textarea { resize: vertical; }
+small, p { font-size: 13px; color: var(--muted); }
+[role=status] { color: var(--accent); font-weight: 600; }
+.action-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.action-btns > * { flex: auto; }

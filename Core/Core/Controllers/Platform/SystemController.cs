@@ -19,4 +19,27 @@ public class SystemController(IConfiguration config,IWebHostEnvironment env) : C
 #endif
         return Ok(new {buildId=typeof(SystemController).Assembly.GetName().Version?.ToString(),environment=env.EnvironmentName,buildFlavor=flavor,protocolVersion=4,developmentToolsAvailable=enabled,allowedOverrides=allowed});
     }
+
+    [HttpPost("preflight")]
+    [RequestSizeLimit(256 * 1024)]
+    public async Task<IActionResult> Preflight(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        long receivedBytes = 0;
+        var buffer = new byte[8192];
+        int read;
+        while ((read = await Request.Body.ReadAsync(buffer, ct)) > 0)
+        {
+            receivedBytes += read;
+            if (receivedBytes > 256 * 1024)
+                return BadRequest(new { message = "Preflight probe exceeds 256 KiB." });
+        }
+        return Ok(new
+        {
+            ok = true,
+            serverTimeUtc = DateTime.UtcNow,
+            protocolVersion = 4,
+            receivedBytes
+        });
+    }
 }

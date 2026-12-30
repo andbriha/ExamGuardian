@@ -1,8 +1,31 @@
 import { of, Subject, throwError } from 'rxjs';
-import { liveRoster } from './live-roster';
+import { compareSessions, liveRoster, nextStep, sessionFilters } from './live-roster';
 import { MonitorComponent } from './monitor';
 
 describe('Monitor session integrity', () => {
+  it('includes recording-only attempts and uses the requested time only on first selection', () => {
+    const params = new Map([['session', '8'], ['stream', 'desk'], ['at', '22']]);
+    const route = { snapshot: { paramMap: { get: () => '5' }, queryParamMap: params } };
+    const attempts = [
+      {id: 7, studentId: 'one', examId: 5, isFinished: true, pendingObservationCount: 0},
+      {id: 8, studentId: 'two', examId: 5, isFinished: true, pendingObservationCount: 0, recordingChecks: {required: 2, pending: 0}},
+    ];
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const page = new MonitorComponent(route as never, {getById: () => of({})} as never,
+      api as never, {getLiveAttempts: () => of(attempts)} as never, {detectChanges: () => {}} as never);
+    const load = spyOn(page.player, 'load');
+    try {
+      page.ngOnInit();
+      expect(page.students.filter(sessionFilters.review).map(s => s.sessionId)).toEqual([8]);
+      expect(load).toHaveBeenCalledWith(8, 'camera', 22);
+      expect(page.linkedView).toBe('desk');
+      page.selectSession(page.students.find(s => s.sessionId === 7)!);
+      expect(load.calls.mostRecent().args[2]).toBeUndefined();
+      expect(page.linkedView).toBeUndefined();
+    } finally {
+      page.ngOnDestroy();
+    }
+  });
   it('refreshes the roster every eight seconds and stops when the monitor closes', () => {
     const getLiveAttempts = jasmine.createSpy().and.returnValue(of([{ id: 7, examId: 5, studentId: 'one' }]));
     const route = { snapshot: { paramMap: { get: () => '5' }, queryParamMap: { get: () => null } } };
@@ -125,5 +148,269 @@ describe('Identity verification coverage status', () => {
     expect(views[0].identityStatus).toBe('Identity verified 45s ago (2 checks)');
     expect(views[1].identityStatus).toBe('Identity check ran (1 check), no frontal match confirmed yet');
     expect(views[2].identityStatus).toBe('No periodic frontal identity re-check yet');
+  });
+});
+
+describe('Teacher workflow', () => {
+  const base = {
+    examId: 9, studentName: 'Alex Reed', studentId: 'one', isFinished: true, evidenceStatus: 'Delivered',
+    violationCount: 0, lastSeenAt: null, lastAnalysisAt: null, lastAudioAt: null, score: null,
+    pendingObservationCount: 0, confirmedObservationCount: 0,
+  };
+
+  it('puts requests first and separates lost contact from a completed attempt', () => {
+    const rows = liveRoster([
+      {...base, id: 1, integrityVerdict: 'Accepted'},
+      {...base, id: 2, status: 'PendingGrading'},
+      {...base, id: 3, lateAnswerCount: 2},
+      {...base, id: 4, isFinished: false},
+      {...base, id: 5, isFinished: false, status: 'ResumeRequested', lastSeenAt: new Date().toISOString()},
+    ], 9).sort(compareSessions);
+    expect(rows.map(s => s.sessionId)).toEqual([5, 4, 3, 2, 1]);
+    expect(rows.filter(sessionFilters.connection).map(s => s.sessionId)).toEqual([4]);
+    expect(rows.filter(sessionFilters.decision).map(s => s.sessionId)).toEqual([3, 2]);
+    expect(rows.map(nextStep)).toEqual(['Permission requested', 'No recent contact', 'Review late answers', 'Grade written work', 'Accepted']);
+  });
+
+  it('advances only within the reviewed attempt, even if another student has an open event', () => {
+    const page = new MonitorComponent({} as never, {} as never, {} as never, {} as never, {} as never);
+    const [session] = liveRoster([{...base, id: 5}], 9);
+    page.selectedSession = session;
+    const saved = {id: 1, examSessionId: 5, reviewDecision: 'NoViolation'} as const;
+    const next = {id: 3, examSessionId: 5, reviewDecision: 'Pending'} as const;
+    page.sessionViolations = [saved, {...next, id: 2, examSessionId: 6}, next] as never;
+    spyOn(page, 'reloadAfterDecision');
+    const seek = spyOn(page, 'seekToViolation');
+    page.eventSaved({event: saved as never, advance: true});
+    expect(seek).toHaveBeenCalledOnceWith(next as never);
+    page.eventSaved({event: {...next, examSessionId: 6} as never, advance: true});
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(page.activeViolationMarker?.id).toBe(1);
+    page.ngOnDestroy();
+  });
+
+  it('preserves an inconclusive decision and identifies acceptance with missing evidence', () => {
+    const rows = liveRoster([
+      {...base, id: 1, integrityVerdict: 'Inconclusive'},
+      {...base, id: 2, integrityVerdict: 'Accepted', acceptedWithGap: true},
+      {...base, id: 3, integrityVerdict: 'UnderReview', identityVerificationSkipped: true},
+    ], 9);
+    expect(rows.map(nextStep)).toEqual(['Insufficient evidence', 'Accepted (gap)', 'DEV: test attempt']);
+    expect(rows.filter(sessionFilters.decision).map(s => s.sessionId)).toEqual([1, 3]);
+  });
+
+  it('keeps the open attempt when a request arrives and scopes evidence by ID, even for namesakes', () => {
+    const rows = [{...base, id: 1}, {...base, id: 2}];
+    const api = {getVideoChunks: () => of([]), getUnreviewed: () => of([]),
+      getBySession: () => of([{id: 10, examSessionId: 1}, {id: 11, examSessionId: 2}])};
+    const page = new MonitorComponent({} as never, {getById: () => of({})} as never,
+      api as never, {getLiveAttempts: () => of(rows)} as never, {detectChanges: () => {}} as never);
+    page.examId = '9';
+    page.loadData();
+    Object.assign(rows[1], {status: 'ResumeRequested', isFinished: false});
+    page.reloadAfterDecision();
+    expect(page.students[0].sessionId).toBe(2);
+    expect(page.selectedSession?.sessionId).toBe(1);
+    expect(page.sessionViolations.map(v => v.id)).toEqual([10]);
+    page.filterSessions('resume');
+    expect(page.selectedSession?.sessionId).toBe(2);
+    expect(page.sessionViolations.map(v => v.id)).toEqual([11]);
+    expect(page.nextSession).toBeUndefined();
+    page.sessionSearch = '#1';
+    expect(page.outsideFilter).toBeTrue();
+    page.ngOnDestroy();
+  });
+});
+
+describe('Manual check-in requests', () => {
+  it('counts pending manual check-ins in Requests even before any session starts and submits approval', () => {
+    const req = {
+      id: 12,
+      examId: 5,
+      studentId: 's-1',
+      studentName: 'Ada Lovelace',
+      studentLogin: 'ada',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      promptText: 'Show 3 fingers (code 4829).',
+      verificationCode: '4829',
+      failureReason: 'Face mismatch',
+      studentNote: 'Glasses glare',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const pendingAdmissionRequests = jasmine.createSpy().and.returnValues(of([req]), of([]));
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['live'], { type: 'image/jpeg' })));
+    const studentReferencePhoto = jasmine.createSpy().and.returnValue(throwError(() => ({ status: 404 })));
+    const decideAdmissionRequest = jasmine.createSpy().and.returnValue(of({ id: 12, status: 'Approved' }));
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests,
+      admissionRequestPhoto,
+      studentReferencePhoto,
+      decideAdmissionRequest,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges: () => {} } as never);
+    page.examId = '5';
+    page.loadData();
+
+    expect(page.pendingAdmissions.length).toBe(1);
+    expect(page.counts.resume).toBe(1);
+
+    page.reviewAdmission(req);
+    expect(admissionRequestPhoto).toHaveBeenCalledWith(12);
+    expect(admissionRequestPhoto).toHaveBeenCalledWith(12, 'face');
+    expect(page.admissionRefMissing).toBeFalse();
+    expect(page.admissionLivePhotoUrl).toBeTruthy();
+
+    page.admissionNotes = '   ';
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).not.toHaveBeenCalled();
+
+    page.admissionNotes = 'Verified profile and gesture';
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).not.toHaveBeenCalled();
+    page.admissionBasis = 'Profile';
+    page.admissionLiveLoaded = page.admissionReferenceLoaded = true;
+    page.decideAdmission(true);
+    expect(decideAdmissionRequest).toHaveBeenCalledWith(12, true, 'Verified profile and gesture', 'Profile');
+    expect(page.activeAdmission).toBeNull();
+    expect(page.pendingAdmissions.length).toBe(0);
+    expect(page.counts.resume).toBe(0);
+    page.ngOnDestroy();
+  });
+
+  it('validates and applies group-wide emergency time extensions', () => {
+    const extendTime = jasmine.createSpy('extendTime').and.returnValue(of({
+      examId: 5,
+      addedMinutes: 10,
+      updatedSessions: 3,
+    }));
+    const getLiveAttempts = jasmine.createSpy('getLiveAttempts').and.returnValue(of([
+      { id: 1, studentId: 's1', examId: 5, isFinished: false },
+      { id: 2, studentId: 's2', examId: 5, isFinished: true },
+    ]));
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const page = new MonitorComponent(
+      {} as never,
+      { getById: () => of({ id: 5 }), extendTime } as never,
+      api as never,
+      { getLiveAttempts } as never,
+      { detectChanges: () => {} } as never,
+    );
+    page.examId = '5';
+    page.loadData();
+    expect(page.activeSessionCount).toBe(1);
+
+    page.toggleGroupExtend();
+    expect(page.showGroupExtend).toBeTrue();
+    page.groupExtendMinutes = 45;
+    page.groupExtendReason = 'Power flicker';
+    page.applyGroupExtension();
+    expect(extendTime).not.toHaveBeenCalled();
+    expect(page.groupExtendError).toContain('1 and 30');
+
+    page.groupExtendMinutes = 10;
+    page.groupExtendReason = '   ';
+    page.applyGroupExtension();
+    expect(extendTime).not.toHaveBeenCalled();
+
+    page.groupExtendReason = 'Campus network outage during check-in';
+    page.applyGroupExtension();
+    expect(extendTime).toHaveBeenCalledWith(5, 10, 'Campus network outage during check-in', jasmine.any(String));
+    expect(page.showGroupExtend).toBeFalse();
+    expect(page.savedMessage).toContain('+10 min');
+    expect(page.savedMessage).toContain('3 active attempt(s)');
+    page.ngOnDestroy();
+  });
+
+  it('updates manual check-in reference state from X-Reference-Source response header', () => {
+    const req = {
+      id: 19,
+      examId: 5,
+      studentId: 's-2',
+      studentName: 'Grace Hopper',
+      studentLogin: 'grace',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      promptText: 'Show 2 fingers (code 7312).',
+      verificationCode: '7312',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['prompt'], { type: 'image/jpeg' })));
+    const admissionRequestPhotoWithSource = jasmine.createSpy().and.returnValues(
+      of({ blob: new Blob(['cam'], { type: 'image/jpeg' }), source: 'camera' }),
+      of({ blob: new Blob(['prof'], { type: 'image/jpeg' }), source: 'profile' }),
+      of({ blob: new Blob(['ref'], { type: 'image/jpeg' }), source: 'reviewed' }),
+    );
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests: () => of([req]),
+      admissionRequestPhoto,
+      admissionRequestPhotoWithSource,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges: () => {} } as never);
+    page.examId = '5';
+    page.admissionBasis = 'Profile';
+
+    page.reviewAdmission(req);
+    expect(page.admissionRefMissing).toBeTrue();
+    expect(page.admissionBasis).toBe('');
+
+    // Re-opening after profile photo is restored switches back to enrolled profile reference.
+    page.reviewAdmission(req); // closes
+    page.reviewAdmission({ ...req, hasReferencePhoto: false });
+    expect(page.admissionRefMissing).toBeFalse();
+    page.reviewAdmission(req);
+    page.reviewAdmission({ ...req, openingReview: true, hasReferencePhoto: false });
+    expect(page.admissionRefMissing).toBeFalse();
+    expect(page.canApprove).toBeFalse();
+    page.admissionLiveLoaded = page.admissionReferenceLoaded = true;
+    page.admissionBasis = 'ReviewedReference';
+    expect(page.canApprove).toBeTrue();
+    page.ngOnDestroy();
+  });
+
+  it('triggers change detection when X-Reference-Source mismatches openingReview state', () => {
+    const req = {
+      id: 21,
+      examId: 5,
+      studentId: 's-3',
+      studentName: 'Alan Turing',
+      studentLogin: 'alan',
+      studentGroup: 'CS-1',
+      hasReferencePhoto: true,
+      openingReview: false,
+      promptText: 'Show 4 fingers (code 9102).',
+      verificationCode: '9102',
+      submittedAtUtc: '2026-12-29T10:00:00Z',
+      expiresAtUtc: '2026-12-29T10:10:00Z',
+    };
+    const detectChanges = jasmine.createSpy('detectChanges');
+    const admissionRequestPhoto = jasmine.createSpy().and.returnValue(of(new Blob(['prompt'], { type: 'image/jpeg' })));
+    const admissionRequestPhotoWithSource = jasmine.createSpy().and.returnValue(
+      of({ blob: new Blob(['ref'], { type: 'image/jpeg' }), source: 'reviewed' }),
+    );
+    const api = { getVideoChunks: () => of([]), getBySession: () => of([]), getUnreviewed: () => of([]) };
+    const sessions = {
+      getLiveAttempts: () => of([]),
+      pendingAdmissionRequests: () => of([req]),
+      admissionRequestPhoto,
+      admissionRequestPhotoWithSource,
+    };
+    const page = new MonitorComponent({} as never, { getById: () => of({ id: 5 }) } as never,
+      api as never, sessions as never, { detectChanges } as never);
+    page.examId = '5';
+
+    detectChanges.calls.reset();
+    page.reviewAdmission(req);
+    expect(page.admissionError).toContain('The review changed');
+    expect(detectChanges).toHaveBeenCalled();
+    page.ngOnDestroy();
   });
 });

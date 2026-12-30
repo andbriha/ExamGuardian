@@ -7,6 +7,8 @@ namespace DataAccessLayer.Data
     {
         public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
         public DbSet<ConsumedAdmission> ConsumedAdmissions => Set<ConsumedAdmission>();
+        public DbSet<ExamTimeExtension> ExamTimeExtensions => Set<ExamTimeExtension>();
+        public DbSet<AdmissionRequest> AdmissionRequests => Set<AdmissionRequest>();
         public DbSet<RefreshCredential> RefreshCredentials => Set<RefreshCredential>();
         public DbSet<ExaminerGroupGrant> ExaminerGroupGrants => Set<ExaminerGroupGrant>();
         public DbSet<StudentGroup> StudentGroups => Set<StudentGroup>();
@@ -22,6 +24,9 @@ namespace DataAccessLayer.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<Exam>().Property(e => e.PolicyVersion).HasDefaultValue(1);
+            modelBuilder.Entity<ExamTimeExtension>().HasIndex(x => new { x.ExamId, x.OperationId }).IsUnique();
+            modelBuilder.Entity<ExamTimeExtension>().HasOne<Exam>().WithMany().HasForeignKey(x => x.ExamId);
             modelBuilder.Entity<ExamSession>().HasIndex(s => s.ExamId);
             modelBuilder.Entity<QuestionAudio>().HasKey(a => a.QuestionId);
             modelBuilder.Entity<AuthSession>().HasKey(s => s.Id);
@@ -33,6 +38,23 @@ namespace DataAccessLayer.Data
                 entity.HasKey(a => a.AdmissionId);
                 entity.Property(a => a.AdmissionId).HasMaxLength(128);
                 entity.HasIndex(a => new { a.StudentId, a.ExamId });
+            });
+            modelBuilder.Entity<AdmissionRequest>(entity =>
+            {
+                entity.HasKey(r => r.Id);
+                entity.Property(r => r.AuthSessionId).IsRequired().HasMaxLength(64);
+                entity.Property(r => r.PromptText).IsRequired().HasMaxLength(256);
+                entity.Property(r => r.VerificationCode).IsRequired().HasMaxLength(16);
+                entity.Property(r => r.Status).IsRequired().HasMaxLength(32);
+                entity.Property(r => r.FailureReason).HasMaxLength(500);
+                entity.Property(r => r.StudentNote).HasMaxLength(500);
+                entity.Property(r => r.AdmissionId).HasMaxLength(128);
+                entity.Property(r => r.ReviewerNotes).HasMaxLength(1000);
+                entity.HasIndex(r => new { r.ExamId, r.Status });
+                entity.HasIndex(r => new { r.StudentId, r.ExamId });
+                entity.HasIndex(r => r.AdmissionId).IsUnique();
+                entity.HasOne(r => r.Exam).WithMany().HasForeignKey(r => r.ExamId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(r => r.Student).WithMany().HasForeignKey(r => r.StudentId).OnDelete(DeleteBehavior.Cascade);
             });
             modelBuilder.Entity<RefreshCredential>().HasKey(s => s.Hash);
             modelBuilder.Entity<RefreshCredential>().Property(s => s.Hash).HasMaxLength(64);

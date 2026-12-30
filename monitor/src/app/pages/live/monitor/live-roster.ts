@@ -1,3 +1,4 @@
+import { resultVerdict } from '../../archive/group-results/group-results.model';
 import { attemptLength } from '../../../services/evidence-timeline';
 import { LiveAttempt } from '../../../services/session.service';
 
@@ -11,6 +12,7 @@ export interface StudentSessionView {
   progress: string;
   status: 'ok' | 'warn' | 'offline';
   pending: number;
+  recordingChecks?: LiveAttempt['recordingChecks'];
   violationCount: number;
   analysisStatus: string;
   evidenceStatus: string;
@@ -18,6 +20,10 @@ export interface StudentSessionView {
   identityStatus: string;
   score?: number;
   isFinished?: boolean;
+  verdict?: string;
+  needsVerdict?: boolean;
+  needsMarks?: boolean;
+  awaitingReconnect?: boolean;
   resumeRequested?: boolean;
   extensionUntil?: number;
   measuredOutageSeconds?: number;
@@ -30,11 +36,41 @@ const freshnessMs = 30_000;
 export const sessionFilters = {
   all: (s: StudentSessionView) => true,
   resume: (s: StudentSessionView) => !!s.resumeRequested || !!s.extensionUntil,
+  connection: (s: StudentSessionView) => !s.isFinished && (s.status === 'offline' || !!s.awaitingReconnect),
+  decision: (s: StudentSessionView) => !!s.isFinished && (!!s.needsVerdict || !!s.needsMarks),
   delivery: (s: StudentSessionView) => ['Partial', 'Unknown'].includes(s.evidenceStatus)
     || (!!s.isFinished && s.evidenceStatus === 'Pending'),
-  review: (s: StudentSessionView) => s.pending > 0 || !!s.lateAnswerCount,
+  review: (s: StudentSessionView) => s.pending > 0 || !!s.lateAnswerCount ||
+    !!s.recordingChecks?.required || !!s.recordingChecks?.pending,
 };
 export type SessionFilter = keyof typeof sessionFilters;
+
+// Sort once per roster refresh. A new request never replaces the open attempt.
+function priority(s: StudentSessionView) {
+  if (sessionFilters.resume(s)) return 0;
+  if (sessionFilters.connection(s)) return 1;
+  if (sessionFilters.review(s)) return 2;
+  if (!s.isFinished) return 3;
+  return sessionFilters.decision(s) ? 4 : 5;
+}
+
+export function compareSessions(a: StudentSessionView, b: StudentSessionView) {
+  return priority(a) - priority(b)
+    || (a.extensionUntil ?? Infinity) - (b.extensionUntil ?? Infinity)
+    || a.sessionId - b.sessionId;
+}
+
+export function nextStep(s: StudentSessionView): string {
+  if (sessionFilters.resume(s) || sessionFilters.connection(s)) return s.progress;
+  if (s.lateAnswerCount) return 'Review late answers';
+  if (s.pending) return s.pending === 1 ? '1 open observation' : s.pending + ' open observations';
+  if (s.recordingChecks?.required) return 'Check recordings';
+  if (s.recordingChecks?.pending) return 'Analyzing recordings';
+  if (s.needsMarks) return 'Grade written work';
+  if (s.verdict) return s.verdict;
+  if (s.isFinished && s.progress === 'Finished') return 'Awaiting decision';
+  return s.progress;
+}
 
 function connectionStatus(session: LiveAttempt, now: number): StudentSessionView['status'] {
   const lastSeen = Date.parse(session.lastSeenAt ?? '');
@@ -85,6 +121,7 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
       : connectionStatus(s, now) === 'offline' ? 'No recent contact' : 'In progress',
     status: connectionStatus(s, now),
     pending: s.pendingObservationCount,
+    recordingChecks: s.recordingChecks,
     violationCount: s.violationCount,
     analysisStatus: s.isFinished && s.lastAnalysisAt
       ? "Frames received. Check the recordings"
@@ -99,6 +136,11 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
         : "Audio analysis unconfirmed",
     identityStatus: identityVerificationStatus(s, now),
     isFinished: s.isFinished,
+    verdict: s.isFinished && (s.identityVerificationSkipped || (s.integrityVerdict && s.integrityVerdict !== 'UnderReview'))
+      ? resultVerdict({...s, integrityVerdict: s.integrityVerdict ?? 'UnderReview'}) : undefined,
+    needsVerdict: s.isFinished && !['Accepted', 'Rejected', 'Retake'].includes(s.integrityVerdict ?? ''),
+    needsMarks: ['PendingGrading', 'TimedOutPendingGrading'].includes(s.status ?? ''),
+    awaitingReconnect: s.status === 'AwaitingReconnect',
     score: s.score ?? undefined
   }));
 }

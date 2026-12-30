@@ -2,8 +2,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace BusinessLogicLayer.DTOs.ExamSession;
 
+public sealed record RecordingCheck(string Stream, int Index, string Reason, double? StartSeconds);
+public sealed record RecordingChecklist(int Pending, bool Interruption, List<RecordingCheck> Clips, string Version);
+
 public class ExamSessionDto
 {
+    [JsonIgnore] public string? EvidenceManifestJson { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RecordingChecklist? RecordingReview { get; set; }
     public bool? CorrectiveGlassesAllowed { get; set; }
     public string ReviewVersion { get; set; } = "";
     public int Id { get; set; }
@@ -28,6 +34,7 @@ public class ExamSessionDto
     public int PassingScoreAtStart { get; set; } = 60;
     public bool IsFinished { get; set; }
     public int ViolationCount { get; set; }
+    public int LateAnswerCount { get; set; }
     public int PendingObservationCount { get; set; }
     public int BlockingPendingObservationCount { get; set; }
     public int ConfirmedObservationCount { get; set; }
@@ -48,6 +55,7 @@ public class ExamSessionDto
     public bool AcceptedWithGap { get; set; }
     public DateTime? ConsentAcceptedAtUtc { get; set; }
     public string? ConsentPolicyVersion { get; set; }
+    public string? CheckInMethod { get; set; }
     public string? ConsentSummaryJson { get; set; }
     public string[] EnvironmentOverrides { get; set; } = [];
     public long? AnswerRevision { get; set; }

@@ -38,6 +38,33 @@ A second person in a frame can trigger both face and object detectors. The count
 
 For more examples see [AI testing with labeled inputs](/docs/ai-testing-architecture) and [desk camera benchmarks](/docs/desk-and-phone-benchmarks).
 
+## How does paired motion review behave under load?
+
+In a separate two-minute CPU rehearsal, the teacher journal captured every scripted event in both groups. **Both runs failed the strict test.** Some scheduled frames were skipped while previous requests were still in flight. Uploaded video was available for playback while much of the automatic review was still pending.
+
+| Measure | 30 simulated students | 50 simulated students |
+| --- | ---: | ---: |
+| Answers verified | 900/900 | 1,500/1,500 |
+| Files downloaded and hash-checked, including screen | 180/180 | 300/300 |
+| Live visual events | 43/43 | 70/70 |
+| Live speech events | 31/31 | 51/51 |
+| Successful face samples per seat | 105–111 | 58–60 |
+| Skipped camera requests across all clients | 5 | 224 |
+| Longest interval between face samples | 2 s | 3 s |
+| Camera response p95 | 425 ms | 1,117 ms |
+| Audio response p95 | 460 ms | 1,179 ms |
+| Save response p95 | 178 ms | 910 ms |
+| Pending face and desk clips just after upload | 107/120 | 189/200 |
+| Pending at the checkpoint | 40 after 94 s | 106 after 93 s |
+| Of those, pending desk clips | 40 | 83 |
+| Highest sampled Inference memory | 3.05 GiB | 3.14 GiB |
+
+The worker kept running during file verification. By the time each file was read, 80 clips in the smaller group and 96 in the larger group had motion results. Of the 38 desk clips inspected, all ten with a phone composite had a phone marker and none of the other 28 did. The remaining desk clips were still pending. Do not count them as clear.
+
+The same two people and short audio samples recur. The generated desk clips include writing, shadows, a blank page and a phone composite. They contain no human hands. The benchmark exercises recorded motion analysis and checks for false hand movement on these scenes. It cannot measure how often the model recognizes a real writing hand. No live alert fell outside the scripted windows for the four tested event types. A longer run can behave very differently, as the ten-minute results above show.
+
+To reproduce, use the four-worker settings below and `tests/run-core-contracts.ps1 -Students 30 -QueueLimit 50 -ReplayMinutes 2`. Repeat with 50 seats. Inspect `recordings` for per-stream motion coverage and `reviewSnapshot` for unfinished work. The runner stops after a bounded checkpoint. It does not measure the time to finish the entire queue.
+
 ## What worked for 50 students?
 
 The following short trials used camera patterns without faces and silent audio. They did not exercise periodic face matching.
@@ -165,7 +192,7 @@ Six groups of 15 completed 90 attempts on the same services (9,000 answers, 2,70
 
 During a rehearsal, measure the total size of one participant's camera, desk and screen files for ten minutes. Multiply by the number of participants and the number of ten-minute periods. For example, 90 MiB per participant over ten minutes gives about 10.5 GiB for 20 people over an hour. This is a worked example. Use your own clip sizes, especially when adding a desk camera.
 
-Allow extra space for delayed uploads, the database, observation images, previous exams and backups. Check the free space on the recording volume before admitting another group.
+Allow extra space for delayed uploads, the database, observation images, previous exams and backups. Check the free space on the recording volume before admitting another group. Background recording review interleaves queued clips round-robin across sessions so one cohort's backlog does not block early clip markers for later sessions. For recommended Dedicated-vCPU / GPU virtual machine tiers, semester cloud cost comparisons and post-review media cleanup between consecutive exams, see [VM sizing, multi-exam operation and cost economics](/docs/09-deployment-view#vm-sizing-multi-exam-operation-and-cost-economics).
 
 ## What to check in a rehearsal
 

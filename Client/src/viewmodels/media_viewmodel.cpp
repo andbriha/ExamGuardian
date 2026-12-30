@@ -67,6 +67,23 @@ MediaViewModel::MediaViewModel(QObject *parent) : QObject(parent) {
     connect(&m_mlApi,&MlApiClient::admissionReceived,this,[this](const QString &token){
         emit admissionReceived(token);
     });
+    connect(&m_manualAdmission, &ManualAdmissionClient::examUpdated, this, &MediaViewModel::examUpdated);
+    connect(&m_manualAdmission, &ManualAdmissionClient::presenceRequested, this, [this](const QString &challenge) {
+        // calibrationImage rejects frames older than 450 ms. Allow the camera to deliver a new one.
+        QTimer::singleShot(500, this, [this, challenge] {
+            m_manualAdmission.confirm(challenge, m_media.calibrationImage());
+        });
+    });
+    connect(&m_manualAdmission, &ManualAdmissionClient::prepared, this, &MediaViewModel::manualCheckInPrepared);
+    connect(&m_manualAdmission, &ManualAdmissionClient::pending, this, &MediaViewModel::manualCheckInPending);
+    connect(&m_manualAdmission, &ManualAdmissionClient::approvedWaitingRoom, this, &MediaViewModel::manualCheckInWaitingRoom);
+    connect(&m_manualAdmission, &ManualAdmissionClient::approved, this, [this](const QString &token, const QString &notes) {
+        stopVerificationSession();
+        emit admissionReceived(token);
+        emit manualCheckInApproved(notes);
+    });
+    connect(&m_manualAdmission, &ManualAdmissionClient::denied, this, &MediaViewModel::manualCheckInDenied);
+    connect(&m_manualAdmission, &ManualAdmissionClient::failed, this, &MediaViewModel::manualCheckInError);
     connect(&m_coreApi, &CoreApiClient::pendingUploadsChanged, this, &MediaViewModel::pendingUploadsChanged);
     connect(&m_coreApi, &CoreApiClient::videoUploadFailed, this, &MediaViewModel::videoUploadFailed);
     connect(&m_coreApi, &CoreApiClient::evidenceFinalized, this, &MediaViewModel::evidenceFinalized);
@@ -85,8 +102,15 @@ QString MediaViewModel::lightingStatus() const {
     return MobileGaze::lighting(m_media.calibrationImage());
 }
 
+QString MediaViewModel::frameLighting(QVideoSink *sink) const {
+    if (!sink) return QStringLiteral("waiting");
+    const auto frame = sink->videoFrame();
+    return frame.isValid() ? MobileGaze::lighting(frame.toImage()) : QStringLiteral("waiting");
+}
+
 void MediaViewModel::resetDeskSample() {
     ++m_deskEpoch;
+    m_deskFaceFrame = m_media.frameNumber();
     m_lastDeskFrame.invalidate();
     m_deskCostMs = 0;
 }
@@ -111,8 +135,17 @@ void MediaViewModel::sampleDesk(QVideoSink *sink, bool setup) {
         emit deskAnalyzed(watcher->result());
     });
     const bool checkHands = setup || m_deskCostMs < 30;
-    watcher->setFuture(QtConcurrent::run([frame, checkHands] {
-        return DeskAnalysis::analyze(frame.toImage(), checkHands);
+    const auto face = setup && m_deskFaceFrame != m_media.frameNumber() ? m_media.calibrationImage() : QImage();
+    m_deskFaceFrame = m_media.frameNumber();
+    watcher->setFuture(QtConcurrent::run([frame, checkHands, face] {
+        const auto image = frame.toImage();
+        auto result = DeskAnalysis::analyze(image, checkHands);
+        if (!face.isNull() && !result.isEmpty()) {
+            result.insert("sameView", DeskAnalysis::sameView(face, image));
+            if (!result.value("blocked").toBool() && result.value("hands").toInt() >= 0)
+                result.insert("frontHands", DeskAnalysis::countPalms(face));
+        }
+        return result;
     }));
 }
 
@@ -149,6 +182,19 @@ void MediaViewModel::stopVerificationSession() {
     m_mlApi.cancelVerification();
 }
 
+void MediaViewModel::prepareManualCheckIn(int version) {
+    stopVerificationSession();
+    m_manualAdmission.prepare(m_examId, version, m_media.calibrationImage());
+}
+
+void MediaViewModel::submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote) {
+    m_manualAdmission.submit(m_examId, requestId, m_media.calibrationImage(), failureReason, studentNote);
+}
+
+void MediaViewModel::cancelManualCheckIn() {
+    m_manualAdmission.cancel();
+}
+
 void MediaViewModel::setVideoSink(QVideoSink *sink) {
     m_media.setVideoSink(sink);
 }
@@ -170,6 +216,7 @@ void MediaViewModel::stopContinuousProctoring() {
 void MediaViewModel::setAuthToken(const QString &token) {
     m_mlApi.setAuthToken(token);
     m_coreApi.setAuthToken(token);
+    m_manualAdmission.setAuthToken(token);
 }
 
 void MediaViewModel::setSessionId(int sessionId) {

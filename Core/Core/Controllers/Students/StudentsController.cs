@@ -116,11 +116,12 @@ public class StudentsController : ControllerBase
         if (photo.Length > 4 * 1024 * 1024) return BadRequest(new { message = "Photo too large." });
         var bytes = new byte[photo.Length];
         await using (var input = photo.OpenReadStream()) await input.ReadExactlyAsync(bytes);
-        if (bytes.Length < 3 || bytes[0] != 0xff || bytes[1] != 0xd8 || bytes[2] != 0xff)
+        var sanitized = await ImageSanitizer.JpegAsync(bytes, HttpContext.RequestAborted, 4 * 1024 * 1024);
+        if (sanitized is null)
             return BadRequest(new { message = "Upload a JPEG photograph." });
         var filePathById = Path.Combine(inferenceImages, $"{id}.jpg");
         var temporary = filePathById + "." + Guid.NewGuid().ToString("N") + ".upload";
-        await System.IO.File.WriteAllBytesAsync(temporary, bytes);
+        await System.IO.File.WriteAllBytesAsync(temporary, sanitized);
         System.IO.File.Move(temporary, filePathById, true);
 
         // Save relative path in DB
@@ -216,7 +217,14 @@ public class StudentsController : ControllerBase
         if (!await _roster.CanStudent(User, id)) return NotFound();
         try
         {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var privacy = $"privacy:{id:N}";
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(2,hashtext({privacy}))");
+            var requests = await _db.AdmissionRequests.AsNoTracking().Where(r => r.StudentId == id).ToListAsync();
             await _userService.DeleteAsync(id);
+            await tx.CommitAsync();
+            var photos = new CheckInPhotos(_env, _config);
+            foreach (var request in requests) photos.Remove(request);
             SessionMediaPurge.DeleteReferencePhoto(id, _env, _config);
             await _audit.RecordAsync(User, "StudentDeleted", subjectStudentId: id, ipAddress: RemoteIp);
             return NoContent();

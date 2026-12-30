@@ -107,6 +107,7 @@ qt_add_qml_module(appClient
         qml/screens/AnswerCard.qml
         qml/screens/LoginScreen.qml
         qml/screens/ExamSelectionScreen.qml
+        qml/screens/SetupCheckDialog.qml
         qml/screens/CameraCheckDialog.qml
         qml/screens/CameraPreview.qml
         qml/screens/AgreementScreen.qml
@@ -129,6 +130,8 @@ qt_add_qml_module(appClient
         src/media/palm_detector.cpp
         src/media/mobile_gaze.cpp
         src/media/mobile_gaze.h
+        src/media/setup_hardware_probe.h
+        src/media/setup_hardware_probe.cpp
         src/media/exam_audio_session.h
         src/media/exam_audio_session.cpp
         src/core/audio_capture.h
@@ -150,6 +153,8 @@ qt_add_qml_module(appClient
         src/viewmodels/process_viewmodel.cpp
         src/viewmodels/media_viewmodel.h
         src/viewmodels/media_viewmodel.cpp
+        src/network/exams/manual_admission_client.h
+        src/network/exams/manual_admission_client.cpp
         ${exam_sources}
 )
 
@@ -185,6 +190,15 @@ endif()
 
 include(GNUInstallDirs)
 option(EXAMGUARDIAN_BUILD_TESTS "Build disk queue contract tests" OFF)
+option(EXAMGUARDIAN_REHEARSAL "Enable the isolated Qt rehearsal driver" OFF)
+if(EXAMGUARDIAN_REHEARSAL)
+    if(NOT EXAMGUARDIAN_BUILD_TESTS OR NOT EXAMGUARDIAN_FLAVOR STREQUAL "development")
+        message(FATAL_ERROR "The rehearsal driver requires a development test build.")
+    endif()
+    target_sources(appClient PRIVATE tests/rehearsal.cpp)
+    target_compile_definitions(appClient PRIVATE EXAMGUARDIAN_REHEARSAL)
+    set_target_properties(appClient PROPERTIES WIN32_EXECUTABLE FALSE)
+endif()
 if(EXAMGUARDIAN_BUILD_TESTS)
     enable_testing()
     add_executable(pcm_resampler_test tests/pcm_resampler_test.cpp)
@@ -195,6 +209,10 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     target_link_libraries(exam_session_test PRIVATE Qt6::QuickTest Qt6::Multimedia)
     add_test(NAME exam_recording_lifecycle COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/session")
     add_test(NAME camera_preflight COMMAND exam_session_test -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/cameras")
+    qt_add_executable(desk_frame_test tests/desk_frame_test.cpp src/media/desk_analysis.cpp src/media/palm_detector.cpp)
+    target_include_directories(desk_frame_test PRIVATE src/media)
+    target_link_libraries(desk_frame_test PRIVATE Qt6::Test Qt6::Gui)
+    add_test(NAME desk_framing COMMAND desk_frame_test)
     set_tests_properties(camera_preflight PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     set_tests_properties(exam_recording_lifecycle PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -256,6 +274,12 @@ if(EXAMGUARDIAN_BUILD_TESTS)
     target_include_directories(vm_policy_test PRIVATE src/system)
     target_link_libraries(vm_policy_test PRIVATE Qt6::Test)
     add_test(NAME vm_evidence_policy COMMAND vm_policy_test)
+    qt_add_executable(setup_hardware_probe_test tests/setup_hardware_probe_test.cpp
+        src/media/setup_hardware_probe.cpp src/media/setup_hardware_probe.h)
+    target_include_directories(setup_hardware_probe_test PRIVATE src/media)
+    target_link_libraries(setup_hardware_probe_test PRIVATE Qt6::Test Qt6::Gui Qt6::Multimedia)
+    add_test(NAME setup_hardware_probe COMMAND setup_hardware_probe_test)
+    set_tests_properties(setup_hardware_probe PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     qt_add_executable(verification_capture_test tests/verification_capture_test.cpp
         src/core/media_validator.cpp src/core/media_validator.h
         src/core/pronunciation_player.h src/core/audio_capture.h

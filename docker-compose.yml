@@ -13,7 +13,7 @@ services:
       - app_network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-postgres} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -35,6 +35,7 @@ services:
       - Jwt__Issuer=${JWT__ISSUER}
       - Jwt__Audience=${JWT__AUDIENCE}
       - Jwt__LifetimeMinutes=${JWT__LIFETIME_MINUTES:-15}
+      - AiService__InternalUrl=http://ai_service:8000
       - AiService__ApiKey=${AiService__ApiKey}
       - INFERENCE_IMAGES_PATH=/app/InferenceImages
       - AiService__StaggerCameraStart=${INFERENCE_STAGGER_CAMERA_START:-false}

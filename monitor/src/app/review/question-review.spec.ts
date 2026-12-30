@@ -71,6 +71,25 @@ describe('Question review', () => {
     fixture.destroy();
   });
 
+  it('opens the first late answer still waiting for review and keeps it pinned', () => {
+    TestBed.configureTestingModule({providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()]});
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(QuestionReview);
+    fixture.componentRef.setInput('sessionId', 12);
+    fixture.componentRef.setInput('finished', true);
+    fixture.detectChanges();
+    const model = fixture.componentInstance;
+    model.reveal(true);
+    http.expectOne('/api/video/12/timeline/questions').flush({...source(), lateAnswers: [
+      {questionId: 91, accepted: false}, {questionId: 44, accepted: null}
+    ]});
+    model.playbackQuestion = 2;
+    expect(model.selected?.id).toBe(44);
+    model.reasons[44] = 'Checking the upload';
+    expect(model.hasDraft).toBeTrue();
+    fixture.destroy();
+  });
+
   it('requires a reason and reloads the server answer after keeping the original', () => {
     TestBed.configureTestingModule({providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()]});
     const http = TestBed.inject(HttpTestingController);
