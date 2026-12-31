@@ -15,5 +15,7 @@ public class StartSessionDto
     public string? ConsentPolicyVersion { get; set; }
     [JsonIgnore] public string LoginSession { get; set; } = "";
     [JsonIgnore] public string? CurrentClientId { get; set; }
-    public string AdmissionId { get; set; } = "";
+    public int? ProctoringVersion { get; set; }
+    [JsonIgnore] public int? AdmissionPolicyVersion { get; set; }
+    [JsonIgnore] public string AdmissionId { get; set; } = "";
 }

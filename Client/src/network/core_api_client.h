@@ -21,7 +21,7 @@ class CoreApiClient : public QObject {
                           double startOffsetSeconds, double durationSeconds);
     QString beginRecording(int sessionId, const QString &stream, int index, double offset);
     void finalizeEvidence(int sessionId, int cameraLast, int screenLast, int deskLast = -1);
-    void fetchNextChunkIndex(int sessionId, bool includeDesk = false);
+    void fetchNextChunkIndex(int sessionId, bool includeDesk = false, bool camera = true, bool screen = true);
     int pendingUploads() const { return m_store.entries.size(); }
     void queueTimeline(int sessionId, const QJsonArray &rows);
     void reportViolation(int sessionId, const QString &violationType, double confidence,
@@ -46,7 +46,7 @@ class CoreApiClient : public QObject {
     QTimer m_timelineRetry;
     int m_timelineRetrySeconds = 1;
     void retryUpload(int httpStatus, int retryAfterSec = 0);
-    void fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk);
+    void fetchStreamIndex(int sessionId, const QStringList &streams, int position);
     QNetworkAccessManager *m_manager;
     QString m_authToken;
     QString m_attemptToken;

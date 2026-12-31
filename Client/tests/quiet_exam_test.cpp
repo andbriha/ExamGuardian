@@ -62,6 +62,30 @@ private slots:
         QVERIFY(!button->isEnabled());
     }
 
+    void interruptedAttemptRequestsExplicitNavigation() {
+        QQmlEngine engine;
+        QQmlComponent mock(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/../../tests/quiet_exam_model.qml"));
+        QScopedPointer<QObject> model(mock.create());
+        QVERIFY2(model, qPrintable(mock.errorString()));
+        for (const auto *name : {"ExamVM", "MediaVM", "ProcessVM", "mainWindow"})
+            engine.rootContext()->setContextProperty(name, model.data());
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/ExamScreen.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QSignalSpy repeat(page.data(), SIGNAL(repeatEntry()));
+        QSignalSpy retry(page.data(), SIGNAL(reconnectRequested()));
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "resumeRequired", Q_ARG(int, 17)));
+        QVERIFY(QMetaObject::invokeMethod(model.data(), "examLoadFailed", Q_ARG(QString, "Resume required")));
+        auto *rules = page->findChild<QQuickItem *>("repeatEntryButton");
+        auto *reconnect = page->findChild<QQuickItem *>("reconnectButton");
+        QVERIFY(rules && rules->isVisible() && reconnect && reconnect->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(rules, "clicked"));
+        QCOMPARE(repeat.count(), 1);
+        QVERIFY(QMetaObject::invokeMethod(reconnect, "clicked"));
+        QCOMPARE(retry.count(), 1);
+        QVERIFY(!rules->isVisible() && !reconnect->isVisible());
+    }
+
     void extraTimeLocksInputUntilPermissionArrives() {
         QQmlEngine engine;
         QQmlComponent mock(&engine, QUrl::fromLocalFile(QStringLiteral(QUIET_QML_DIR)+"/../../tests/quiet_exam_model.qml"));
@@ -76,8 +100,8 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(model.data(), "examLoaded"));
         QVERIFY(page->property("canAnswer").toBool());
         model->setProperty("environmentPause", "Disconnect the display");
-        QVERIFY(!page->property("showQuestions").toBool());
-        QVERIFY(!page->property("canAnswer").toBool());
+        QVERIFY(page->property("showQuestions").toBool());
+        QVERIFY(page->property("canAnswer").toBool());
         QVERIFY(page->property("canSubmit").toBool());
         QVERIFY(model->property("isExamActive").toBool());
         model->setProperty("environmentPause", "");
@@ -330,6 +354,7 @@ private slots:
             "  property var appliedOverrides: []\n"
             "  signal scanCompleted()\n"
             "  signal preflightFinished(bool ok, int latencyMs, string message)\n"
+            "  function setCameraChecks(enabled, deskId) {}\n"
             "  function setTeacherOverrides(list) { appliedOverrides = list }\n"
             "  function runFullScan() { scans++; scanCompleted() }\n"
             "  function runConnectionPreflight() { preflights++ }\n"
@@ -391,6 +416,17 @@ private slots:
         measured["screenReady"] = true;
         dialog->setProperty("mediaDevicesOverride", measured);
         QVERIFY(dialog->property("allReady").toBool());
+
+        auto *pair = dialog->findChild<QQuickItem *>("checkCameraPairButton");
+        QVERIFY(pair);
+        QVERIFY(!pair->isVisible());
+        dialog->setProperty("needsDesk", true);
+        QVERIFY(pair->isVisible());
+        QVERIFY(!dialog->property("allReady").toBool());
+        dialog->setProperty("deskReady", true);
+        QVERIFY(dialog->property("allReady").toBool());
+        dialog->setProperty("needsDesk", false);
+        QVERIFY(!pair->isVisible());
 
         // Also verify ExamScreen updates totalSeconds immediately on durationUpdated() without losing draft answers
         QQmlEngine examEngine;

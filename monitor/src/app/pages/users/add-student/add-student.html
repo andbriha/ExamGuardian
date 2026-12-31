@@ -31,12 +31,12 @@
           <button class="secondary" (click)="copyCredentials()">{{ copySuccess ? 'Copied' : 'Copy credentials' }}</button>
         </div>
       </div>
-      <h3>Reference photo</h3>
+      <h3>Reference photo (optional)</h3>
       <input type="file" #fileIn hidden accept="image/jpeg" (change)="onFile($event)">
       <button class="photo" type="button" (click)="fileIn.click()">
         @if (previewUrl) { <img [src]="previewUrl" alt="Selected reference photo"> }
         <strong>{{ previewUrl ? 'Replace photo' : 'Choose a photo' }}</strong>
-        <small>JPEG up to 4 MB · Required before identity verification</small>
+        <small>JPEG up to 4 MB · Only needed for automatic photo check-in</small>
       </button>
       <button class="action" (click)="save()" [disabled]="isSaving || !newForm.group">
         {{ isSaving ? 'Saving…' : 'Create student account' }}

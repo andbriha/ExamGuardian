@@ -18,6 +18,7 @@ export class QuestionReview implements OnChanges, OnDestroy {
   @Input({ required: true }) sessionId!: number;
   @Input() finished = false;
   @Input() logging = false;
+  @Input() playback = true;
   @Input() set playbackQuestion(number: number | undefined) {
     this.playing = number;
     if (number && this.follow && this.selected?.number !== number) {

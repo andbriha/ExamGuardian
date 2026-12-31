@@ -25,7 +25,7 @@
         </nav>
         <article>
           <small>Question {{ q.number }} · {{ !follow ? 'Selected manually' : playing ? 'In view at playback time' : 'From this attempt' }}</small>
-          @if (!follow && enabled) {
+          @if (playback && !follow && enabled) {
             <button class="follow" (click)="followPlayback()">Follow playback</button>
           }
           <p class="prompt">{{ q.prompt || 'Question text unavailable' }}</p>
@@ -44,8 +44,10 @@
               <span>{{ change.original?.join(' · ') || 'No answer' }}</span>
               <b>Late version</b>
               <span>{{ change.proposed.join(' · ') || 'Blank' }}</span>
-              <button (click)="inspect(q); seek.emit(change.editTime)">View recording at {{ stamp(change.editTime) }}</button>
-              <small>Unverified edit time. The app supplied this playback position. Offline footage cannot prove when the answer existed.</small>
+              @if (playback) {
+                <button (click)="inspect(q); seek.emit(change.editTime)">View recording at {{ stamp(change.editTime) }}</button>
+              }
+              <small>The app reported this edit at {{ stamp(change.editTime) }}. Its time is unverified.</small>
               @if (change.accepted == null) {
                 <label>Decision reason
                   <textarea rows="3" maxlength="2000" [value]="reasons[q.id] ?? ''"
@@ -70,7 +72,7 @@
           <div class="receipt">
             @if (q.saved) {
               <strong>{{ late.get(q.id)?.accepted ? 'Reviewed answer used for grading' : 'Answer saved on server' }}</strong>
-              @if (q.savedAt != null) { <button (click)="seek.emit(q.savedAt)">{{ late.get(q.id)?.accepted ? 'Original saved at' : 'Last change at' }} {{ stamp(q.savedAt) }}</button> }
+              @if (q.savedAt != null) { <button [disabled]="!playback" (click)="seek.emit(q.savedAt)">{{ late.get(q.id)?.accepted ? 'Original saved at' : 'Last change at' }} {{ stamp(q.savedAt) }}</button> }
             } @else { No answer stored on the server }
           </div>
           @if (q.finalAnswer; as answer) {
@@ -90,13 +92,13 @@
               @for (span of q.intervals.slice(0, limit); track $index) {
                 @if (span.gapBefore) { <p class="gap">Gap in activity before this point</p> }
                 <div class="span">
-                  <button class="time" (click)="seek.emit(span.start)">
+                  <button class="time" [disabled]="!playback" (click)="seek.emit(span.start)">
                     ▶ {{ stamp(span.start) }}@if (stamp(span.end) !== stamp(span.start)) { – {{ stamp(span.end) }} }
                   </button>
                   {{ span.returned ? 'Returned to question' : 'Question in view' }}
                   <div class="actions">
                     @for (action of span.actions.slice(0, actionLimit); track $index) {
-                      <button (click)="seek.emit(action.time)">{{ stamp(action.time) }} · {{ labels[action.activity] }}</button>
+                      <button [disabled]="!playback" (click)="seek.emit(action.time)">{{ stamp(action.time) }} · {{ labels[action.activity] }}</button>
                     }
                     @if (span.actions.length > actionLimit) {
                       <button (click)="actionLimit += 20">More actions</button>

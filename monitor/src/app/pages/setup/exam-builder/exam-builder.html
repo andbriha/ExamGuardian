@@ -76,7 +76,25 @@
       <div class="input-group"><label for="exam-allowedGroup">Participant group</label><select aria-label="Participant group" id="exam-allowedGroup" [(ngModel)]="exam.allowedGroup" (ngModelChange)="changeParticipantGroup()"><option value="">All students</option>@for (group of groups; track group) { <option [value]="group">{{ group }}</option> }</select><a routerLink="/groups">Manage groups</a><small *ngIf="groupsError" role="alert">Could not load groups. Refresh the page.</small></div>
       <div class="input-group"><label for="exam-maxAttempts">Allowed attempts</label><input type="number" id="exam-maxAttempts" [(ngModel)]="exam.maxAttempts" min="1" max="10"></div>
       <div class="input-group"><label for="exam-passingScore">Passing score out of 100</label><input type="number" id="exam-passingScore" [(ngModel)]="exam.passingScore" min="0" max="100"></div>
+      <app-proctoring-settings [rules]="exam" (checkPhotos)="checkGroupPhotos()" />
+      @if (exam.proctoring.checkIn === 'VerifiedProfile') {
+        <div class="input-group full">
+          @if (missingPortraits !== undefined) {
+            <small role="status">
+              @if (participantCount) {
+                Photos ready for {{ participantCount - missingPortraits }} of {{ participantCount }} active students.
+                @if (missingPortraits) {
+                  {{ missingPortraits }} missing. {{ exam.proctoring.manualFallback ? 'Offer examiner check-in at entry.' : 'Add photos before the exam.' }}
+                }
+              } @else { No active students in this group. }
+            </small>
+          } @else {
+            <button type="button" class="secondary" (click)="loadEyewearRoster()" [disabled]="eyewearLoading">Check group photo readiness</button>
+          }
+        </div>
+      }
       <h3 class="input-group full">Exam rules</h3>
+      @if (!exam.proctoring.allowGlasses || missingGlassesCount || eyewearError) {
       <div class="input-group full">
         <strong>Eyewear and mirrors</strong>
         <small>Glasses are prohibited unless approved below. Smart glasses are always prohibited. Students must remove or cover mirrors. Check these rules manually.</small>
@@ -110,6 +128,7 @@
           }
         }
       </div>
+      }
       <div class="input-group full">
         <label for="disconnect-policy">If a student loses connection at the deadline</label>
         <select id="disconnect-policy" [(ngModel)]="exam.disconnectPolicy"
@@ -127,25 +146,11 @@
         </small>
       </div>
       <div class="input-group full">
-        <label><input type="checkbox" [(ngModel)]="exam.recordScreen"> Record the screen during the exam</label>
-        <label><input type="checkbox" [(ngModel)]="exam.recordQuestionActivity" [disabled]="exam.disconnectPolicy === 'Balanced'"> Log question activity</label>
-        <small>Review question visits, edits, audio requests, scratchpad use and server save times. Works without screen recording or gaze. The log excludes answer text and keystrokes.</small>
-        @if (!exam.recordQuestionActivity && (exam.requireDeskCamera || exam.estimateGaze)) {
-          <small>Desk and calibrated gaze views still use question and edit times for playback.</small>
-        }
-        <label><input type="checkbox" [(ngModel)]="exam.estimateGaze"> Estimate gaze direction (experimental)</label>
-        @if (exam.estimateGaze) {
-          <small>Students can skip calibration. Estimates may be inaccurate and never affect grades or admission.</small>
-        }
-        <label><input type="checkbox" [(ngModel)]="exam.requireDeskCamera"> Allow paper and require a second camera to record the desk</label>
-        @if (exam.requireDeskCamera) {
-          <small>Students check both cameras before starting. Recording analysis can show head, shoulder and hand movement alongside page changes. These cues are for context only. A missing stream prevents full delivery.</small>
-        }
         <label><input type="checkbox" [(ngModel)]="exam.allowDigitalScratchpad"> Allow the built-in text scratchpad</label>
         <small>Students can type temporary notes during the attempt. Notes are visible if screen recording is enabled. They are never graded. Paper and device rules are separate.</small>
       </div>
-      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech"> Speech is allowed by exam rules</label></div>
-      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.flagHeadMovement"> Flag prolonged head turns or tilts for review</label></div>
+      <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowSpeech" [disabled]="exam.proctoring.microphone === 'RecordAndFlagSpeech'" > Allow speech during the exam</label>
+        @if (exam.proctoring.microphone === 'RecordAndFlagSpeech') { <small>Switch the microphone to Record only or Off to allow speech.</small> }</div>
       <div class="input-group full"><label><input type="checkbox" [(ngModel)]="exam.allowBook"> Books allowed</label><label><input type="checkbox" [(ngModel)]="exam.allowLaptop"> Additional laptop allowed</label></div>
       <div class="input-group full">
         <label><input type="checkbox" [(ngModel)]="exam.shuffleQuestions"> Shuffle question order for each student</label>

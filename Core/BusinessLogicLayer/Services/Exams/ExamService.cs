@@ -81,6 +81,7 @@ public class ExamService : IExamService
     private (string Policy, DateTime? ScheduledUtc) ValidateExamInput(CreateExamDto dto)
     {
         // Older clients selected late review implicitly by enabling the journal.
+        ExamProctoring.Apply(dto);
         var policy = dto.DisconnectPolicy ?? (dto.RecordQuestionActivity ? "Balanced" : "Strict");
         if (policy == "Balanced" && !dto.RecordQuestionActivity)
             throw new ArgumentException("Balanced review requires question activity logging.");
@@ -121,6 +122,7 @@ public class ExamService : IExamService
 
         var exam = new Exam
         {
+            ProctoringJson = dto.Proctoring == null ? null : JsonSerializer.Serialize(dto.Proctoring),
             IsDraft = dto.IsDraft,
             Title = dto.Title,
             Description = dto.Description,
@@ -191,6 +193,7 @@ public class ExamService : IExamService
 
         return new ExamAuthoringDto
         {
+            Proctoring = ProctoringPolicy.For(exam),
             Id = exam.Id, IsDraft = exam.IsDraft, PolicyVersion = exam.PolicyVersion,
             Title = exam.Title,
             Description = exam.Description,
@@ -271,6 +274,9 @@ public class ExamService : IExamService
 
         if ((dto.ExpectedPolicyVersion ?? 1) != exam.PolicyVersion)
             throw new ExamLockedException("Another edit was saved. Reload the exam before editing again.", "exam_updated");
+        if (exam.ProctoringJson != null && dto.Proctoring == null)
+            throw new ArgumentException("Reload the exam in a client that supports proctoring profiles.");
+        exam.ProctoringJson = dto.Proctoring == null ? null : JsonSerializer.Serialize(dto.Proctoring);
         exam.PolicyVersion++;
         exam.IsDraft = dto.IsDraft;
 
@@ -376,6 +382,7 @@ public class ExamService : IExamService
 
         var clone = new Exam
         {
+            ProctoringJson = source.ProctoringJson,
             IsDraft = true,
             Title = copyTitle,
             Description = source.Description,
@@ -556,6 +563,8 @@ public class ExamService : IExamService
                 ActiveDeadline = e.Sessions.Where(s => !s.IsFinished && (s.StudentId == userId || !forStudent))
                     .Max(s => s.DeadlineUtc)
             }).ToListAsync();
+        var hasPortrait = forStudent && exams.Count > 0 &&
+            await _db.Users.AnyAsync(u => u.Id == userId && u.PhotoUrl != null && u.PhotoUrl != "");
         Dictionary<int, string[]> overridesByExam = new();
         if (forStudent)
         {
@@ -583,7 +592,8 @@ public class ExamService : IExamService
                 // Vary the local framing exercise. This is never an admission credential.
                 if (e.RequireDeskCamera)
                     dto.DeskCheckHands = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, 3);
-                dto.CorrectiveGlassesAllowed = e.GlassesStudentIds.Contains(userId);
+                dto.CorrectiveGlassesAllowed = dto.Proctoring!.AllowGlasses || e.GlassesStudentIds.Contains(userId);
+                if (dto.Proctoring.CheckIn == "VerifiedProfile") dto.HasReferencePhoto = hasPortrait;
                 if (overridesByExam.TryGetValue(e.Id, out var scopes))
                     dto.EnvironmentOverrides = [.. scopes];
             }
@@ -601,6 +611,7 @@ public class ExamService : IExamService
 
     private ExamDto MapToDto(Exam e) => new()
     {
+        Proctoring = ProctoringPolicy.For(e), RequiresPolicyClient = e.ProctoringJson != null,
         Id = e.Id, IsDraft = e.IsDraft, PolicyVersion = e.PolicyVersion,
         Title = e.Title,
         Description = e.Description,

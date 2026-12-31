@@ -358,7 +358,7 @@ export class ReportsHubComponent implements OnInit {
     return (
       (
         {
-          Delivered: 'Fully delivered',
+          NotRequired: 'No recording required', Delivered: 'Fully delivered',
           Pending: 'Awaiting delivery',
           Partial: 'Partially delivered',
           Unknown: 'Unknown status',
@@ -387,7 +387,7 @@ export class ReportsHubComponent implements OnInit {
     });
   }
   get hasIncompleteEvidence(): boolean {
-    return !!this.review && !['Delivered', 'Expired'].includes(this.review.evidenceStatus);
+    return !!this.review && !['Delivered', 'Expired', 'NotRequired'].includes(this.review.evidenceStatus);
   }
 
   reviewBlock(verdict: string): string {

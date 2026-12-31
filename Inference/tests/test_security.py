@@ -143,6 +143,32 @@ class ChallengeContracts(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await route.opening_check(student, reference, req)).status_code, 204)
             identity.compare.assert_called_with(b"reviewed", b"frame", True)
 
+    async def test_visual_only_admission_binds_policy_and_rejects_audio(self):
+        user = {"id": str(uuid4()), "sid": str(uuid4())}
+        with patch.object(self.routes, "get_phoneme_analyzer") as model:
+            issued = await self.routes.get_challenge(9, user, 4, window={"proctoringVersion": 1, "policyVersion": 3, "verifySpeech": False})
+            model.assert_not_called()
+        row = self.routes.challenges.active(issued["challenge_id"], user["id"])
+        self.assertEqual((row["policy_version"], row["verify_speech"]), (3, 0))
+        self.assertFalse(issued["speech_recognition"])
+        with self.assertRaises(HTTPException) as disabled:
+            await self.routes.verification_audio(issued["challenge_id"], None, user, None)
+        self.assertEqual(disabled.exception.status_code, 403)
+
+    async def test_required_phrase_cannot_silently_fall_back_to_visual_only(self):
+        user = {"id": str(uuid4()), "sid": str(uuid4())}
+        window = {"proctoringVersion": 1, "policyVersion": 7, "verifySpeech": True}
+        with patch.object(self.routes, "get_phoneme_analyzer") as model:
+            model.return_value.available = False
+            for protocol, status in ((None, 426), (2, 426), (3, 426), (4, 503)):
+                with self.assertRaises(HTTPException) as unavailable:
+                    await self.routes.get_challenge(9, user, protocol, window=window)
+                self.assertEqual(unavailable.exception.status_code, status)
+            model.return_value.available = True
+            issued = await self.routes.get_challenge(9, user, 4, window=window)
+            self.assertTrue(issued["speech_recognition"])
+            self.assertEqual(issued["total_steps"], 3)
+
     async def test_legacy_clients_and_missing_model_receive_visual_tasks(self):
         user = {"id": str(uuid4())}
         with patch.object(self.routes, "get_phoneme_analyzer", return_value=types.SimpleNamespace(available=True)) as model:

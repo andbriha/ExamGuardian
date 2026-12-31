@@ -17,7 +17,7 @@ export interface Moment {
 }
 export interface Track { label: string; spans: Moment[]; view?: TrackView; }
 export interface Sources {
-  camera: VideoChunkDto[];
+  camera?: VideoChunkDto[];
   pairedMotion?: PairedMotion;
   desk?: VideoChunkDto[];
   screen?: VideoChunkDto[];
@@ -46,7 +46,7 @@ export function buildTracks(sources: Sources) {
   const actions: Moment[] = [];
   const samples: Moment[] = [];
   const paper: Moment[] = [];
-  const paired = sources.desk?.length ? sources.pairedMotion ?? new PairedMotion(sources.camera, sources.desk) : null;
+  const paired = sources.desk?.length ? sources.pairedMotion ?? new PairedMotion(sources.camera ?? [], sources.desk) : null;
   const marks: Moment[] = [];
   const point = (time: number, label: string): Moment => ({start: time, end: time, label});
 

@@ -49,7 +49,7 @@ Timer {
         if (processes.isVmDetected) report("virtual_machine", "Guest indicators")
         if (processes.activeRuntime) report("vm_runtime", "Guest runtime")
         if (processes.remoteSession) report("remote_session", "Remote session")
-        if (wasPaused && !pauseReason) report("environment_restored", "Input resumed")
+        if (wasPaused && !pauseReason) report("environment_restored", "Device checks clear")
         for (const camera of processes.virtualCameras) report("virtual_camera", camera)
         for (const process of processes.spoofedProcesses) report("spoofed_process", process)
         for (const app of processes.suspiciousApps) report("prohibited_app", app)

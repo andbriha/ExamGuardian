@@ -26,6 +26,69 @@ describe('ExamBuilderComponent', () => {
     fixture.detectChanges();
   });
 
+  it('starts with Verified and keeps the chosen preset in a draft', async () => {
+    const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
+    const profiles = fixture.nativeElement.querySelectorAll('.profiles button') as NodeListOf<HTMLButtonElement>;
+    expect(profiles[2].getAttribute('aria-pressed')).toBe('true');
+    expect(component.exam.proctoring.verifySpeech).toBeTrue();
+    profiles[1].click();
+    fixture.detectChanges();
+    expect(component.exam.proctoring).toEqual(jasmine.objectContaining({
+      profile: 'Standard', microphone: 'Off', identity: 'Off', faceCamera: 'RecordAndAnalyze'
+    }));
+    profiles[0].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('app-proctoring-settings dl').textContent).toContain('no profile photo');
+    component.exam.title = 'Practice';
+    component.exam.startTime = '2027-04-15T10:00';
+    component.questions = [];
+    component.addQuestion('written');
+    component.questions[0].text = 'Explain';
+    component.createExam(true);
+    const saved = create.calls.mostRecent().args[0];
+    expect(saved.isDraft).toBeTrue();
+    expect(saved.recordScreen).toBeFalse();
+    expect(saved.proctoring).toEqual(jasmine.objectContaining({
+      profile: 'Light', checkIn: 'AccountOnly', faceCamera: 'Off', microphone: 'Off', lockdown: false
+    }));
+  });
+
+  it('removes dependent checks when the camera is switched off and leaves them off on re-enable', async () => {
+    await fixture.whenStable();
+    const [entry, camera, mic, desk] = Array.from(
+      fixture.nativeElement.querySelectorAll('app-proctoring-settings select') as NodeListOf<HTMLSelectElement>);
+    camera.value = 'Off';
+    camera.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect([entry, mic, desk].every(s => s.disabled)).toBeTrue();
+    expect(component.exam.proctoring).toEqual(jasmine.objectContaining({
+      checkIn: 'AccountOnly', microphone: 'Off', verifySpeech: false, identity: 'Off', manualFallback: false
+    }));
+    camera.value = 'RecordOnly';
+    camera.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.exam.proctoring.microphone).toBe('Off');
+    expect(component.exam.proctoring.identity).toBe('Off');
+    expect(component.exam.flagHeadMovement).toBeFalse();
+  });
+
+  it('checks portraits for just the selected group and reuses the loaded roster', () => {
+    const students = spyOn(TestBed.inject(StudentService), 'getAll').and.returnValue(of([
+      { id: '1', login: 'a', fullName: 'A', role: 'Student', group: 'A' },
+      { id: '2', login: 'b', fullName: 'B', role: 'Student', group: 'B', photoUrl: 'b.jpg' },
+    ]));
+    component.exam.allowedGroup = 'A';
+    component.changeParticipantGroup();
+    expect(component.missingPortraits).toBe(1);
+    component.exam.allowedGroup = 'B';
+    component.changeParticipantGroup();
+    expect(component.participantCount).toBe(1);
+    expect(component.missingPortraits).toBe(0);
+    expect(students).toHaveBeenCalledTimes(1);
+  });
+
   it('defaults to a fixed deadline and sends only valid entry windows', () => {
     const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
     expect(component.exam.entryWindowMinutes).toBe(0);
@@ -52,7 +115,7 @@ describe('ExamBuilderComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(component.exam.disconnectPolicy).toBe('Balanced');
-    expect(component.exam.recordQuestionActivity).toBeTrue();
+    expect(component.exam.proctoring.recordQuestionActivity).toBeTrue();
     policy.value = 'Lenient';
     policy.dispatchEvent(new Event('change'));
     expect(component.exam.disconnectPolicy).toBe('Lenient');
@@ -60,9 +123,9 @@ describe('ExamBuilderComponent', () => {
 
   it('creates a written prompt without a choice key', () => {
     const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
-    expect(component.exam.recordQuestionActivity).toBeFalse();
-    component.exam.recordQuestionActivity = true;
-    component.exam.recordScreen = false;
+    expect(component.exam.proctoring.recordQuestionActivity).toBeTrue();
+    component.exam.proctoring.recordQuestionActivity = true;
+    component.exam.proctoring.recordScreen = false;
     component.exam.title = 'Essay';
     component.exam.startTime = '2027-04-15T10:00';
     component.questions = [];
@@ -103,8 +166,8 @@ describe('ExamBuilderComponent', () => {
 
   it('keeps digital notes opt-in and independent from the monitoring rules', () => {
     const create = spyOn(TestBed.inject(ExamService), 'create').and.returnValue(EMPTY);
-    expect(component.exam.requireDeskCamera).toBeFalse();
-    component.exam.requireDeskCamera = true;
+    expect(component.exam.proctoring.deskCamera).toBe('Off');
+    component.exam.proctoring.deskCamera = 'RecordAndAnalyzePaper';
     expect(component.exam.allowDigitalScratchpad).toBeFalse();
     component.exam.title = 'Geometry';
     component.exam.startTime = '2027-04-15T10:00';

@@ -37,14 +37,14 @@ export const tutorials: Tutorial[] = [
     duration: '6 min',
     height: 1600,
     title: 'Configure rules, shuffling and reconnection policy',
-    description: 'Choose the group, deadline, optional per-attempt shuffling and whether Wi-Fi drops near the deadline use Strict, Balanced or Lenient rules.',
+    description: 'Choose a group and deadline, select a proctoring profile and decide what happens if Wi-Fi drops.',
     steps: [
       'Set scheduled start, waiting room (default 15 minutes) and duration.',
       'Pick Strict (server-only), Balanced (teacher reviews late edits) or Lenient (1–15 min one-time extension).',
       'Enable optional question/option shuffling and approve corrective glasses before saving.',
     ],
     image: '/guides/exam-builder.png',
-    alt: 'Exam builder showing waiting room, Balanced reconnection policy, desk camera requirement and question/option shuffling',
+    alt: 'Exam builder showing the waiting room, entry window and three proctoring profiles',
     guide: '/guide#2-configure-the-exam',
   },
   {

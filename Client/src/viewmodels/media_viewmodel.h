@@ -30,7 +30,7 @@ public:
     Q_INVOKABLE void queueTimeline(const QVariantList &rows) {
         m_coreApi.queueTimeline(m_sessionId, QJsonArray::fromVariantList(rows));
     }
-    Q_INVOKABLE void startVerificationSession();
+    Q_INVOKABLE void startVerificationSession(bool verifySpeech = true);
     Q_INVOKABLE void stopVerificationSession();
     Q_INVOKABLE void prepareManualCheckIn(int version);
     Q_INVOKABLE void submitManualCheckIn(int requestId, const QString &failureReason, const QString &studentNote);
@@ -38,10 +38,10 @@ public:
     Q_INVOKABLE void setVideoSink(QVideoSink *sink);
     Q_INVOKABLE void playPronunciation() { m_audio.playPronunciation(); }
 
-    Q_INVOKABLE void startContinuousProctoring(int elapsedSeconds);
+    Q_INVOKABLE void startContinuousProctoring(int elapsedSeconds, bool video = true, bool audio = true);
     Q_INVOKABLE void stopContinuousProctoring();
 
-    Q_INVOKABLE void prepareRecording(bool includeDesk) { m_coreApi.fetchNextChunkIndex(m_sessionId, includeDesk); }
+    Q_INVOKABLE void prepareRecording(bool includeDesk, bool camera, bool screen) { m_coreApi.fetchNextChunkIndex(m_sessionId, includeDesk, camera, screen); }
     Q_INVOKABLE void uploadExamVideoChunk(const QString &filePath, int chunkIndex, const QString &stream, double startOffsetSeconds, double durationSeconds);
     Q_INVOKABLE QString beginVideoChunk(const QString &stream, int chunkIndex, double offsetSeconds);
     Q_INVOKABLE void finalizeEvidence(int cameraLast, int screenLast, int deskLast) { m_coreApi.finalizeEvidence(m_sessionId, cameraLast, screenLast, deskLast); }

@@ -71,12 +71,19 @@ public class InternalController(AppDbContext db, Core.Security.AttemptTokens tok
             HttpContext.RequestAborted, allowFinished: !active);
         if (policy is null) return NotFound();
         return Ok(new { session.Id, session.StudentId, session.StartTime, serverTimeUtc = effectiveNow, session.ExamId,
-            referenceId = session.AdmissionId, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
+            referenceId = policy.Proctoring.Identity == "Off" ? null : session.AdmissionId, policy.Proctoring, policy.EstimateGaze, policy.AllowSpeech, policy.FlagHeadMovement, policy.AllowedObjects });
     }
 
     [HttpPost("sessions/{id:int}/observed")]
     public async Task<IActionResult> Observed(int id, ObservationReceipt receipt)
     {
+        var plan = await policies.ForReceiptAsync(db, id, receipt.StudentId, HttpContext.RequestAborted);
+        if (plan is null) return NotFound();
+        if ((receipt.Channel == "camera" && !plan.AnalyzeFace) ||
+            (receipt.Channel == "audio" && plan.Microphone != "RecordAndFlagSpeech") ||
+            (plan.Identity == "Off" && (receipt.Channel == "identity" || receipt.IdentityVerified == true || receipt.IdentityChecks > 0)))
+            return BadRequest("This analysis channel is disabled for the attempt.");
+
         var active = db.Sessions.Where(s => s.Id == id && s.StudentId == receipt.StudentId && !s.IsFinished);
         var now = DateTime.UtcNow;
         int updated;

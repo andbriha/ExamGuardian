@@ -15,11 +15,21 @@ ExamGuardian supports a self-hosted examination and a reasoned human decision. A
 
 ## Attempt and recovery contract
 
+### Proctoring policy v1
+
+**Verified** is the default in the builder. Existing exams retain their original screen, desk and journal settings. For a new modular exam, send the complete `proctoring` object on create and edit. The profile identifies the preset used to start editing. Individual capabilities determine what runs. See [teacher examples](/guide#choose-the-least-intrusive-setup-that-fits-the-task).
+
+1. The client requests the catalog with `X-Proctoring-Version: 1`. Older clients see only compatible exams. A modular start requires `proctoringVersion`, the expected exam policy revision, explicit consent with a version and the current authenticated login.
+2. Core validates the combinations in `ExamProctoring`. Account-only entry takes no identity proof. Automatic and examiner check-in require proof for the current exam, student, policy revision and login. An examiner can switch off the spoken challenge. When it is required, protocol 4 and an available speech model are mandatory for automatic check-in. If that service fails, the examiner can step in only when fallback is enabled. A microphone and a desk camera each require a front camera.
+3. Core freezes the plan with the questions. The client checks that it matches the accepted plan. Disabled streams are excluded from coverage and the API rejects uploads for them. Silent cameras cannot contain an audio track. A media-free attempt has evidence status `NotRequired` and can be reviewed normally.
+4. The analysis service receives capabilities from Core. Record-only video skips live analysis and background sampling. A camera can provide object and face-presence observations without periodic identity comparisons. With speech observations off, the live audio route is disabled.
+5. A running client recovers the same attempt after a network outage. A new client needs permission to resume and must satisfy the original entry rule. Reconnection policy controls deadline handling separately.
+
 ### Before the attempt
 
 - New published exams use a fixed end by default. With a positive `entryWindowMinutes`, students must start before the window closes and get the full duration from that start.
 - Duplicates are hidden drafts. The editor sends `expectedPolicyVersion`. A 409 response distinguishes a stale edit (`exam_updated`) from a lock after the first attempt (`attempts_exist`). Existing glasses permissions must load before the editor can save them.
-- **Check my setup** checks the local environment, camera lighting, microphone level relative to background noise, optional display capture and three test uploads. Hearing a signal does not establish speech intelligibility.
+- **Check my setup** runs the checks enabled for a selected exam and tests the connection with three uploads. Without a selection it offers a general hardware check. A microphone level above background noise does not establish speech intelligibility.
 - Production requires explicit consent by default. Core records the policy version and server time. The attempt freezes the exam, question order, attempt limits and reconnection policy.
 
 ### Automatic identity checks during an attempt
@@ -30,7 +40,7 @@ Inference needs both the reference photo and a record of a completed check-in or
 
 Core decodes and re-encodes the two JPEGs. The examiner views both photos, selects a verification basis and writes a note. A profile photo takes priority over a camera reference. An approval before opening still needs a fresh frame. The student sends a short-lived challenge and the frame to `confirm-open`.
 
-Core calls the private Inference endpoint `POST /internal/opening-check/{student}/{reference}` with the service key. Both Compose configurations set `AiService__InternalUrl` to the internal AI host. The check uses the shared reference, the existing verification queue and the identity model with anti-spoofing enabled. Only HTTP 204 confirms a match. Core rechecks the request under lock before issuing a single-use token.
+In examiner-only mode, Core sends the opening photo back to the examiner for another decision. With automatic photo check-in enabled, Core calls the private Inference endpoint `POST /internal/opening-check/{student}/{reference}` with the service key. Both Compose configurations set `AiService__InternalUrl` to the internal AI host. The check uses the shared reference, the existing verification queue and the identity model with anti-spoofing enabled. Only HTTP 204 confirms a match. Core rechecks the request under lock before issuing a single-use token.
 
 Core requests examiner review if the service is unavailable, the request times out, the reference is missing, the two images are identical or the match is uncertain. The examiner must view both images again. A missing reference must be restored through a new check-in. A photo comparison cannot guarantee physical presence. The original reference stays unchanged. The attempt details and printable archive retain `checkInMethod = ManualExaminerReview` even after a later automatic re-entry. Cleanup keeps the reference for a short grace period after submission and removes unused files on expiry, cancellation, denial or anonymization.
 

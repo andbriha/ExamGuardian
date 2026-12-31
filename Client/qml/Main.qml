@@ -10,7 +10,7 @@ ApplicationWindow {
     visibility: Window.Windowed
     title: "ExamGuardian"
     function bypass(control) { return typeof DevVM !== "undefined" && DevVM.active.indexOf(control)>=0 }
-    onActiveChanged: { if (isExamActive && !active && !bypass("focusEnforcement")) ExamVM.reportFocusLoss() }
+    onActiveChanged: { if (isExamActive && session.plan.checkEnvironment !== false && !active && !bypass("focusEnforcement")) ExamVM.reportFocusLoss() }
 
     readonly property bool finishingRecordings: session.phase === ExamSession.Stopping || session.phase === ExamSession.Pausing
     property int pendingVideoUploads: 0
@@ -33,48 +33,34 @@ ApplicationWindow {
         }
     }
     property string uploadStatus: ""
-    readonly property bool deskCameraLive: capture.deskReady
-    property int obscuredSamples: 0
-    property int missingDeskContext: 0
-    property bool sawWorkArea: false
-    property string deskWarning: ""
-    Timer {
-        interval: 3100
-        repeat: true
-        running: capture.recording && capture.deskReady && !!capture.deskId
-        onRunningChanged: {
-            MediaVM.resetDeskSample()
-            mainWindow.missingDeskContext = 0
-            mainWindow.sawWorkArea = false
-            mainWindow.obscuredSamples = 0
-            mainWindow.deskWarning = ""
-        }
-        onTriggered: MediaVM.sampleDesk(capture.deskSink, false)
-    }
-    Connections {
-        target: MediaVM
-        enabled: capture.recording && capture.deskReady && !!capture.deskId
-        function onDeskAnalyzed(sample) {
-            if (!sample.light) return
-            if (sample.blocked) {
-                mainWindow.missingDeskContext = 0
-                mainWindow.obscuredSamples++
-                if (mainWindow.obscuredSamples >= 3)
-                    mainWindow.deskWarning = qsTr("Desk view may be obstructed. Check the lens and lighting.")
-            } else {
-                mainWindow.obscuredSamples = 0
-                // Only warn about lost context after a positive reference.
-                // A skipped hand check is unknown, never a missing hand.
-                if (sample.paper === "visible" && sample.hands > 0)
-                    mainWindow.sawWorkArea = true
-                if (mainWindow.sawWorkArea && sample.paper !== "visible" && sample.hands === 0)
-                    mainWindow.missingDeskContext++
-                else
-                    mainWindow.missingDeskContext = 0
-                mainWindow.deskWarning = mainWindow.missingDeskContext >= 5
-                    ? qsTr("Page and hands are no longer clear. Check the desk camera position.") : ""
+    readonly property bool deskCameraLive: capture?.deskReady === true
+    readonly property var policy: ExamVM.selectedExam.proctoring || ({})
+    readonly property bool checksEnvironment: policy.checkEnvironment !== false
+    readonly property bool hasRecordings: session.withMedia
+    property bool inputLocked: false
+    function prepareInput() {
+        if (policy.lockdown !== false && !inputLocked) {
+            if (!ExamVM.setKeyBlock(true)) {
+                lockFailure.open()
+                return false
             }
+            inputLocked = true
         }
+        return true
+    }
+    function releaseLock() {
+        if (inputLocked) ExamVM.setKeyBlock(false)
+        inputLocked = false
+    }
+    Dialog {
+        id: lockFailure
+        anchors.centerIn: parent
+        title: qsTr("Device check incomplete")
+        modal: true
+        standardButtons: Dialog.Ok
+        Label { text: qsTr("Keyboard restrictions could not start. Check device permissions.") }
+        onAccepted: mainWindow.returnToCatalog(false)
+        onRejected: mainWindow.returnToCatalog(false)
     }
     readonly property bool isExamActive: session.active
     property string technicalStatus: ""
@@ -85,11 +71,11 @@ ApplicationWindow {
     Connections {
         target: MediaVM
         function onCameraAvailabilityChanged(available) {
-            if (available || !mainWindow.isExamActive) { cameraHelpDelay.stop(); mainWindow.cameraNeedsAttention = false }
+            if (available || !mainWindow.isExamActive || !session.analyzeCamera) { cameraHelpDelay.stop(); mainWindow.cameraNeedsAttention = false }
             else if (!cameraHelpDelay.running && !mainWindow.cameraNeedsAttention) cameraHelpDelay.start()
         }
         function onMicrophoneAvailabilityChanged(available) {
-            if (available) { microphoneHelpDelay.stop(); mainWindow.microphoneNeedsAttention = false }
+            if (available || !mainWindow.isExamActive || !session.analyzeAudio) { microphoneHelpDelay.stop(); mainWindow.microphoneNeedsAttention = false }
             else if (!microphoneHelpDelay.running && !mainWindow.microphoneNeedsAttention) microphoneHelpDelay.start()
         }
         function onEvidenceFinalized(status) { uploadStatus = status === "Delivered" ? "Recording delivery confirmed. The teacher will provide the verdict." : "Evidence partially delivered. Teacher review is required." }
@@ -97,33 +83,43 @@ ApplicationWindow {
         function onVideoUploadFailed(message) { uploadStatus = message }
     }
 
-    ExamCapture {
-        id: capture
-        targetScreen: mainWindow.screen
-        recording: session.active
-        recordScreen: session.withScreen
-        onStreamError: function(streamName, message) { session.handleStreamError(streamName, message) }
-        onStreamReady: function(streamName) { session.retryStream(streamName) }
+    // Create recorders only after the student accepts the selected requirements.
+    readonly property var capture: captureLoader.item
+    property string faceDeviceId: ""
+    property string deskDeviceId: ""
+    Loader {
+        id: captureLoader
+        active: false
+        sourceComponent: ExamCapture {
+            targetScreen: mainWindow.screen
+            faceId: mainWindow.faceDeviceId
+            deskId: mainWindow.deskDeviceId
+            recording: session.active && session.withMedia
+            useMic: session.withMicrophone && (session.active || mainWindow.finishingRecordings)
+            recordScreen: session.withScreen
+            onStreamError: function(streamName, message) { session.handleStreamError(streamName, message) }
+            onStreamReady: function(streamName) { session.retryStream(streamName) }
+        }
     }
 
-    readonly property string environmentPause: environment.pauseReason
-    readonly property string environmentAdvice: environment.advice
     EnvironmentMonitor {
         id: environment
         processes: ProcessVM
         exam: ExamVM
-        running: session.active
+        running: session.active && session.plan.checkEnvironment !== false
+        onRunningChanged: ProcessVM.watchDisplays(running)
     }
 
     ExamSession {
         id: session
         media: MediaVM
         exam: ExamVM
-        cameraRecorder: capture.cameraRecorder
-        deskRecorder: capture.deskRecorder
-        screenRecorder: capture.screenRecorder
+        cameraRecorder: capture?.cameraRecorder ?? null
+        deskRecorder: capture?.deskRecorder ?? null
+        screenRecorder: capture?.screenRecorder ?? null
         onFailed: function(message) { mainWindow.technicalStatus = message }
-        onEntered: mainWindow.lockWindow()
+        inputPrepared: mainWindow.inputLocked
+        onEntered: if (session.lockdown) mainWindow.lockWindow()
         onExited: mainWindow.restoreWindow()
     }
 
@@ -132,13 +128,17 @@ ApplicationWindow {
     }
     function pauseAtDeadline() {
         session.pauseAtDeadline()
-        capture.stopPreview()
+        capture?.stopPreview()
     }
     function resumeAfterExtension() {
-        capture.resumePreview()
+        if (session.withCamera) capture.resumePreview()
         session.resumeAfterExtension()
     }
-    function exitExamMode() { session.stop() }
+    function exitExamMode() {
+        session.stop()
+        mainWindow.releaseLock()
+        capture?.stopPreview()
+    }
 
     function lockWindow() {
         if (!bypass("focusEnforcement")) {
@@ -148,29 +148,48 @@ ApplicationWindow {
     }
 
     function restoreWindow() {
+        inputLocked = false
+        technicalStatus = ""
         cameraHelpDelay.stop()
         cameraNeedsAttention = false
         microphoneHelpDelay.stop()
         microphoneNeedsAttention = false
-        capture.stopPreview()
+        capture?.stopPreview()
         mainWindow.flags = Qt.Window
         mainWindow.showNormal()
         mainWindow.width = 1024
         mainWindow.height = 768
     }
 
-    function returnToCatalog() {
+    function resetEntry() {
+        releaseLock()
+        gazeModel = null
         MediaVM.cancelManualCheckIn()
-        capture.stopPreview()
+        capture?.stopPreview()
         mainWindow.flags = Qt.Window
         mainWindow.showNormal()
-        ExamVM.selectExam(0)
-        if (stackView.depth >= 2)
-            stackView.pop(stackView.get(1))
-        ExamVM.loadAvailableExams()
-        rulesChanged.open()
+        MediaVM.setVideoSink(null)
+        stackView.resetToCatalog()
+        captureLoader.active = false
+        ExamVM.setAdmissionToken("")
     }
-    Connections { target: ExamVM; function onExamUpdated() { mainWindow.returnToCatalog() } }
+    function restartEntry(page) {
+        resetEntry()
+        stackView.push(page, StackView.Immediate)
+    }
+    function returnToCatalog(changed = true) {
+        resetEntry()
+        mainWindow.uploadStatus = ""
+        mainWindow.faceDeviceId = mainWindow.deskDeviceId = ""
+        ExamVM.selectExam(0)
+        ExamVM.loadAvailableExams()
+        if (changed) rulesChanged.open()
+    }
+    Connections {
+        target: ExamVM
+        function onExamUpdated() { mainWindow.returnToCatalog() }
+        function onExamLoadFailed(message) { if (!session.active) mainWindow.releaseLock() }
+    }
     Connections { target: MediaVM; function onExamUpdated() { mainWindow.returnToCatalog() } }
     Dialog {
         id: rulesChanged
@@ -180,11 +199,20 @@ ApplicationWindow {
         standardButtons: Dialog.Ok
         Label { text: qsTr("Select the exam again to review the updated rules and schedule.") }
     }
-    StackView {
+    ExamEntryStack {
         id: stackView
         anchors.fill: parent
+        processes: ProcessVM
+        checksEnvironment: mainWindow.checksEnvironment
+        onBlocked: mainWindow.restartEntry(processCheckComponent)
+        onReady: function(retry) {
+            if (!mainWindow.prepareInput()) return
+            ExamVM.setDeskCameraReady(mainWindow.deskCameraLive)
+            if (retry) ExamVM.loadExam()
+            else stackView.push(examComponent)
+        }
         initialItem: LoginScreen {
-            onLoginSuccess: stackView.push(examSelectionComponent)
+            onLoginSuccess: stackView.openCatalog(examSelectionComponent)
         }
     }
 
@@ -192,10 +220,11 @@ ApplicationWindow {
         id: examSelectionComponent
         ExamSelectionScreen {
             onExamSelected: function(faceId, deskId) {
-                capture.faceId = faceId
-                capture.deskId = deskId
-                ProcessVM.setDeskCamera(deskId)
-                stackView.push(processCheckComponent)
+                mainWindow.faceDeviceId = faceId
+                mainWindow.deskDeviceId = deskId
+                ProcessVM.setCameraChecks(mainWindow.policy.faceCamera !== "Off", deskId)
+                ProcessVM.setTeacherOverrides(ExamVM.environmentOverrides)
+                stackView.push(mainWindow.checksEnvironment ? processCheckComponent : agreementComponent)
             }
         }
     }
@@ -213,39 +242,63 @@ ApplicationWindow {
         AgreementScreen {
             onAccepted: function(policyVersion) {
                 ExamVM.acceptConsent(policyVersion)
-                stackView.push(mediaCheckComponent)
+                captureLoader.active = mainWindow.policy.faceCamera !== "Off" || mainWindow.policy.recordScreen === true
+                if (mainWindow.policy.faceCamera === "Off") stackView.push(accountWaiting)
+                else stackView.push(mediaCheckComponent)
             }
         }
     }
 
     Component {
+        id: accountWaiting
+        Page {
+            id: waitingPage
+            property real remaining: Math.max(0, Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs())
+            Label {
+                anchors.centerIn: parent
+                text: waitingPage.remaining > 0 ? qsTr("Exam opens in %1 seconds").arg(Math.ceil(waitingPage.remaining / 1000)) : qsTr("Opening exam…")
+            }
+            Button {
+                anchors { horizontalCenter: parent.horizontalCenter; top: parent.verticalCenter; topMargin: 36 }
+                text: qsTr("Back to exams")
+                onClicked: mainWindow.returnToCatalog(false)
+            }
+            Timer {
+                interval: 500
+                running: waitingPage.StackView.status === StackView.Active
+                repeat: true
+                onTriggered: {
+                    waitingPage.remaining = Math.max(0, Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs())
+                    if (waitingPage.remaining <= 0) { stop(); stackView.requestStart() }
+                }
+            }
+        }
+    }
+    Component {
         id: mediaCheckComponent
         MediaCheckScreen {
-            id: verification
             preview: capture
-            property bool finalCheck: false
             onMediaCheckPassed: {
-                finalCheck = true
-                progressHint = qsTr("Checking your device before starting…")
-                ProcessVM.runFullScan()
-            }
-            Connections {
-                target: ProcessVM
-                function onScanCompleted() {
-                    if (!verification.finalCheck) return
-                    verification.finalCheck = false
-                    if (verification.StackView.status !== StackView.Active) return
-                    if (!ProcessVM.isEnvironmentSafe) { stackView.push(processCheckComponent); return }
-                    ExamVM.setDeskCameraReady(capture.deskReady)
-                    stackView.push(examComponent)
-                }
+                if (mainWindow.checksEnvironment)
+                    progressHint = qsTr("Checking your device before starting…")
+                stackView.requestStart()
             }
         }
     }
 
     Component {
         id: examComponent
-        ExamScreen { onExamFinished: mainWindow.closeAfterExam() }
+        ExamScreen {
+            onRepeatEntry: mainWindow.restartEntry(agreementComponent)
+            onReconnectRequested: {
+                // Once admitted, retry only the questions. A new start still needs a fresh scan.
+                if (ExamVM.retryingQuestions()) {
+                    if (mainWindow.prepareInput()) ExamVM.loadExam()
+                } else stackView.requestStart(true)
+            }
+            onExamFinished: mainWindow.closeAfterExam()
+            onReturnToExams: mainWindow.returnToCatalog(false)
+        }
     }
 
 }

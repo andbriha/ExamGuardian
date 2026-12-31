@@ -38,7 +38,11 @@ public class ExamsController : ControllerBase
     [Authorize(Roles = $"{SystemRoles.Examiner},{SystemRoles.Student}")]
     public async Task<IActionResult> GetAll()
     {
-        return Ok(await _examService.GetAvailableAsync(SessionAccess.UserId(User), User.IsInRole(SystemRoles.Student)));
+        var student = User.IsInRole(SystemRoles.Student);
+        var exams = await _examService.GetAvailableAsync(SessionAccess.UserId(User), student);
+        // Old clients start their hardware checks before the start request.
+        return Ok(student && Request.Headers["X-Proctoring-Version"] != "1"
+            ? exams.Where(e => !e.RequiresPolicyClient) : exams);
     }
 
     // Отримати конкретний іспит з питаннями

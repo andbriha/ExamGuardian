@@ -19,10 +19,10 @@ What is recorded depends on the rules the teacher sets for each exam. Students s
 
 | Data category | Collected when | Where it is stored | Notes |
 | --- | --- | --- | --- |
-| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used to compare the student's face during check-in and periodic frontal checks. Deleted on `DELETE /api/Students/{id}`, `DELETE /api/Students/{id}/photo` or account de-identification. |
-| **Face camera video and microphone audio** | Every proctored attempt | Video volume (`EXAM_VIDEO_PATH`) | Rotated MP4 clips (target 720p, 15 fps, 800 kbps). Live speech-to-text transcription is **off by default**. |
+| **Reference photograph (JPEG)** | Enrolled by the teacher before exam day | Shared image volume (`INFERENCE_IMAGES_PATH`) | Used for automatic photo check-in and, when enabled, periodic checks. Account-only and examiner-only entry do not require an enrolled photo. Deleted on `DELETE /api/Students/{id}`, `DELETE /api/Students/{id}/photo` or account de-identification. |
+| **Face camera video and microphone audio** | Camera enabled, sound only with microphone enabled | Video volume (`EXAM_VIDEO_PATH`) | Front video targets 720p at 15 fps. Recording sound and flagging speech are separate options. |
 | **Screen recording** | Only when **Record the screen** is enabled | Video volume (`screen/` subdirectory) | Optional. Disable screen capture when not needed to minimize privacy and storage footprint. |
-| **Desk camera video** | Only when **Allow paper and require a second camera** is enabled | Video volume (`desk/` subdirectory) | No second audio track. Used to verify permitted paper work. |
+| **Desk camera video** | Only when **Desk camera** is enabled | Video volume (`desk/` subdirectory) | No second audio track. Used to verify permitted paper work. |
 | **Live analysis evidence frames** | Only when an AI observation episode is emitted | Shared image volume | Saved per event ID so the teacher can inspect what triggered an alert. Previews are overwritten in place. |
 | **Question activity log** | When **Log question activity**, paper mode or `Balanced` mode is enabled | Video/timeline storage and PostgreSQL | Logs open question transitions, edit timestamps, audio playback requests and scratchpad open/close times. **Never logs typed answer text, scratchpad contents or raw keystrokes.** |
 | **Environment check alerts** | When a pre-exam or in-exam check detects a rule issue | PostgreSQL (`Violations`) | Stores only rule-relevant events (`source="client"`). **Full lists of all running programs are not saved to disk.** |
@@ -53,13 +53,15 @@ Legal Basis: [Explicit Consent (Art. 6(1)(a), Art. 9(2)(a) GDPR) with equivalent
               in-person alternative / Applicable Higher-Education Law]
 
 This exam uses ExamGuardian, hosted on [Institution Name]'s own servers.
-Before starting, the desktop app checks your camera, microphone and basic
-exam-environment rules, and compares your face with your enrolled student photo.
+Before starting, check the rules shown for your exam. Entry uses
+[account only / examiner review / automatic photo check with or without a spoken phrase].
 When you proceed, the server records the UTC timestamp and policy version of
 your consent.
 
 During this exam, the following streams are recorded:
-- Face camera and microphone: Yes (required)
+- Face camera [Off / Record only / Record and analyze]
+- Microphone [Off / Record only / Record and flag speech]
+- Periodic identity checks [Yes / No]
 - Screen recording: [Yes / No — match exam settings]
 - Second desk camera for paper work: [Yes / No — match exam settings]
 - Question activity timeline (without keystrokes or draft text): [Yes / No]

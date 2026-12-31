@@ -38,6 +38,8 @@ async def analyze_audio(
         session = await require_active_session(
             user_info, session_id, session_token, capture_seconds=relative_ts
         )
+        if session.get("proctoring", {}).get("microphone", "RecordAndFlagSpeech") != "RecordAndFlagSpeech":
+            raise HTTPException(403, "Analysis is disabled for this channel.")
         validate_relative_ts(relative_ts, session)
         async with audio_gate(user_info.get("id")):
             result = await run_in_threadpool(

@@ -29,7 +29,8 @@ def p95(samples):
     return round(sorted(samples)[math.ceil(0.95 * len(samples)) - 1], 1) if samples else None
 
 
-def monitor(stop, start, names):
+def monitor(stop, start, names, profile=None):
+    samples = []
     while not stop.is_set():
         stats = subprocess.check_output(
             ["docker", "stats", "--no-stream", "--format", "{{.MemUsage}} {{.CPUPerc}}", *names],
@@ -45,7 +46,10 @@ def monitor(stop, start, names):
             degraded=health["degraded"],
             **resources(),
         )
-        stop.wait(13)
+        if profile:
+            samples.append(server_sample(names))
+        stop.wait(6 if profile else 13)
+    return samples
 
 
 class Student:
@@ -158,14 +162,29 @@ def live_summary(students, seconds):
     )
 
 
-def run(minutes):
+def server_sample(names):
+    # Read Linux cgroup counters. The runner creates new containers for each profile.
+    # Count inbound bytes only so responses are not counted twice on the same host.
+    sample = {}
+    for role, container in zip(("ai", "api", "db"), names):
+        data = subprocess.check_output(["docker", "exec", container, "cat", "/sys/fs/cgroup/cpu.stat",
+                                       "/sys/fs/cgroup/memory.stat", "/proc/net/dev"], text=True, timeout=10)
+        counters = {row.split()[0]: int(row.split()[1]) for row in data.splitlines() if len(row.split()) == 2}
+        rx = sum(int(row.split()[1]) for row in data.splitlines() if row.strip().startswith("eth"))
+        sample[role] = (counters["usage_usec"], counters["anon"], rx)
+    return sample
+
+
+def run(minutes, profile=None):
     if not core.is_disposable_ai_contract_env() or not 1 <= minutes <= 15 or not __debug__:
         raise RuntimeError("Use the disposable classroom runner with assertions enabled")
     count = int(os.environ["EXAMGUARDIAN_TEST_STUDENTS"])
     names = [os.environ["EXAMGUARDIAN_TEST_" + key + "_CONTAINER"] for key in ("AI", "API", "DB")]
-    media = Replay()
+    if profile not in (None, "Light", "Standard", "Verified"):
+        raise ValueError("Unknown replay profile")
+    media = Replay() if profile != "Light" else None
     log(
-        "prepared", variants=len(media.clips), sizeMiB=round(sum(map(len, media.clips.values())) / 1048576, 1)
+        "prepared", profile=profile, sizeMiB=round(sum(map(len, media.clips.values())) / 1048576, 1) if media else 0
     )
     ExamFixture.setUpClass()
     fixture = ExamFixture()
@@ -174,9 +193,26 @@ def run(minutes):
     fixture.require_desk_camera = True
     fixture.setUp()
     keys = [uuid4().hex for _ in range(count)]
-    media.install_references(keys)
+    if profile:
+        from test_proctoring_contract import exam_body, login_session
+        body = exam_body(profile)
+        body["questions"] *= fixture.question_count
+        status, fixture.exam = core.request("/api/Exams", "POST", body, fixture.teacher)
+        assert status == 201, fixture.exam
+    if profile in (None, "Verified"):
+        media.install_references(keys)
+    streams = {"Light": (), "Standard": ("camera",), "Verified": ("camera", "screen")}.get(profile, STREAMS)
+    channels = {"Light": (), "Standard": ("frame",)}.get(profile, ("frame", "audio"))
+    if profile:
+        initial = server_sample(names)
+        wall = time.monotonic()
 
     def start(i):
+        if profile:
+            token = fixture.admission(i, jti=keys[i], sid=login_session(fixture.students[i][1]),
+                                      policy_version=1) if profile == "Verified" else ""
+            return checked(fixture.start(i, admissionToken=token, proctoringVersion=1, expectedPolicyVersion=1,
+                                         supportsAnswerRevisions=True, supportsRecordingOptions=True))
         return checked(
             fixture.start(
                 i,
@@ -196,14 +232,14 @@ def run(minutes):
             s.answers = {str(q["id"]): s.i % 2 for q in fixture.exam["questions"]}
         stop = threading.Event()
         begin = time.monotonic()
-        stats = pool.submit(monitor, stop, begin, names)
+        stats = pool.submit(monitor, stop, begin, names, profile)
         stack.callback(stop.set)
         log("started", students=count, minutes=minutes, delayed=sum(s.next_tick for s in students))
         tasks, pending = set(), {}
         for tick in range(minutes * 60):
             for s in students:
                 time.sleep(max(0, begin + tick + s.i / count - time.monotonic()))
-                for channel in ("frame", "audio"):
+                for channel in channels:
                     key = (s.i, channel)
                     if key in pending and pending[key].done():
                         pending.pop(key).result()
@@ -218,7 +254,7 @@ def run(minutes):
                 if tick % 10 == 0:
                     tasks.add(pool.submit(s.save, tick // 10 + 1))
                 if tick and tick % 60 == 0:
-                    for stream in STREAMS:
+                    for stream in streams:
                         tasks.add(pool.submit(s.upload, stream, tick // 60 - 1))
             for job in list(tasks):
                 if job.done():
@@ -234,10 +270,36 @@ def run(minutes):
         for job in [*tasks, *pending.values()]:
             job.result()
         live_summary(students, 60 * minutes)
-        jobs = [pool.submit(s.upload, stream, minutes - 1) for s in students for stream in STREAMS]
+        jobs = [pool.submit(s.upload, stream, minutes - 1) for s in students for stream in streams]
         for job in jobs:
             job.result()
         log("submitted", **resources())
+        if profile:
+            def finish(s):
+                if streams:
+                    result = checked(core.request(f"/api/video/{s.sid}/finalize", "POST",
+                                                  {stream: minutes for stream in streams}, s.token))
+                    assert result["status"] == "Delivered", result
+                detail = checked(core.request(f"/api/ExamSessions/{s.sid}", token=fixture.teacher))
+                assert detail["evidenceStatus"] == ("Delivered" if streams else "NotRequired")
+                assert detail["isFinished"] and detail["savedAnswers"] == s.answers
+                if profile != "Verified":
+                    assert not detail["identityChecksCount"] and not detail["lastAudioAt"]
+                return detail["identityChecksCount"]
+            checks = list(pool.map(finish, students))
+            stop.set()
+            samples = stats.result()
+            final = server_sample(names)
+            elapsed = time.monotonic() - wall
+            log("profile", name=profile, finished=len(checks), seconds=round(elapsed, 2),
+                matches=sum(checks), meanCores={k: round((v[0] - initial[k][0]) / 1e6 / elapsed, 3)
+                                                for k, v in final.items()},
+                peakAnonMiB=round(max(sum(c[1] for c in sample.values())
+                                      for sample in [initial, *samples, final]) / 1048576, 1),
+                incomingMiB=round(sum(v[2] - initial[k][2] for k, v in final.items()) / 1048576, 1),
+                clipMiB=round(sum(len(media.clip(s.i, minute, stream)) for s in students
+                                  for stream, minute in s.hashes) / 1048576, 1))
+            return
         quality, scores, identity = verify(students, minutes, fixture.teacher, pool)
         stop.set()
         stats.result()
@@ -245,4 +307,4 @@ def run(minutes):
 
 
 if __name__ == "__main__":
-    run(int(sys.argv[1]))
+    run(int(sys.argv[1]), (sys.argv[2] or None) if len(sys.argv) > 2 else None)

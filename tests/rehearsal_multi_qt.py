@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import contract_client as api
 from exam_fixture import ExamFixture
+from test_proctoring_contract import exam_body
 
 
 def decode_first_frame(container, video):
@@ -47,6 +48,60 @@ class Link(socketserver.BaseRequestHandler):
 @unittest.skipUnless(api.is_disposable_contract_env(), "Requires disposable contract API")
 class Rehearsal(ExamFixture):
     student_count = 2
+
+    def test_concurrent_profiles(self):
+        # Fixture admissions emulate the result of a completed identity check, bound
+        # to the actual Qt login. No production signing key or device is involved.
+        profiles = ["Light", "Standard", "Verified"]
+        port = os.environ["EXAMGUARDIAN_TEST_TLS_PORT"]
+        cases = []
+        with ExitStack() as stack:
+            pool = stack.enter_context(ThreadPoolExecutor(len(profiles)))
+            for index, profile in enumerate(profiles):
+                if index >= len(self.students):
+                    extra = ExamFixture()
+                    extra.teacher = self.teacher
+                    extra.student_count = 1
+                    extra.setUp()
+                    self.students.extend(extra.students)
+                student, _, login, password = self.students[index]
+                code, exam = api.request("/api/Exams", "POST", exam_body(profile), self.teacher)
+                self.assertEqual(code, 201, exam)
+                answers = {str(exam["questions"][0]["id"]): 0}
+                env = dict(os.environ, EXAMGUARDIAN_TEST_MODE="profiles",
+                           EXAMGUARDIAN_URL=f"https://127.0.0.1:{port}",
+                           EXAMGUARDIAN_TEST_STUDENT_LOGIN=login, EXAMGUARDIAN_TEST_STUDENT_PASSWORD=password,
+                           EXAMGUARDIAN_TEST_EXAM_ID=str(exam["id"]), EXAMGUARDIAN_TEST_ANSWERS=json.dumps(answers),
+                           QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+                proc = stack.enter_context(subprocess.Popen([env["EXAMGUARDIAN_REHEARSAL_CLIENT"], "--rehearsal"],
+                    env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+                stack.callback(lambda p=proc: p.kill() if p.poll() is None else None)
+                if profile == "Verified":
+                    msg = pool.submit(proc.stdout.readline).result(timeout=30).strip()
+                    self.assertTrue(msg.startswith("login "), "Expected login confirmation")
+                    proc.stdin.write(self.admission(index, exam["id"], sid=msg[6:], policy_version=1) + "\n")
+                    proc.stdin.flush()
+                cases.append((profile, student, answers, proc))
+            for _, _, _, proc in cases:
+                self.assertEqual(pool.submit(proc.stdout.readline).result(timeout=30).strip(), "ready")
+            for _, _, _, proc in cases:
+                proc.stdin.write("edit\n")
+                proc.stdin.flush()
+            for profile, student, answers, proc in cases:
+                output, _ = proc.communicate(timeout=45)
+                self.assertEqual(proc.returncode, 0, (profile, output))
+                status, rows = api.request(f"/api/ExamSessions/by-student/{student}", token=self.teacher)
+                self.assertEqual(status, 200)
+                attempt, = rows
+                self.assertEqual(attempt["savedAnswers"], answers)
+                self.assertEqual(attempt["score"], 100)
+                self.assertEqual(attempt["evidenceStatus"], "NotRequired" if profile == "Light" else "Delivered")
+                self.assertEqual(attempt["proctoring"]["profile"], profile)
+                for stream in ("camera", "screen", "desk"):
+                    status, clips = api.request(f"/api/video/{attempt['id']}/chunks?stream={stream}", token=self.teacher)
+                    expected = stream == "camera" and profile != "Light" or stream == "screen" and profile == "Verified"
+                    self.assertEqual(status, 200)
+                    self.assertEqual(bool(clips), expected, (profile, stream))
 
     def test_individual_disconnect(self):
         container = os.environ["EXAMGUARDIAN_TEST_API_CONTAINER"]

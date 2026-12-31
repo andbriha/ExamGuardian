@@ -23,7 +23,8 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (attempt is null) return new(RecordingOutcome.Forbidden);
         if (attempt.EvidenceStatus == "Expired")
             return new(RecordingOutcome.Invalid, new { message = "Evidence retention period has expired." });
-        if ((stream == "desk" && !attempt.RequiresDeskCamera()) || (stream == "screen" && !attempt.RecordsScreen()))
+        var plan = attempt.Proctoring();
+        if (!plan.Records(stream))
             return new(RecordingOutcome.Forbidden);
         var elapsed = Math.Max(0, ((attempt.EndTime ?? DateTime.UtcNow) - attempt.StartTime).TotalSeconds);
         var maxChunkIndex = Math.Min(2048, (int)Math.Ceiling(elapsed / 5.0) + 12);
@@ -42,9 +43,9 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
             var hash = await RecordingStorage.StageChunkAsync(file, temporary, ct);
             if (hash is null) return new(RecordingOutcome.Invalid, new { message = "Expected an MP4 container." });
             double? actualDuration;
-            try { actualDuration = await inspector.DurationAsync(temporary, ct); }
+            try { actualDuration = await inspector.DurationAsync(temporary, ct, allowAudio: stream == "camera" && plan.Microphone != "Off"); }
             catch (System.ComponentModel.Win32Exception) { return new(RecordingOutcome.InspectorUnavailable, new { message = "Video validation is not configured." }); }
-            if (actualDuration is null) return new(RecordingOutcome.Invalid, new { message = "The file has no readable video track." });
+            if (actualDuration is null) return new(RecordingOutcome.Invalid, new { message = "The recording is unreadable or includes an unexpected audio track." });
             if (durationSeconds is not null && Math.Abs(durationSeconds.Value - actualDuration.Value) > 1) return new(RecordingOutcome.Invalid, new { message = "Duration does not match the video." });
 
             await using var transaction = await db.Database.BeginTransactionAsync();
@@ -75,8 +76,8 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
                 }
                 await db.SaveChangesAsync();
             }
-            if (stream is "camera" or "desk")
-                RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream, attempt.RequiresDeskCamera());
+            if (plan.Analyzes(stream))
+                RecordingReview.Queue(sessionId, chunkIndex, actualDuration.Value, stream, plan.AnalyzeFace && plan.AnalyzeDesk);
             await transaction.CommitAsync();
             return new(RecordingOutcome.Saved, new { status = "saved", sessionId, chunkIndex, stream, sha256 = hash, sizeBytes = file.Length });
         }
@@ -95,15 +96,17 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
         if (!await access.CanCommandAsync(user, sessionId, token, evidence: true)) return new(RecordingOutcome.Forbidden);
         var session = await db.Sessions.FindAsync(sessionId);
         if (session is null || !session.IsFinished) return new(RecordingOutcome.Conflict, new { message = "Submit answers before finalizing evidence." });
-        if (!session.RecordsScreen())
-        {
-            if (manifest.GetValueOrDefault("screen") != 0) return new(RecordingOutcome.Invalid);
-            manifest.Remove("screen");
-        }
-        else if (!manifest.ContainsKey("screen")) return new(RecordingOutcome.Invalid);
-        var requiresDesk = session.RequiresDeskCamera();
-        if (requiresDesk) manifest.TryAdd("desk", 0);
-        else if (manifest.ContainsKey("desk")) return new(RecordingOutcome.Invalid);
+        var plan = session.Proctoring();
+        if (!plan.HasMedia)
+            return manifest.Count == 0 && session.EvidenceStatus == "NotRequired"
+                ? new(RecordingOutcome.Saved, new { status = session.EvidenceStatus, sessionId })
+                : new(RecordingOutcome.Invalid);
+        // Older clients included a zero count for a disabled screen.
+        if (!plan.RecordScreen && manifest.GetValueOrDefault("screen") == 0) manifest.Remove("screen");
+        if (manifest.Keys.Any(stream => !plan.Records(stream)) ||
+            (plan.Camera && !manifest.ContainsKey("camera")) || (plan.RecordScreen && !manifest.ContainsKey("screen")))
+            return new(RecordingOutcome.Invalid);
+        if (plan.Desk) manifest.TryAdd("desk", 0);
         // An earlier client can reconnect after a resumed attempt has already delivered
         // more clips. A stale manifest must never erase the higher known stream counts.
         if (session.EvidenceManifestJson is { } previous)
@@ -113,10 +116,7 @@ public sealed class RecordingService(AppDbContext db, SessionAccess access, Reco
                 manifest[stream] = Math.Max(manifest[stream], known.GetValueOrDefault(stream));
         }
         var complete = RecordingCoverage.IsComplete(storage, session, manifest);
-        var counts = new Dictionary<string, int> { ["camera"] = manifest["camera"] };
-        if (manifest.TryGetValue("screen", out var screenCount)) counts["screen"] = screenCount;
-        if (requiresDesk) counts["desk"] = manifest["desk"];
-        var normalized = JsonSerializer.Serialize(counts);
+        var normalized = JsonSerializer.Serialize(new SortedDictionary<string, int>(manifest, StringComparer.Ordinal));
         var status = complete ? "Delivered" : "Partial";
         if (session.IsFinalizedVerdict)
         {

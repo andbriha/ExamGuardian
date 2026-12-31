@@ -78,6 +78,8 @@ async def analyze_frame(
         session = await require_active_session(
             user_info, session_id, session_token, capture_seconds=relative_ts
         )
+        if session.get("proctoring", {}).get("faceCamera", "RecordAndAnalyze") != "RecordAndAnalyze":
+            raise HTTPException(403, "Analysis is disabled for this channel.")
         validate_relative_ts(relative_ts, session)
         # Give the other half of a staggered class its first turn before a
         # repeat frame, even while the recent-student count is still growing.

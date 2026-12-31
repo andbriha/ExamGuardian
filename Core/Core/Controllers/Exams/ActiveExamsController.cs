@@ -3,6 +3,7 @@ using BusinessLogicLayer.Services.Exams;
 using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
 using Core.Services.Recordings;
+using Core.Services.Sessions;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,8 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Core.Controllers.Exams;
 
 [ApiController, Route("api/Exams"), Authorize(Roles = SystemRoles.Examiner)]
-public sealed class ActiveExamsController(AppDbContext db, Core.Services.Sessions.LobbyPresence lobby,
-    RecordingChecklistService checklist) : ControllerBase
+public sealed class ActiveExamsController(AppDbContext db, LobbyPresence lobby,
+    RecordingChecklistService checklist, AttemptPolicyCache policies) : ControllerBase
 {
     [HttpGet("active-summary")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -60,7 +61,8 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
             .Select(s => new
             {
                 s.CorrectiveGlassesAllowed, s.Id, s.ExamId, s.StudentId, StudentName = s.Student.FullName,
-                s.StartTime, s.EndTime, s.DeadlineUtc,
+                s.StartTime, s.EndTime, s.DeadlineUtc, s.AnswerRevision,
+                SavedCount = BusinessLogicLayer.Services.Sessions.QuestionJournal.SavedCount(s.AnswerReceiptsJson),
                 LateAnswerCount = BusinessLogicLayer.Services.Sessions.LateAnswerReview.PendingCount(s.LateAnswersJson),
                 s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt,
                 s.LastIdentityVerifiedAt, s.IdentityChecksCount, s.EvidenceStatus,
@@ -76,7 +78,8 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                     (v.ReviewDecision == "Pending" || v.ReviewDecision == "LegacyReviewed" || v.ReviewDecision == "InsufficientEvidence")),
                 ConfirmedObservationCount = s.Violations.Count(v => v.ReviewDecision == "Confirmed")
             }).ToListAsync(cancellationToken);
-        return Ok(attempts.Select(a =>
+        var plans = await policies.ForRosterAsync(db, attempts.Select(a => (a.Id, a.StudentId)), cancellationToken);
+        return Ok(attempts.Where(a => plans.ContainsKey(a.Id)).Select(a =>
         {
             var concurrent = a.LastOutageStartedAt is DateTime start
                 ? attempts.Where(other => other.StudentId != a.StudentId &&
@@ -85,14 +88,14 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                       other.LastSeenAt is DateTime ols && Math.Abs((ols - start).TotalSeconds) <= 60)))
                     .Select(other => other.StudentId).Distinct().Count()
                 : 0;
+            var plan = plans[a.Id];
             return new
             {
-                recordingChecks = a.IsFinished && a.EvidenceStatus != "Expired" &&
-                    a.IntegrityVerdict is not ("Accepted" or "Rejected" or "Retake")
-                    ? checklist.ForRoster(a.Id, a.EvidenceRevision, a.StartTime, a.IntegrityHistoryJson, a.EvidenceManifestJson)
-                    : null,
+                proctoring = plan,
+                recordingChecks = checklist.ForRoster(a.Id, a.EvidenceRevision, a.StartTime, a.IntegrityHistoryJson,
+                    a.EvidenceManifestJson, plan, a.IsFinished, a.EvidenceStatus, a.IntegrityVerdict),
                 a.CorrectiveGlassesAllowed, a.Id, a.ExamId, a.StudentId, a.StudentName,
-                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount,
+                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount, a.AnswerRevision, a.SavedCount,
                 a.IsFinished, a.Status, a.IntegrityVerdict, a.AcceptedWithGap, a.IdentityVerificationSkipped,
                 a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt,
                 a.LastIdentityVerifiedAt, a.IdentityChecksCount, a.EvidenceStatus,

@@ -55,6 +55,8 @@ public class ExamSession
         root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("DisconnectPolicy", out var value)
             ? value.GetString() ?? "Strict" : "Balanced";
 
+    public ProctoringPolicy Proctoring() => ProctoringPolicy.FromSnapshot(ExamSnapshotJson);
+    public bool HasCompleteEvidence() => EvidenceStatus is "Delivered" or "NotRequired";
     public bool RecordsQuestionActivity() => Flag("RecordQuestionActivity", false);
     public string? QuestionScoresJson { get; set; }
     public bool RequiresDeskCamera() => Flag("RequireDeskCamera", false);

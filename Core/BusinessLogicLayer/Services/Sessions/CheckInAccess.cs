@@ -14,6 +14,7 @@ public static class CheckInAccess
     // A later automatic re-entry must not hide an earlier manual decision in reports.
     public static string? MethodForReport(string? admission, string[] previous)
     {
+        if (admission?.StartsWith("account_", StringComparison.Ordinal) == true) return "AccountOnly";
         if (admission?.StartsWith("dev_", StringComparison.Ordinal) == true) return "Development";
         if (admission?.StartsWith("manual_", StringComparison.Ordinal) == true ||
             previous.Any(id => id.StartsWith("manual_", StringComparison.Ordinal))) return "ManualExaminerReview";
