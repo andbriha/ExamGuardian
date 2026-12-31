@@ -26,6 +26,9 @@ Dialog {
     property var environmentOverrides: []
     property var mediaDevicesOverride: null
     property string simulatedLighting: ""
+    property bool checkMic: true
+    property bool checkCamera: true
+    property bool checkEnvironment: true
     property bool checkScreen: false
     property bool needsDesk: false
     property bool deskReady: false
@@ -67,7 +70,7 @@ Dialog {
     }
     readonly property bool micReady: probe?.microphoneReady === true
     readonly property bool envReady: scanFinishedOnce && !ProcessVM.scanning && ProcessVM.isEnvironmentSafe
-    readonly property bool allReady: envReady && cameraReady && micReady && screenReady && (!needsDesk || deskReady) && !connectionBusy && connectionOk
+    readonly property bool allReady: (!checkEnvironment || envReady) && (!checkCamera || cameraReady) && (!checkMic || micReady) && screenReady && (!needsDesk || deskReady) && !connectionBusy && connectionOk
 
     function lightingAdvice(code) {
         switch (code) {
@@ -82,18 +85,18 @@ Dialog {
     function runAllChecks() {
         ProcessVM.setTeacherOverrides(dialog.environmentOverrides || [])
         scanFinishedOnce = false
-        ProcessVM.runFullScan()
+        if (checkEnvironment) ProcessVM.runFullScan()
         connectionBusy = true
         connectionOk = false
         connectionMessage = qsTr("Testing authenticated upload to exam server…")
-        if (!mediaDevicesOverride) probe.start(checkScreen)
+        if (!mediaDevicesOverride) probe.start(checkScreen, checkMic)
         ExamVM.runConnectionPreflight()
         if (simulatedLighting !== "") lightingQuality = simulatedLighting
     }
 
     onSimulatedLightingChanged: if (simulatedLighting !== "") lightingQuality = simulatedLighting
     onAboutToShow: {
-        previewActive = simulatedLighting === ""
+        previewActive = checkCamera && simulatedLighting === ""
         lightingQuality = simulatedLighting !== "" ? simulatedLighting : "waiting"
         runAllChecks()
     }
@@ -213,7 +216,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: "#475569"
-            text: qsTr("Camera, microphone and optional screen checks stay on this computer. Only test data is sent to measure upload speed. This does not start an attempt.")
+            text: qsTr("Device checks stay on this computer. Only test data is sent to measure upload speed. This does not start an attempt.")
         }
         RowLayout {
             Layout.fillWidth: true
@@ -226,9 +229,10 @@ Dialog {
                 spacing: 8
 
                 CheckCard {
+                    visible: dialog.checkEnvironment
                     objectName: "envCheckCard"
                     iconName: "shield"
-                    heading: qsTr("1. Computer environment & displays")
+                    heading: qsTr("Computer environment & displays")
                     state: (!dialog.scanFinishedOnce || ProcessVM.scanning) ? "busy" : (dialog.envReady ? "ok" : "warn")
                     detail: {
                         if (!dialog.scanFinishedOnce || ProcessVM.scanning)
@@ -243,9 +247,10 @@ Dialog {
                 }
 
                 CheckCard {
+                    visible: dialog.checkCamera
                     objectName: "cameraCheckCard"
                     iconName: "camera"
-                    heading: qsTr("2. Face camera & lighting")
+                    heading: qsTr("Face camera & lighting")
                     state: {
                         if (dialog.primaryVideoIndex < 0 || dialog.cameraBlocked) return "warn"
                         if (!dialog.cameraLive) return "busy"
@@ -261,9 +266,10 @@ Dialog {
                 }
 
                 CheckCard {
+                    visible: dialog.checkMic
                     objectName: "micCheckCard"
                     iconName: "process"
-                    heading: qsTr("3. Microphone")
+                    heading: qsTr("Microphone")
                     state: dialog.micReady ? "ok" : "warn"
                     detail: dialog.probe?.microphoneError
                         ? qsTr("Cannot open microphone. Check the default input and microphone permissions.")
@@ -271,6 +277,7 @@ Dialog {
                         : qsTr("Say a few words. If the level stays low, check mute and permissions.")
                 }
                 ProgressBar {
+                    visible: dialog.checkMic
                     Layout.fillWidth: true
                     value: Math.min(1, (dialog.probe?.peakLevel || 0) * 3)
                     Accessible.name: qsTr("Microphone input level")
@@ -287,7 +294,7 @@ Dialog {
                 CheckCard {
                     objectName: "networkCheckCard"
                     iconName: "server"
-                    heading: qsTr("4. Exam server connection")
+                    heading: qsTr("Exam server connection")
                     state: dialog.connectionBusy ? "busy" : (dialog.connectionOk ? "ok" : "warn")
                     detail: dialog.connectionMessage
                 }
@@ -295,6 +302,7 @@ Dialog {
 
             Rectangle {
                 Layout.fillHeight: true
+                visible: dialog.checkCamera
                 Layout.preferredWidth: 2
                 Layout.fillWidth: true
                 radius: 12

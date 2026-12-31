@@ -99,7 +99,7 @@ Page {
                     Repeater {
                         model: [
                             { symbol: "server", label: qsTr("Use the server address and credentials from your school.") },
-                            { symbol: "camera", label: qsTr("Check your camera and microphone. Paper exams need a second camera.") },
+                            { symbol: "camera", label: qsTr("Select an exam to see which devices it requires.") },
                             { symbol: "clock", label: qsTr("Allow time for the checks before your exam starts.") }
                         ]
                         RowLayout {
@@ -249,9 +249,7 @@ Page {
             Label {
                 width: availableWidth
                 wrapMode: Text.Wrap
-                text: "<b>1. Environment Checks:</b> Running apps, virtual machines, displays and cameras are checked locally against exam rules. No full software list is uploaded.<br>" +
-                      "<b>2. Blocking:</b> System keys Alt+Tab and Win will be disabled.<br>" +
-                      "<b>3. Monitoring:</b> Camera and microphone monitoring will be active. Screen recording depends on the exam settings. Video may remain on this PC until delivery is confirmed."
+                text: qsTr("Sign in to see your exams. Each exam lists its device requirements, recording settings and access rules. Review them before starting. Your teacher reviews any observations.")
             }
         }
     }

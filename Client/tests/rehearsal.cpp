@@ -303,6 +303,7 @@ int rehearse(QGuiApplication &app) {
     QCoreApplication::setApplicationName("Rehearsal-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
     if (qEnvironmentVariable("EXAMGUARDIAN_TEST_MODE") == "real_media")
         return rehearseRealMedia(app, examId, login, answers);
+    const bool profiles = qEnvironmentVariable("EXAMGUARDIAN_TEST_MODE") == "profiles";
     ExamViewModel vm;
     CoreApiClient media;
     const bool outage = qEnvironmentVariableIsSet("EXAMGUARDIAN_TEST_OFFLINE");
@@ -317,6 +318,7 @@ int rehearse(QGuiApplication &app) {
     bool paused = false;
     int clips = 0;
     bool recording = false;
+    bool camera = true, screen = true;
     std::function<void()> recordPair;
     recordPair = [&] {
         if (submitted || recording) return;
@@ -334,7 +336,7 @@ int rehearse(QGuiApplication &app) {
             });
         };
         record("camera", id + index, [&, record, id, index] {
-            record("screen", id + index + 120, [&] {
+            auto afterClips = [&] {
                 recording = false;
                 if (!encoded) event("encoded");
                 encoded = true;
@@ -346,7 +348,9 @@ int rehearse(QGuiApplication &app) {
                     }
                     recordPair();
                 });
-            });
+            };
+            if (screen) record("screen", id + index + 120, afterClips);
+            else afterClips();
         });
     };
     auto fail = [&](const QString &why) { qWarning() << why; app.exit(1); };
@@ -358,7 +362,7 @@ int rehearse(QGuiApplication &app) {
             }
             return;
         }
-        if (!submitted && !recording && clips >= 2 && recordedUntil >= vm.elapsedSeconds() && saved && encoded && (!outage || failed) && vm.durationSeconds() > 3850) {
+        if (!submitted && !recording && clips >= 2 && recordedUntil >= vm.elapsedSeconds() && saved && encoded && (!outage || failed) && (profiles || vm.durationSeconds() > 3850)) {
             submitted = true;
             vm.submitAnswers(answers);
         }
@@ -367,10 +371,17 @@ int rehearse(QGuiApplication &app) {
     QObject::connect(&vm, &ExamViewModel::examLoadFailed, &app, fail);
     QObject::connect(&vm, &ExamViewModel::authTokenChanged, &media, &CoreApiClient::setAuthToken);
     QObject::connect(&vm, &ExamViewModel::attemptReady, &media, &CoreApiClient::setAttemptTokens);
-    QObject::connect(&vm, &ExamViewModel::loginSucceeded, &app, [&] {
+    QObject::connect(&vm, &ExamViewModel::catalogLoadFailed, &app, fail);
+    QObject::connect(&vm, &ExamViewModel::loginSucceeded, &vm, &ExamViewModel::loadAvailableExams);
+    QObject::connect(&vm, &ExamViewModel::catalogLoaded, &app, [&] {
         vm.selectExam(examId);
+        if (vm.selectedExam().isEmpty()) return fail("Missing exam in catalog");
         vm.acceptConsent("2026-12-v2");
-        vm.setAdmissionToken(qEnvironmentVariable("EXAMGUARDIAN_TEST_ADMISSION"));
+        if (profiles && vm.selectedExam()["proctoring"].toMap()["checkIn"] == "VerifiedProfile") {
+            const auto payload = QByteArray::fromBase64(vm.authToken().split('.').value(1).toUtf8(), QByteArray::Base64UrlEncoding);
+            event("login " + QJsonDocument::fromJson(payload).object()["sid"].toString());
+            vm.setAdmissionToken(QTextStream(stdin).readLine());
+        } else if (!profiles) vm.setAdmissionToken(qEnvironmentVariable("EXAMGUARDIAN_TEST_ADMISSION"));
         vm.runConnectionPreflight();
     });
     QObject::connect(&vm, &ExamViewModel::preflightFinished, &app, [&](bool ok, int, const QString &message) {
@@ -378,6 +389,11 @@ int rehearse(QGuiApplication &app) {
         vm.loadExam();
     });
     QObject::connect(&vm, &ExamViewModel::examLoaded, &app, [&] {
+        if (profiles) {
+            if (vm.capturePlan() != vm.selectedExam()["proctoring"].toMap()) return fail("Capture plan changed");
+            camera = vm.capturePlan()["faceCamera"] != "Off";
+            screen = vm.capturePlan()["recordScreen"].toBool();
+        }
         auto initial = answers;
         initial[initial.firstKey()] = expiredTimerMode ? 2 : 1 - initial.first().toInt();
         vm.saveAnswers(initial);
@@ -442,7 +458,14 @@ int rehearse(QGuiApplication &app) {
         edited = true;
         vm.saveAnswers(answers);
         heartbeat.start(1000);
-        recordPair();
+        if (camera) recordPair();
+        else {
+            QTimer::singleShot(4000, &app, [&] {
+                if (!saved || screen) return fail("Light did not save or required a screen");
+                submitted = true;
+                vm.submitAnswers(answers);
+            });
+        }
     });
     QObject::connect(&vm, &ExamViewModel::submitFinished, &app, [&](bool ok, const QString &why) {
         if (expiredTimerMode && !resumed) {
@@ -452,7 +475,8 @@ int rehearse(QGuiApplication &app) {
         }
         if (!ok) return fail(why);
         heartbeat.stop();
-        media.finalizeEvidence(vm.sessionId(), clips, clips);
+        if (!camera) { event("NotRequired"); app.exit(0); return; }
+        media.finalizeEvidence(vm.sessionId(), clips, screen ? clips : 0);
     });
     QObject::connect(&media, &CoreApiClient::evidenceFinalized, &app, [&](const QString &status) {
         event(status);

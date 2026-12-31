@@ -39,7 +39,10 @@ type View = 'screen' | 'gaze' | 'desk' | 'camera';
 export class RecordingContext implements OnChanges, OnDestroy {
   @Input({required:true}) player!: EvidencePlayer;
   @Input() sessionId?: number;
+  @Input() camera = true;
+  @Input() analyzeDesk = true;
   @Input() screen = true;
+  get mediaEnabled() { return this.camera || this.screen; }
   @Input() gaze = false;
   @Input() desk = false;
   @Input() preferredView?: 'camera' | 'desk';
@@ -126,6 +129,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
   readonly labels = activityLabels;
 
   private initialView(): View {
+    if (!this.camera) return 'camera';
     if (!this.observation && this.preferredView === 'camera') return 'camera';
     if (this.observation === 'cell_phone') return this.desk ? 'desk' : 'camera';
     if (this.observation && ['face_missing', 'identity_uncertain', 'multiple_faces', 'extra_person',
@@ -179,7 +183,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
       this.samples = this.positions = [];
       this.summarize();
     }
-    const sourcesChanged = changes['sessionId'] || changes['screen'] || changes['desk'] ||
+    const sourcesChanged = changes['camera'] || changes['sessionId'] || changes['screen'] || changes['desk'] ||
       changes['gaze'] || changes['expired'] || changes['logging'];
     if (sourcesChanged || changes['live']) {
       clearInterval(this.poll);
@@ -187,7 +191,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
       this.request?.unsubscribe();
       this.loading = false;
       this.listError = '';
-      if (this.sessionId && !this.expired) {
+      if (this.sessionId && this.camera && !this.expired) {
         this.loadMedia();
         if (this.live) this.poll = setInterval(() => {
           if (this.mediaRequest?.closed) this.loadMedia();
@@ -210,7 +214,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
 
   private loadMedia() {
     const id = this.sessionId;
-    if (!id || this.expired) return;
+    if (!id || !this.camera || this.expired) return;
     const clips = (view: 'desk' | 'screen', enabled: boolean) => enabled
       ? this.api.getVideoChunks(id, view).pipe(catchError(() => of(null))) : of([]);
     this.mediaRequest = forkJoin({desk: clips('desk', this.desk), screen: clips('screen', this.screen)})
@@ -305,13 +309,14 @@ export class RecordingContext implements OnChanges, OnDestroy {
   get playing() { return this.player.inGap ? this.companionPlaying : this.player.isPlaying; }
 
   seek(target: {time: number; play: boolean; view?: TrackView; keepObservation?: boolean}) {
+    if (!this.mediaEnabled) return;
     if (!target.keepObservation) this.navigated.emit();
     if (!target.view && !findEvidenceChunk(this.player.chunks, target.time)
         && !findEvidenceChunk(this.chunks, target.time)) {
       if (findEvidenceChunk(this.deskClips, target.time)) this.select('desk');
       else if (findEvidenceChunk(this.screenClips, target.time)) this.select('screen');
     }
-    if (target.view && target.view !== 'camera' && target.view !== this.view) this.select(target.view);
+    if (this.camera && target.view && target.view !== 'camera' && target.view !== this.view) this.select(target.view);
     this.jump(target, target.play);
   }
 
@@ -417,6 +422,7 @@ export class RecordingContext implements OnChanges, OnDestroy {
   showMore() { this.activityLimit += 40; }
 
   jump(row: {time: number}, play = true) {
+    if (!this.mediaEnabled) return;
     const covered = this.player.seekToEvent(row.time, play);
     this.companionPlaying = !covered && play;
     this.sync();

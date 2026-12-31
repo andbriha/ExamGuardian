@@ -44,6 +44,6 @@ def check_presence(row, frame, identity, liveness, exam_open):
         db.execute("UPDATE challenges SET motion=?, used=? WHERE id=?",
                    (json.dumps(state), int(exam_open), row["id"]))
         if exam_open:
-            token = issue_admission(row["student"], row["exam"], row["id"], time.time())
+            token = issue_admission(row["student"], row["exam"], row["id"], time.time(), row)
             return {"verified": True, "stage": "ok", "reason": "Passed", "admission_token": token}
     return {"verified": False, "stage": "lobby", "reason": "waiting"}

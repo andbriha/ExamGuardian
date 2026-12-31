@@ -178,5 +178,5 @@ def _commit(challenge_id, task, frame_hash, previous_motion, state, complete, re
             )
             return {**response, "stage": "lobby", "reason": "waiting", "next_task": "lobby"}
         db.execute("UPDATE challenges SET used=1,audio_buffer=NULL WHERE id=? AND used=0", (challenge_id,))
-    admission = issue_admission(row["student"], row["exam"], challenge_id, now)
+    admission = issue_admission(row["student"], row["exam"], challenge_id, now, row)
     return {**response, "verified": True, "stage": "ok", "reason": "Passed", "admission_token": admission}

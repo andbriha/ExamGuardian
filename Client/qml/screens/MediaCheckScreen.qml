@@ -22,6 +22,24 @@ Page {
     // 9: Local desk preview and framing check for paper exams only
     // 10: Manual examiner check-in prompt and live capture
     // 11: Waiting for examiner check-in decision (or scheduled open after approval)
+    readonly property var plan: ExamVM.selectedExam.proctoring || ({})
+    readonly property bool accountOnly: plan.checkIn === "AccountOnly"
+    readonly property bool directManual: plan.checkIn === "ManualOnly" ||
+        (ExamVM.selectedExam.hasReferencePhoto === false && plan.manualFallback === true)
+    function proceedAfterPreview() {
+        if (accountOnly) {
+            updateCountdown()
+            step = remaining > 0 ? 7 : 5
+            progressHint = qsTr("Camera ready. Account sign-in confirmed.")
+            if (step === 5) autoProceedTimer.start()
+        } else if (directManual) {
+            step = 6
+            errorMessage = qsTr("Your examiner can check you in using two live photos.")
+            manualFallbackAvailable = true
+        } else {
+            MediaVM.startVerificationSession(plan.verifySpeech !== false)
+        }
+    }
     property int failedAttempts: 0
     property bool manualFallbackAvailable: false
     property int manualRequestId: 0
@@ -74,7 +92,7 @@ Page {
         if (usesGaze) {
             mainWindow.showFullScreen()
             calibration.active = true
-        } else MediaVM.startVerificationSession()
+        } else mediaPage.proceedAfterPreview()
     }
     function checkLighting() {
         if (usesGaze) {
@@ -92,13 +110,18 @@ Page {
             mediaPage.previousLight = reading
             if (mediaPage.stableFrames < 3) return
             mediaPage.light = reading
-            if (reading === "ready") mediaPage.checkLighting()
+            // Account-only exams use a local preview. The student confirms framing.
+            if (reading === "ready" && !mediaPage.accountOnly) mediaPage.checkLighting()
         }
     }
 
     property double remaining: 0
     function updateCountdown() {
         remaining = Math.max(0, Math.ceil((Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs()) / 1000))
+        if (accountOnly && step === 7 && remaining <= 0) {
+            step = 5
+            autoProceedTimer.start()
+        }
     }
     Timer { running: step === 7 || (step === 11 && manualApprovedWaiting); interval: 1000; repeat: true; onTriggered: mediaPage.updateCountdown() }
     property string audioStatus: "Microphone: waiting"
@@ -119,7 +142,14 @@ Page {
         running: false
         onTriggered: {
             if (mediaPage.StackView.view && mediaPage.StackView.status !== StackView.Active) return
-            if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
+            if (mediaPage.accountOnly && MediaVM.lightingStatus() === "waiting") {
+                mediaPage.step = 8
+                mediaPage.light = "waiting"
+                mediaPage.overrideLight = false
+                mediaPage.cameraTimeout = true
+                return
+            }
+            if (ExamVM.selectedExam.requireDeskCamera && !preview?.deskReady) {
                 step = 6
                 errorMessage = qsTr("No live desk video. Reconnect both checked cameras before continuing.")
                 progressHint = ""
@@ -150,7 +180,7 @@ Page {
             errorMessage = message
             progressHint = ""
             failedAttempts++
-            if (failedAttempts >= 2 || isServiceUnavailable(message))
+            if (plan.manualFallback !== false && (failedAttempts >= 2 || isServiceUnavailable(message)))
                 manualFallbackAvailable = true
         }
         function onManualCheckInPrepared(requestId, promptText, code) {
@@ -244,7 +274,7 @@ Page {
 
     Component.onCompleted: {
         const camName = preview.startPreview(videoOutput)
-        if (MediaVM.isVirtualCamera(camName) && ExamVM.environmentOverrides.indexOf("camera") < 0) {
+        if (plan.checkEnvironment !== false && MediaVM.isVirtualCamera(camName) && ExamVM.environmentOverrides.indexOf("camera") < 0) {
             step = 1
         } else {
             MediaVM.setVideoSink(videoOutput.videoSink)
@@ -263,7 +293,7 @@ Page {
                 mainWindow.gazeModel = model
                 calibration.active = false
                 mainWindow.showNormal()
-                MediaVM.startVerificationSession()
+                mediaPage.proceedAfterPreview()
             }
         }
     }
@@ -285,7 +315,7 @@ Page {
         width: Math.min(640, parent.width - 40)
         spacing: 15
 
-        StageHeading { step: 4; title: mediaPage.step === 8 ? "Camera lighting" : mediaPage.step === 7 ? qsTr("Waiting room") : (mediaPage.step === 10 || mediaPage.step === 11) ? qsTr("Examiner check-in") : qsTr("Identity verification"); symbol: "camera" }
+        StageHeading { step: 4; title: mediaPage.step === 8 ? "Camera lighting" : mediaPage.step === 7 ? qsTr("Waiting room") : (mediaPage.step === 10 || mediaPage.step === 11) ? qsTr("Examiner check-in") : mediaPage.accountOnly ? qsTr("Camera setup") : mediaPage.directManual ? qsTr("Examiner check-in") : qsTr("Identity verification"); symbol: "camera" }
 
         Label {
             visible: mediaPage.step === 7
@@ -296,14 +326,14 @@ Page {
             color: "#102b43"
             text: remaining > 0 ? qsTr("Exam starts in %1:%2")
                   .arg(Math.floor(remaining / 60)).arg(String(remaining % 60).padStart(2, "0"))
-                  : qsTr("Final identity check · Look at the camera")
+                  : mediaPage.accountOnly ? qsTr("Opening exam…") : qsTr("Final identity check · Look at the camera")
         }
         Label {
             visible: mediaPage.step === 7
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: qsTr("The camera checks your presence periodically. Questions will open automatically after the final check. Closing the app requires verification again.")
+            text: mediaPage.accountOnly ? qsTr("Keep the app open. Your exam will start at the scheduled time.") : qsTr("The camera checks your presence periodically. Questions will open automatically after the final check. Closing the app requires verification again.")
         }
 
         // Video block
@@ -361,7 +391,7 @@ Page {
                 padding: 12
                 wrapMode: Text.WordWrap
                 text: checkingLight ? "Checking exposure on your face…" : lightingHints[light] || lightingHints.unavailable
-                color: light === "waiting" || checkingLight ? "#234460" : "#89430b"
+                color: light === "ready" ? "#11665e" : light === "waiting" || checkingLight ? "#234460" : "#89430b"
                 background: Rectangle { radius: 10; color: light === "waiting" || checkingLight ? "#e4eff7" : "#fff1dc" }
             }
             RowLayout {
@@ -372,8 +402,14 @@ Page {
                     onClicked: { if (overrideLight) mediaPage.checkLighting(); else { stableFrames = 0; light = "waiting" } }
                 }
                 AppButton {
-                    text: "Continue anyway"
-                    onClicked: mediaPage.beginVerification()
+                    enabled: mediaPage.previousLight !== "waiting" && mediaPage.light !== "waiting"
+                    text: mediaPage.accountOnly ? qsTr("My face is visible") : qsTr("Continue anyway")
+                    onClicked: {
+                        if (MediaVM.lightingStatus() === "waiting") { mediaPage.light = "waiting"; return }
+                        if (mediaPage.accountOnly && mediaPage.usesGaze && !mediaPage.overrideLight)
+                            mediaPage.checkLighting()
+                        else mediaPage.beginVerification()
+                    }
                 }
             }
         }
@@ -416,8 +452,8 @@ Page {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.max(76, errorDetails.implicitHeight + 24) : 0
             visible: step === 6
-            color: "#FFEBEE"
-            border.color: "#EF9A9A"
+            color: mediaPage.directManual ? "#e4eff7" : "#FFEBEE"
+            border.color: mediaPage.directManual ? "#bdd5e6" : "#EF9A9A"
             radius: 8
             clip: true
 
@@ -427,6 +463,7 @@ Page {
                 spacing: 10
 
                 Text {
+                    visible: !mediaPage.directManual
                     text: "✕"
                     font.pixelSize: 18
                     font.bold: true
@@ -437,16 +474,17 @@ Page {
                     id: errorDetails
                     Layout.fillWidth: true
                     text: errorMessage
-                    color: "#B71C1C"
+                    color: mediaPage.directManual ? "#234460" : "#B71C1C"
                     font.pixelSize: 14
                     wrapMode: Text.WordWrap
                 }
 
                 AppButton {
+                    visible: !mediaPage.directManual || (ExamVM.selectedExam.requireDeskCamera && !preview?.deskReady)
                     text: qsTr("Try again")
                     symbol: "refresh"
                     onClicked: {
-                        if (ExamVM.selectedExam.requireDeskCamera && !preview.deskReady) {
+                        if (ExamVM.selectedExam.requireDeskCamera && !preview?.deskReady) {
                             step = 9
                             return
                         }
@@ -454,7 +492,7 @@ Page {
                         progressHint = ""
                         actionNumber = 0
                         errorMessage = ""
-                        MediaVM.startVerificationSession()
+                        mediaPage.proceedAfterPreview()
                     }
                 }
 
@@ -627,7 +665,7 @@ Page {
 
         Label {
             Layout.fillWidth: true
-            text: step === 2 ? "Connecting verification…" : "Frames and audio are analyzed automatically. No button presses are needed."
+            text: step === 2 ? "Connecting verification…" : plan.verifySpeech === false ? qsTr("Follow the camera prompts. The microphone is off during check-in.") : "Frames and audio are analyzed automatically. No button presses are needed."
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: "#546E7A"
@@ -639,7 +677,7 @@ Page {
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: "#546E7A"
-            visible: step === 3
+            visible: step === 3 && plan.verifySpeech !== false
         }
     }
 }

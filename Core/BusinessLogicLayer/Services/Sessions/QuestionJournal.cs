@@ -25,6 +25,14 @@ public static class QuestionJournal
         session.SavedAnswersJson = JsonSerializer.Serialize(answers);
     }
 
+    // The roster needs only a count. Do not load answer text or the grading snapshot.
+    public static int? SavedCount(string? receipts)
+    {
+        if (receipts is null) return null;
+        using var doc = JsonDocument.Parse(receipts);
+        return doc.RootElement.EnumerateObject().Count();
+    }
+
     public static int QuestionCount(ExamSession session)
     {
         using var doc = JsonDocument.Parse(session.ExamSnapshotJson ?? "[]");

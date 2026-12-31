@@ -116,6 +116,32 @@ class ContinuousRoutes(unittest.IsolatedAsyncioTestCase):
             detector=types.SimpleNamespace(detect=lambda data:{'violations':list(objects)}),
             identity=types.SimpleNamespace(compare=lambda *args: {'match':True}))
 
+    async def test_disabled_media_bypasses_analysis_and_receipts(self):
+        for mode in ("Off", "RecordOnly"):
+            self.session["proctoring"] = {"faceCamera": mode, "microphone": mode, "identity": "Off"}
+            with self.assertRaises(HTTPException) as camera:
+                await self.frame_at(0)
+            self.assertEqual(camera.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as audio:
+                await self.audio.analyze_audio(None, session_token="test", user_info={}, session_id=1,
+                    relative_ts=0, sample_rate=16000, file=types.SimpleNamespace(read=AsyncMock(return_value=bytes(32000))),
+                    analyzer=None)
+            self.assertEqual(audio.exception.status_code, 403)
+        self.frame.acknowledge_analysis.assert_not_called()
+        self.audio.acknowledge_analysis.assert_not_called()
+        self.assertFalse((Path(self.folder.name) / "previews").exists())
+
+    async def test_standard_preserves_detection_without_reference_or_matching(self):
+        self.session["proctoring"] = {"faceCamera": "RecordAndAnalyze", "identity": "Off"}
+        with patch.object(self.request.state.frame_runtime.identity_queue, "submit") as submit, \
+             patch.object(storage.FrameStorage, "read_reference") as lookup:
+            for tick in range(5):
+                await self.frame_at(tick, [{"type": "cell phone", "confidence": .9}])
+            submit.assert_not_called()
+            lookup.assert_not_called()
+        self.assertEqual([row["violationType"] for row in self.rows()], ["cell_phone"])
+        self.assertEqual(self.rows(receipts=True), [])
+
     async def test_allowed_phone_and_bad_quality_do_not_become_behavior_alerts(self):
         self.session={'allowedObjects':['cell_phone']}
         phone={'type':'cell phone','confidence':.9}

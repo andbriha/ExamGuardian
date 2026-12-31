@@ -158,10 +158,10 @@ void MediaViewModel::enableGaze(bool enabled, bool local) {
     m_gaze.monitor(enabled && local ? &m_media : nullptr);
 }
 
-void MediaViewModel::startVerificationSession() {
+void MediaViewModel::startVerificationSession(bool verifySpeech) {
     // The token must already be set in m_mlApi before this call (during login)
     stopVerificationSession();
-    m_audio.beginVerification();
+    if (verifySpeech) m_audio.beginVerification();
     m_media.startVerificationSession();
 }
 
@@ -199,11 +199,11 @@ void MediaViewModel::setVideoSink(QVideoSink *sink) {
     m_media.setVideoSink(sink);
 }
 
-void MediaViewModel::startContinuousProctoring(int elapsedSeconds) {
+void MediaViewModel::startContinuousProctoring(int elapsedSeconds, bool video, bool audio) {
     stopVerificationSession();
     m_mlApi.startContinuousAnalysis();
-    m_media.startContinuousProctoring(elapsedSeconds);
-    m_audio.startMonitoring(elapsedSeconds);
+    if (video) m_media.startContinuousProctoring(elapsedSeconds);
+    if (audio) m_audio.startMonitoring(elapsedSeconds);
 }
 
 void MediaViewModel::stopContinuousProctoring() {

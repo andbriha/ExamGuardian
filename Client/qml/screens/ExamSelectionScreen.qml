@@ -6,6 +6,8 @@ import QtQuick.Controls.Basic as Basic
 Page {
     id: page
     signal examSelected(string faceId, string deskId)
+    readonly property bool missingRequiredPhoto: chosenExam?.hasReferencePhoto === false
+        && chosenExam.proctoring?.checkIn === "VerifiedProfile" && chosenExam.proctoring?.manualFallback === false
     readonly property bool needsDesk: chosenExam?.requireDeskCamera === true
     property string errorText: ""
     property bool loaded: false
@@ -30,8 +32,10 @@ Page {
     }
     function nextStep(exam) {
         if (!exam) return qsTr("Select an exam from the list.")
+        if (missingRequiredPhoto) return qsTr("A profile photo is required. Ask your examiner to add one before you start.")
         if (!canStart(exam)) return qsTr("Entry is closed. Check the waiting room time, exam schedule and connection.")
-        if (exam.activeDeadlineUtc) return qsTr("Resume your attempt after system checks. Your deadline stays the same.")
+        if (exam.activeDeadlineUtc) return qsTr("Your original deadline still applies. A restart requires examiner approval.")
+        if (exam.proctoring?.checkEnvironment === false) return qsTr("Next, review the exam rules and permitted devices.")
         return exam.entryWindowMinutes > 0
             ? qsTr("Complete system checks and start before the entry window closes.")
             : qsTr("Next: system checks. Joining late does not extend the exam time.")
@@ -64,17 +68,20 @@ Page {
     }
     CameraCheckDialog {
         id: cameraCheck
-        isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
+        isBlocked: name => page.chosenExam?.proctoring?.checkEnvironment !== false && MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
     }
     SetupCheckDialog {
         id: setupCheck
         objectName: "setupCheckDialog"
+        checkCamera: page.chosenExam?.proctoring?.faceCamera !== "Off"
+        checkMic: page.chosenExam?.proctoring?.microphone !== "Off"
+        checkEnvironment: page.chosenExam?.proctoring?.checkEnvironment !== false
         checkScreen: page.chosenExam ? page.chosenExam.recordScreen === true : true
         needsDesk: page.needsDesk
         deskReady: cameraCheck.checkedDeskId !== ""
         onCheckPair: cameraCheck.open()
         environmentOverrides: page.chosenExam?.environmentOverrides || []
-        isBlocked: name => MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
+        isBlocked: name => page.chosenExam?.proctoring?.checkEnvironment !== false && MediaVM.isVirtualCamera(name) && ((page.chosenExam?.environmentOverrides || []).indexOf("camera") < 0)
     }
     background: Rectangle { color: "#f3f6fa" }
     ColumnLayout {
@@ -90,7 +97,7 @@ Page {
             Layout.fillWidth: true
             Label { text: ExamVM.catalogLoading ? "Refreshing…" : "Auto-refresh every 5 seconds" + (page.updatedAt ? " · Updated " + page.updatedAt : ""); color: "#64748b"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             AppButton { objectName: "setupCheckBtn"; symbol: "shield"; text: qsTr("Check my setup"); onClicked: setupCheck.open() }
-            AppButton { symbol: "camera"; text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
+            AppButton { visible: !page.chosenExam || page.needsDesk; symbol: "camera"; text: qsTr("Check two cameras"); onClicked: cameraCheck.open() }
             AppButton { symbol: "refresh"; text: "Refresh"; enabled: !ExamVM.catalogLoading; onClicked: ExamVM.loadAvailableExams() }
         }
         Label { text: page.errorText; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -165,13 +172,18 @@ Page {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         color: "#526b83"
-                        text: (card.modelData.recordScreen === false ? "Screen recording off" : "Screen recording on")
+                        readonly property var plan: card.modelData.proctoring || ({})
+                        text: (plan.profile || "Verified") + " · "
+                              + (plan.faceCamera === "Off" ? "No webcam" : "Webcam")
+                              + (plan.microphone === "Off" ? " · No microphone" : " · Microphone")
+                              + (plan.checkIn === "AccountOnly" ? " · No profile photo" : plan.checkIn === "ManualOnly" ? " · Examiner check-in" : " · Identity check")
+                              + " · " + (card.modelData.recordScreen === false ? "Screen recording off" : "Screen recording on")
                               + (card.modelData.recordQuestionActivity ? "   ·   Question activity logged" : "")
                               + (card.modelData.estimateGaze ? "   ·   Optional gaze calibration" : "")
                     }
                     Label {
                         visible: card.modelData.requireDeskCamera === true
-                        text: qsTr("Paper allowed. Two cameras required. Check your face and desk views before starting.")
+                        text: qsTr("Two cameras required. Check your face and desk views before starting.")
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                         color: "#92400e"
@@ -188,7 +200,7 @@ Page {
             }
         }
         Label {
-            visible: !!page.chosenExam
+            visible: !!page.chosenExam && page.chosenExam?.proctoring?.faceCamera !== "Off"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: "#233f59"
@@ -206,8 +218,8 @@ Page {
         AppButton {
             Layout.alignment: Qt.AlignRight
             symbol: "next"
-            text: qsTr("Continue to system checks")
-            enabled: page.canStart(page.chosenExam) && (!page.needsDesk || !!cameraCheck.checkedDeskId)
+            text: page.chosenExam?.proctoring?.checkEnvironment === false ? qsTr("Review exam rules") : qsTr("Continue to system checks")
+            enabled: !page.missingRequiredPhoto && page.canStart(page.chosenExam) && (!page.needsDesk || !!cameraCheck.checkedDeskId)
             highlighted: true
             onClicked: { ExamVM.selectExam(page.chosenId); MediaVM.setExamId(page.chosenId); page.examSelected(page.needsDesk ? cameraCheck.checkedFaceId : "", page.needsDesk ? cameraCheck.checkedDeskId : "") }
         }

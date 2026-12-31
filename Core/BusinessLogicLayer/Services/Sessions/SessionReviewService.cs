@@ -61,7 +61,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         if (verdict == "Accepted" && SessionGrading.Pending(s)) throw new InvalidOperationException("Grade written responses first.");
         if (verdict == "Accepted" && s.AdmissionId?.StartsWith("dev_") == true) throw new InvalidOperationException("DEV attempt: identity verification was skipped. This result cannot be accepted.");
         if (verdict == "Accepted" && s.Violations.Any(v => ObservationPolicy.BlocksAcceptance(v.ViolationType, v.ReviewDecision))) throw new InvalidOperationException("Resolve every warning or intervention observation as a detection error or no violation before accepting the attempt.");
-        if (verdict == "Accepted" && s.EvidenceStatus != "Delivered")
+        if (verdict == "Accepted" && !s.HasCompleteEvidence())
         {
             if (s.EvidenceStatus == "Expired")
                 throw new InvalidOperationException("Evidence expired before review and cannot be accepted.");
@@ -70,7 +70,7 @@ public sealed class SessionReviewService(AppDbContext db) : ISessionReviewServic
         }
         if (verdict == "Rejected" && !s.Violations.Any(v => v.ReviewDecision == "Confirmed")) throw new InvalidOperationException("Rejection requires a confirmed observation. Use Inconclusive for insufficient evidence.");
         var now = DateTime.UtcNow;
-        var acceptedWithGap = verdict == "Accepted" && s.EvidenceStatus != "Delivered";
+        var acceptedWithGap = verdict == "Accepted" && !s.HasCompleteEvidence();
         var history = JsonSerializer.Deserialize<List<object>>(s.IntegrityHistoryJson ?? "[]") ?? new();
         history.Add(new { reviewerId, verdict, notes, at = now, evidenceStatus = s.EvidenceStatus, acceptedWithGap });
         s.IntegrityHistoryJson = JsonSerializer.Serialize(history);

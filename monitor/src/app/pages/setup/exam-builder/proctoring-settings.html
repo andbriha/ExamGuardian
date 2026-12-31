@@ -1,0 +1,74 @@
+<header><strong>Proctoring</strong>@if (custom) { <span>Custom</span> }</header>
+<div class="profiles" role="group" aria-label="Proctoring profile">
+  @for (item of profiles; track item.name) {
+    <button type="button" [attr.aria-pressed]="plan.profile === item.name" (click)="choose(item.name)">
+      <strong>{{ item.name }}</strong>{{ item.description }}
+    </button>
+  }
+</div>
+<dl aria-live="polite">
+  <dt>Students need</dt><dd>{{ needs(plan) }}</dd>
+  <dt>You can review</dt><dd>{{ records(plan) }}</dd>
+  <dt>Identity</dt><dd>{{ entry(plan) }}</dd>
+</dl>
+@if (plan.allowPaper && plan.deskCamera === 'Off') {
+  <small>Paper allowed · Desk view not recorded</small>
+}
+<details>
+  <summary>Customize recording and analysis</summary>
+  <div class="settings" (change)="sync()">
+    <fieldset>
+      <legend>Entry and identity</legend>
+      <select aria-label="Check-in" [(ngModel)]="plan.checkIn" [disabled]="plan.faceCamera === 'Off'">
+        <option value="AccountOnly">Account only</option><option value="ManualOnly">Examiner approval</option>
+        <option value="VerifiedProfile">Verify profile photo</option>
+      </select>
+      @if (plan.checkIn === 'VerifiedProfile') {
+        <label><input type="checkbox" [(ngModel)]="plan.manualFallback"> Offer examiner fallback</label>
+        @if (plan.faceCamera === 'RecordAndAnalyze') {
+          <label><input type="checkbox" [ngModel]="plan.identity !== 'Off'" (ngModelChange)="plan.identity = $event ? 'VerifiedProfile' : 'Off'"> Match face during attempt</label>
+        }
+      }
+    </fieldset>
+    <fieldset>
+      <legend>Webcam</legend>
+      <select aria-label="Face camera" [(ngModel)]="plan.faceCamera">
+        <option value="Off">Off</option><option value="RecordOnly">Record only</option>
+        <option value="RecordAndAnalyze">Record and flag observations</option>
+      </select>
+      @if (plan.faceCamera === 'RecordAndAnalyze') {
+        <label><input type="checkbox" [(ngModel)]="rules.flagHeadMovement"> Flag prolonged head turns</label>
+        <label><input type="checkbox" [(ngModel)]="rules.estimateGaze"> Offer gaze calibration (experimental)</label>
+      } @else if (plan.faceCamera === 'Off') {
+        <small>Enable a webcam for photo check-in, microphone or desk recording.</small>
+      }
+    </fieldset>
+    <fieldset>
+      <legend>Microphone</legend>
+      <select aria-label="Microphone" [(ngModel)]="plan.microphone" [disabled]="plan.faceCamera === 'Off'">
+        <option value="Off">Off</option><option value="RecordOnly">Record only</option>
+        <option value="RecordAndFlagSpeech">Record and flag speech</option>
+      </select>
+      @if (plan.checkIn === 'VerifiedProfile' && plan.microphone !== 'Off') {
+        <label><input type="checkbox" [(ngModel)]="plan.verifySpeech"> Spoken phrase at entry</label>
+      }
+    </fieldset>
+    <fieldset>
+      <legend>Screen and desk</legend>
+      <select aria-label="Desk camera" [(ngModel)]="plan.deskCamera" [disabled]="plan.faceCamera === 'Off'">
+        <option value="Off">Desk camera off</option><option value="RecordOnly">Record desk only</option>
+        <option value="RecordAndAnalyzePaper">Record desk and analyze paper</option>
+      </select>
+      <label><input type="checkbox" [(ngModel)]="plan.recordScreen"> Record screen</label>
+      <label><input type="checkbox" [(ngModel)]="plan.recordQuestionActivity" [disabled]="logRequired"> Log question visits and edits</label>
+      @if (logRequired) { <small>Desk or gaze playback and Balanced recovery need the activity log. It excludes keystrokes.</small> }
+    </fieldset>
+    <fieldset>
+      <legend>Desktop and materials</legend>
+      <label><input type="checkbox" [(ngModel)]="plan.checkEnvironment"> Check devices and apps</label>
+      <label><input type="checkbox" [(ngModel)]="plan.lockdown" [disabled]="!plan.checkEnvironment"> Restrict window and shortcuts</label>
+      <label><input type="checkbox" [(ngModel)]="plan.allowPaper"> Allow scratch paper</label>
+      <label><input type="checkbox" [(ngModel)]="plan.allowGlasses"> Allow corrective glasses for all</label>
+    </fieldset>
+  </div>
+</details>

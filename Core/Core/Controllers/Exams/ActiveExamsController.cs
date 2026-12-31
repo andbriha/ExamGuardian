@@ -59,8 +59,9 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
             .OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id)
             .Select(s => new
             {
-                s.CorrectiveGlassesAllowed, s.Id, s.ExamId, s.StudentId, StudentName = s.Student.FullName,
-                s.StartTime, s.EndTime, s.DeadlineUtc,
+                s.Exam.ProctoringJson, s.CorrectiveGlassesAllowed, s.Id, s.ExamId, s.StudentId, StudentName = s.Student.FullName,
+                s.StartTime, s.EndTime, s.DeadlineUtc, s.AnswerRevision,
+                SavedCount = BusinessLogicLayer.Services.Sessions.QuestionJournal.SavedCount(s.AnswerReceiptsJson),
                 LateAnswerCount = BusinessLogicLayer.Services.Sessions.LateAnswerReview.PendingCount(s.LateAnswersJson),
                 s.IsFinished, s.Status, s.LastSeenAt, s.LastAnalysisAt, s.LastAudioAt,
                 s.LastIdentityVerifiedAt, s.IdentityChecksCount, s.EvidenceStatus,
@@ -85,14 +86,16 @@ public sealed class ActiveExamsController(AppDbContext db, Core.Services.Session
                       other.LastSeenAt is DateTime ols && Math.Abs((ols - start).TotalSeconds) <= 60)))
                     .Select(other => other.StudentId).Distinct().Count()
                 : 0;
+            var plan = DataAccessLayer.Entities.ProctoringPolicy.Read(a.ProctoringJson);
             return new
             {
-                recordingChecks = a.IsFinished && a.EvidenceStatus != "Expired" &&
+                proctoring = plan,
+                recordingChecks = a.IsFinished && a.EvidenceStatus is not ("Expired" or "NotRequired") &&
                     a.IntegrityVerdict is not ("Accepted" or "Rejected" or "Retake")
-                    ? checklist.ForRoster(a.Id, a.EvidenceRevision, a.StartTime, a.IntegrityHistoryJson, a.EvidenceManifestJson)
+                    ? checklist.ForRoster(a.Id, a.EvidenceRevision, a.StartTime, a.IntegrityHistoryJson, a.EvidenceManifestJson, plan)
                     : null,
                 a.CorrectiveGlassesAllowed, a.Id, a.ExamId, a.StudentId, a.StudentName,
-                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount,
+                a.StartTime, a.EndTime, a.DeadlineUtc, a.LateAnswerCount, a.AnswerRevision, a.SavedCount,
                 a.IsFinished, a.Status, a.IntegrityVerdict, a.AcceptedWithGap, a.IdentityVerificationSkipped,
                 a.LastSeenAt, a.LastAnalysisAt, a.LastAudioAt,
                 a.LastIdentityVerifiedAt, a.IdentityChecksCount, a.EvidenceStatus,

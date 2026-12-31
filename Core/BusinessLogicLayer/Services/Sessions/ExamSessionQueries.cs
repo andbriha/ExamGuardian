@@ -52,6 +52,7 @@ public sealed class ExamSessionQueries(AppDbContext db) : IExamSessionQueries
         var root = doc.RootElement;
         return new ExamDto
         {
+            Proctoring = ProctoringPolicy.FromSnapshot(root),
             Id = examId,
             Title = root.ValueKind == JsonValueKind.Object ? root.GetProperty("Title").GetString()! : session.Title,
             RecordScreen = ExamSession.ReadFlag(root, "RecordScreen", true),

@@ -76,8 +76,8 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(model.data(), "examLoaded"));
         QVERIFY(page->property("canAnswer").toBool());
         model->setProperty("environmentPause", "Disconnect the display");
-        QVERIFY(!page->property("showQuestions").toBool());
-        QVERIFY(!page->property("canAnswer").toBool());
+        QVERIFY(page->property("showQuestions").toBool());
+        QVERIFY(page->property("canAnswer").toBool());
         QVERIFY(page->property("canSubmit").toBool());
         QVERIFY(model->property("isExamActive").toBool());
         model->setProperty("environmentPause", "");

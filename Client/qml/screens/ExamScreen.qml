@@ -8,6 +8,7 @@ Page {
     id: root
     background: Rectangle { color: "#f3f6fa" }
     signal examFinished()
+    signal returnToExams()
     palette.windowText: "#233f59"
 
     QuestionTimeline {
@@ -25,17 +26,16 @@ Page {
         else
             Qt.callLater(() => { if (root.showQuestions) timeline.start() })
     }
-    Loader {
-        anchors.fill: parent
-        z: 120
-        active: timeline.checking && root.showQuestions
-        sourceComponent: GazeCalibration {
-            previous: mainWindow.gazeModel
-            onCompleted: model => timeline.checked(model)
-        }
+    // No detector can change question visibility, input focus or audio playback.
+    readonly property bool hasRecordings: mainWindow.hasRecordings !== false
+    property bool showDeviceStatus: false
+    Timer {
+        interval: 4000
+        running: root.inProgress && !!mainWindow.technicalStatus
+        onTriggered: root.showDeviceStatus = true
+        onRunningChanged: if (!running && !mainWindow.technicalStatus) root.showDeviceStatus = false
     }
 
-    // Data is loaded through ExamVM
     property bool isLoaded:       false
     property var  questions:      ExamVM.questions
     readonly property var currentQuestion: questions && questions[currentIndex] ? questions[currentIndex] : null
@@ -151,7 +151,7 @@ Page {
     function pauseExpiredRecording() {
         if (root.totalSeconds > 0 || root.resultSuccess || !mainWindow.isExamActive) return
         mainWindow.pauseAtDeadline()
-        root.saveStatus = qsTr("Recording paused. Keep this window open. Recording will restart if your teacher granted extra time.")
+        root.saveStatus = !hasRecordings ? qsTr("Waiting for the server to confirm the deadline.") : qsTr("Recording paused. Keep this window open. Recording will restart if your teacher granted extra time.")
     }
 
     function resumeWithTime() {
@@ -165,23 +165,8 @@ Page {
         ExamVM.saveAnswers(root.answers)
     }
     readonly property bool inProgress: root.isLoaded && mainWindow.isExamActive && !root.resultSuccess && root.totalSeconds > 0
-    readonly property string pauseReason: mainWindow.environmentPause || ""
-    readonly property bool showQuestions: inProgress && !pauseReason
+    readonly property bool showQuestions: inProgress
     readonly property bool canSubmit: inProgress && !root.submitting
-    onPauseReasonChanged: {
-        if (!inProgress) return
-        if (pauseReason) {
-            stopAudio()
-            timeline.checking = false
-            ExamVM.saveAnswers(root.answers)
-        }
-        if (ExamVM.recordQuestionActivity && root.currentQuestion) {
-            timeline.append({time: ExamVM.elapsedSeconds(), question: root.currentIndex + 1,
-                activity: pauseReason ? "inputPaused" : "inputResumed", state:"activity",
-                aspect:1, promptTop:0, promptBottom:0, scroll:0, calibration:0})
-            timeline.flush()
-        }
-    }
     readonly property bool canAnswer: showQuestions && !root.submitting
     Timer {
         id: deadlineRetry
@@ -229,7 +214,7 @@ Page {
         }
         function onExtensionPending() {
             root.submitting = false
-            root.saveStatus = qsTr("Waiting for your teacher to decide on extra time. Recording continues. Answers are locked.")
+            root.saveStatus = qsTr("Waiting for your teacher to decide on extra time. Answers are locked.")
             deadlineRetry.interval = 3000 + Math.floor(Math.random() * 2000)
             deadlineRetry.restart()
         }
@@ -248,7 +233,7 @@ Page {
             if (!success && ExamVM.durationSeconds <= 0) {
                 root.saveStatus = mainWindow.isExamActive
                     ? qsTr("Time is up. Waiting for the server to confirm the result. Keep the client open.")
-                    : qsTr("Recording paused. Keep this window open while we check for extra time.")
+                    : qsTr("Keep this window open while we check for extra time.")
                 deadlineRetry.interval = 8000 + Math.floor(Math.random() * 4000)
                 deadlineRetry.restart()
                 return
@@ -311,16 +296,6 @@ Page {
         anchors.rightMargin: pad.visible ? pad.width + 32 : 24
         spacing: 12
 
-        Label {
-            visible: root.showQuestions && !!mainWindow.deskWarning
-            Layout.fillWidth: true
-            text: mainWindow.deskWarning || ""
-            color: "#89430b"
-            padding: 8
-            wrapMode: Text.WordWrap
-            background: Rectangle { color: "#fff1dc"; radius: 8 }
-        }
-
         // Proctoring observations are reviewed by the examiner without interrupting the student.
         ColumnLayout {
             visible: root.interruptedSession > 0 && !root.isLoaded
@@ -345,16 +320,31 @@ Page {
                     onClicked: ExamVM.requestResume(root.interruptedSession, reason.text, root.appealPhoto)
                 }
                 Button {
-                    text: qsTr("Repeat verification")
+                    text: ExamVM.selectedExam.proctoring?.checkIn === "AccountOnly" ? qsTr("Return to rules") : qsTr("Repeat verification")
                     onClicked: {
                         const stack = root.StackView.view
+                        mainWindow.releaseLock()
                         stack.pop(stack.get(stack.depth - 3))
                     }
                 }
             }
         }
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Button { text: "Reconnect"; visible: root.loadError.length > 0; onClicked: { root.loadError = ""; ExamVM.loadExam() } }
+        RowLayout {
+            visible: root.loadError.length > 0 && !root.isLoaded
+            Button {
+                text: qsTr("Reconnect")
+                onClicked: if (mainWindow.prepareInput()) {
+                    root.loadError = ""
+                    ExamVM.loadExam()
+                }
+            }
+            Button {
+                text: qsTr("Back to exams")
+                visible: root.interruptedSession <= 0 && ExamVM.sessionId <= 0
+                onClicked: mainWindow.returnToCatalog(false)
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             visible: root.showQuestions && Object.keys(root.conflicts).length > 0
@@ -391,10 +381,18 @@ Page {
                     Layout.fillWidth: true
                 }
 
-                AppButton {
-                    visible: timeline.needsCheck && root.showQuestions && timeline.calibration < 100
-                    text: "Check gaze alignment"
-                    onClicked: timeline.checking = true
+                Label {
+                    visible: root.inProgress && root.hasRecordings
+                    color: attention ? "#ffdc9b" : "#c9d9e8"
+                    readonly property bool attention: (root.showDeviceStatus && !!mainWindow.technicalStatus)
+                        || mainWindow.cameraNeedsAttention || mainWindow.microphoneNeedsAttention
+                    Layout.preferredWidth: 105
+                    text: attention ? qsTr("Check device") : qsTr("Recording")
+                    ToolTip.visible: hover.hovered
+                    ToolTip.text: mainWindow.technicalStatus || (mainWindow.cameraNeedsAttention
+                        ? qsTr("Check the camera connection.") : mainWindow.microphoneNeedsAttention
+                        ? qsTr("Check the microphone connection.") : qsTr("Recording is enabled for this exam."))
+                    HoverHandler { id: hover }
                 }
                 AppIcon { symbol: "clock"; tint: "#c9d9e8"; visible: parent.width > 520 }
                 Label {
@@ -428,22 +426,6 @@ Page {
             }
         }
 
-        Label {
-            Layout.fillWidth: true
-            visible: root.inProgress && text.length > 0
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            padding: 12
-            color: "#824300"
-            background: Rectangle { color: "#fff3d8"; radius: 8 }
-            text: root.pauseReason
-                ? qsTr("Input paused. %1 The clock and recording continue. You can submit your existing answers. Contact your teacher if this is a false detection.").arg(root.pauseReason)
-                : (mainWindow.environmentAdvice || "")
-        }
-        Label { text: mainWindow.technicalStatus; visible: text.length > 0; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "The camera is not sending frames. Check the connection; your answers are saved separately."; visible: mainWindow.cameraNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: "Microphone unavailable. Check the connection and recording permission; contact your teacher if needed."; visible: mainWindow.microphoneNeedsAttention; color: "#92400e"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-        Label { text: mainWindow.uploadStatus; visible: !mainWindow.isExamActive; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         // Question counter
         RowLayout {
             visible: root.showQuestions
@@ -773,7 +755,7 @@ Page {
                 wrapMode: Text.Wrap
             }
             Label {
-                visible: root.resultSuccess
+                visible: root.resultSuccess && (root.hasRecordings || resultDialog.pending)
                 Layout.fillWidth: true
                 padding: 14
                 background: Rectangle { radius: 10; color: "#f0f6fa" }
@@ -783,6 +765,12 @@ Page {
                 text: resultDialog.saving ? qsTr("Saving final recordings. Please wait…")
                     : (mainWindow.uploadStatus || qsTr("No uploads pending."))
                       + (resultDialog.pending ? qsTr(" Keep the app open to finish uploading. If you exit, sign in again on this PC to resume pending uploads.") : "")
+            }
+            AppButton {
+                Layout.fillWidth: true
+                visible: root.resultSuccess && !resultDialog.saving && !resultDialog.pending
+                text: qsTr("Back to exams")
+                onClicked: { resultDialog.close(); root.returnToExams() }
             }
             AppButton {
                 Layout.fillWidth: true

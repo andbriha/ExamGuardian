@@ -49,7 +49,7 @@ void SetupHardwareProbe::processChunk(double rms, double peak, int durationMs) {
     emit changed();
 }
 
-void SetupHardwareProbe::start(bool checkScreen) {
+void SetupHardwareProbe::start(bool checkScreen, bool checkMicrophone) {
     stop();
     m_screen = !checkScreen || readableScreen();
     m_error = m_signal = false;
@@ -58,6 +58,7 @@ void SetupHardwareProbe::start(bool checkScreen) {
     m_noiseFloorRms = 0.0;
     m_hasNoiseFloor = false;
     m_speechMs = 0;
+    if (!checkMicrophone) { emit changed(); return; }
     const auto device = QMediaDevices::defaultAudioInput();
     QAudioFormat format;
     format.setSampleRate(16000);

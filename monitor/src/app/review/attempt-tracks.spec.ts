@@ -12,6 +12,12 @@ const sources: Sources = {
 };
 
 describe('Attempt tracks', () => {
+  it('labels a screen-only recording without an empty face lane', () => {
+    const screen = {...face, metadata: {...face.metadata!, stream: 'screen' as const}};
+    const timeline = buildTracks({...sources, camera: undefined, screen: [screen]});
+    expect(timeline.tracks.map(t => t.label)).toEqual(['Screen']);
+  });
+
   it('uses the clip offset for both moments when motion repeats', () => {
     const camera: VideoChunkDto = {...face, cameraReview: {status: 'review',
       intervals: [{start: 7, end: 11, reason: 'repeated_motion', earlierStart: 1}]}};

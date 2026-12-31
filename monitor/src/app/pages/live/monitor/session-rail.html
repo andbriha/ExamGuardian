@@ -14,6 +14,9 @@
          [ngModel]="search" (ngModelChange)="searchChange.emit($event)">
   <div class="list">
     @for (s of sessions; track s.sessionId) {
+      @if ($first || section(sessions[$index - 1]) !== section(s)) {
+        <small class="section-label">{{ section(s) }}</small>
+      }
       <button class="student-card" [attr.aria-pressed]="selected === s.sessionId"
           [class.selected]="selected === s.sessionId" (click)="pick.emit(s)">
         <span class="initial" aria-hidden="true" [class.urgent]="filters.resume(s) || filters.connection(s)"
@@ -23,6 +26,12 @@
           <span [class.request]="filters.resume(s) || filters.connection(s)">{{ nextStep(s) }}
             @if (s.extensionUntil) { · by {{ s.extensionUntil | date:'HH:mm:ss' }} }
           </span>
+          @if (!s.isFinished && (s.savedCount != null || s.deadlineUtc)) {
+            <small>
+              @if (s.savedCount != null) { {{ s.savedCount }} saved }
+              @if (s.deadlineUtc) { {{ s.savedCount != null ? '·' : '' }} Due {{ s.deadlineUtc | date:'HH:mm' }} }
+            </small>
+          }
         </span>
         <small>#{{ s.sessionId }}</small>
       </button>

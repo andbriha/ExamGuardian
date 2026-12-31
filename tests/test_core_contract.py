@@ -167,6 +167,8 @@ class CoreContracts(ExamFixture):
         code, roster = request(f"/api/Exams/{exam}/live-attempts", token=self.teacher)
         self.assertEqual(code, 200, roster)
         attempts = {item["id"]: item for item in roster}
+        self.assertEqual(attempts[sessions[0]]["savedCount"], 2)
+        self.assertNotIn("savedAnswers", attempts[sessions[0]])
         self.assertTrue(attempts[sessions[0]]["startTime"])
         self.assertTrue(attempts[sessions[0]]["endTime"])
         self.assertIsNone(attempts[sessions[1]].get("endTime"))

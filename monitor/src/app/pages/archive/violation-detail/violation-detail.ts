@@ -110,7 +110,9 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     // 2. Load session info to get student name and exam title
     this.sessionService.getById(sessionId).pipe(takeUntil(this.destroyed)).subscribe({
       next: (session: ExamSessionDto) => {
-        this.recordScreen = session.recordScreen !== false;
+        this.camera = session.proctoring?.faceCamera !== 'Off';
+        this.recordScreen = (session.proctoring?.recordScreen ?? session.recordScreen) !== false;
+        this.analyzeDesk = session.proctoring?.deskCamera !== 'RecordOnly';
         this.logging = !!session.recordQuestionActivity;
         this.expired = session.evidenceStatus === 'Expired';
         this.live = !session.isFinished;
@@ -119,6 +121,11 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
         this.correctiveGlassesAllowed = session.correctiveGlassesAllowed;
         this.requireDeskCamera = !!session.requireDeskCamera;
         this.sessionExamId = session.examId;
+        if (!this.expired && (this.camera || this.recordScreen)) {
+          this.player.load(sessionId, this.camera ? 'camera' : 'screen', targetViolation.relativeTimestampSeconds);
+        } else {
+          this.player.clear();
+        }
         const studentName = session.studentName || `Student #${session.studentId.substring(0, 8)}`;
         const initials = studentName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase() || 'ST';
         this.studentInfo = {
@@ -140,9 +147,6 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
         };
       }
     });
-
-    // 3. Load video chunks for this session
-    this.player.load(sessionId, this.player.stream, targetViolation.relativeTimestampSeconds);
   }
 
   changeStream(stream: EvidenceStream): void {
@@ -157,7 +161,9 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
   duration = 0;
 
   private evidenceRequest?: Subscription;
-  recordScreen = true;
+  camera = false;
+  recordScreen = false;
+  analyzeDesk = true;
   estimateGaze = false;
   correctiveGlassesAllowed?: boolean | null;
   requireDeskCamera = false;
@@ -177,7 +183,7 @@ export class ViolationDetailComponent implements OnInit, OnDestroy {
     this.evidenceError = '';
     if (this.evidenceImageUrl) URL.revokeObjectURL(this.evidenceImageUrl);
     this.evidenceImageUrl = '';
-    if (!v.eventId) return;
+    if (!v.eventId || v.source === 'client') return;
     this.evidenceRequest = this.violationService.getEvidence(v.eventId)
       .pipe(takeUntil(this.destroyed))
       .subscribe({

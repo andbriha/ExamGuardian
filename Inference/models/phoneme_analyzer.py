@@ -25,7 +25,7 @@ class PhonemeAnalyzer:
                 self.groups.setdefault(normalize(token), []).append(token_id)
             self.model = Wav2Vec2ForCTC.from_pretrained(path, local_files_only=True).eval()
         except (ImportError, OSError, ValueError):
-            logging.exception("Phoneme model unavailable; new challenges use visual actions")
+            logging.exception("Phoneme model unavailable. Required spoken check-in cannot proceed.")
 
     @property
     def available(self):

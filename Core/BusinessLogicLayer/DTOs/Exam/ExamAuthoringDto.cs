@@ -4,6 +4,7 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public sealed class ExamAuthoringDto
 {
+    public DataAccessLayer.Entities.ProctoringPolicy? Proctoring { get; set; }
     public bool IsDraft { get; set; }
     public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }

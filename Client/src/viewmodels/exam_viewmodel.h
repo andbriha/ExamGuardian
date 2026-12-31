@@ -33,6 +33,7 @@ class ExamViewModel : public QObject {
     Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
     Q_PROPERTY(QVariantList availableExams READ availableExams NOTIFY availableExamsChanged)
     Q_PROPERTY(QVariantMap savedAnswers READ savedAnswers NOTIFY examLoaded)
+    Q_PROPERTY(QVariantMap capturePlan READ capturePlan NOTIFY examLoaded)
     Q_PROPERTY(QVariantMap selectedExam READ selectedExam NOTIFY selectedExamChanged)
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY userChanged)
     Q_PROPERTY(int sessionId READ sessionId NOTIFY sessionIdChanged)
@@ -66,7 +67,8 @@ public:
     Q_INVOKABLE void resolveAnswer(const QString &question) { m_answerSync.resolve(question); }
     QVariantMap savedAnswers() const { return m_savedAnswers; }
     QString serverUrl() const;
-    QVariantMap selectedExam() const { return m_catalog.find(m_examId); }
+    QVariantMap selectedExam() const { return m_selectedExam; }
+    QVariantMap capturePlan() const { return m_capturePlan; }
 
     Q_INVOKABLE void submitAnswers(const QVariantMap &answers);
     Q_INVOKABLE void reportProhibitedProcess(const QString &processName);
@@ -116,6 +118,8 @@ signals:
     void observationCaptured(int sessionId, const QString &type, int relativeSeconds, const QString &metadata);
 
 private:
+    void loadQuestions();
+    bool m_retryQuestions = false;
     Q_INVOKABLE void refreshAuthorization();
     void updateEnvironmentOverrides(const QStringList &overrides);
     InputBlocker m_inputBlocker;
@@ -147,6 +151,7 @@ private:
     QHash<QString,double> m_lastObservation;
     QString m_attemptToken;
     QString m_evidenceToken;
+    QVariantMap m_selectedExam, m_capturePlan;
     int m_examId = 0;
     bool m_deskCameraReady = false;
     bool m_recordScreen = true;

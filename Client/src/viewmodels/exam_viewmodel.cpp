@@ -22,10 +22,10 @@ ExamViewModel::ExamViewModel(QObject *parent)
     connect(&m_catalog, &ExamCatalog::loaded, this, &ExamViewModel::catalogLoaded);
     connect(&m_catalog, &ExamCatalog::loadFailed, this, &ExamViewModel::catalogLoadFailed);
     connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::availableExamsChanged);
-    connect(&m_catalog, &ExamCatalog::examsChanged, this, &ExamViewModel::selectedExamChanged);
+    // Keep the rules shown for consent stable across automatic catalog refreshes.
     connect(&m_catalog, &ExamCatalog::examsChanged, this, [this] {
         if (m_examId > 0 && m_sessionId == 0)
-            updateEnvironmentOverrides(selectedExam().value("environmentOverrides").toStringList());
+            updateEnvironmentOverrides(m_catalog.find(m_examId).value("environmentOverrides").toStringList());
     });
     connect(&m_interruptions, &InterruptionClient::finished, this, &ExamViewModel::resumeMessage);
     connect(&m_answerSync, &AnswerSync::saving, this, &ExamViewModel::answersSaving);
@@ -85,7 +85,21 @@ void ExamViewModel::loadAvailableExams() {
 }
 
 void ExamViewModel::selectExam(int id) {
+    if (id != m_examId) {
+        m_listening.stop();
+        m_answerSync.stop();
+        m_attemptToken.clear();
+        m_evidenceToken.clear();
+        m_questions.clear();
+        m_savedAnswers.clear();
+        m_sessionId = 0;
+        emit sessionIdChanged(0);
+    }
+    m_retryQuestions = false;
     m_examId = id;
+    m_selectedExam = m_catalog.find(id);
+    m_capturePlan.clear();
+    m_deskCameraReady = false;
     m_admissionToken.clear();
     m_consentAccepted = false;
     m_consentPolicyVersion.clear();
@@ -131,12 +145,18 @@ void ExamViewModel::playQuestionAudio(int questionId) {
 
 void ExamViewModel::loadExam() {
     m_listening.stop();
-    if (m_token.isEmpty() || m_admissionToken.isEmpty() || m_examId <= 0) { emit examLoadFailed("Select an exam and complete identity verification first."); return; }
+    // Admission has already succeeded if only the question request failed.
+    if (m_retryQuestions && m_sessionId > 0 && !m_submitted) {
+        loadQuestions();
+        return;
+    }
+    const bool accountOnly = selectedExam().value("proctoring").toMap().value("checkIn").toString() == "AccountOnly";
+    if (m_token.isEmpty() || (!accountOnly && m_admissionToken.isEmpty()) || m_examId <= 0) { emit examLoadFailed("Select an exam and complete identity verification first."); return; }
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/ExamSessions/start"));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
     req.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"supportsRecordingOptions", true}, {"supportsAnswerRevisions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
+    QJsonObject body{{"examId", m_examId}, {"admissionToken", m_admissionToken}, {"proctoringVersion", 1}, {"supportsRecordingOptions", true}, {"supportsAnswerRevisions", true}, {"questionFormatVersion", 1}, {"deskCameraReady", m_deskCameraReady}};
     if (m_consentAccepted) {
         body["expectedPolicyVersion"] = m_policyVersion;
         body["consentAccepted"] = true;
@@ -184,26 +204,40 @@ void ExamViewModel::loadExam() {
         emit sessionIdChanged(m_sessionId);
         emit attemptReady(m_sessionId, m_attemptToken, m_evidenceToken,
                           session["initialCameraDelaySeconds"].toInt());
-        QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
-        detail.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
-        detail.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
-        auto *detailReply = m_net.get(detail);
-        connect(detailReply, &QNetworkReply::finished, this, [this,detailReply]() {
-            if (detailReply->error() != QNetworkReply::NoError) { emit examLoadFailed(tr("Could not load the exam questions. Check your connection and try again.")); detailReply->deleteLater(); return; }
-            auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
-            m_recordScreen = exam["recordScreen"].toBool(true);
-            m_disconnectPolicy = exam["disconnectPolicy"].toString("Balanced");
-            m_recordQuestionActivity = exam["recordQuestionActivity"].toBool();
-            m_estimateGaze = exam["estimateGaze"].toBool();
-            m_requireDeskCamera = exam["requireDeskCamera"].toBool();
-            m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
-            m_examTitle = exam["title"].toString();
-            m_questions = exam["questions"].toArray().toVariantList();
-            if (m_questions.isEmpty()) emit examLoadFailed("There are no available questions in this exam.");
-            else emit examLoaded();
-            detailReply->deleteLater();
-        });
+        loadQuestions();
         reply->deleteLater();
+    });
+}
+
+void ExamViewModel::loadQuestions() {
+    m_retryQuestions = false;
+    QNetworkRequest detail(QUrl(clientServerUrl() + QString("/api/Exams/%1").arg(m_examId)));
+    detail.setRawHeader("X-Session-Token", m_attemptToken.toUtf8());
+    detail.setRawHeader("Authorization", ("Bearer " + m_token).toUtf8());
+    auto *detailReply = m_net.get(detail);
+    connect(detailReply, &QNetworkReply::finished, this, [this, detailReply, sessionId = m_sessionId]() {
+        if (sessionId != m_sessionId) { detailReply->deleteLater(); return; }
+        if (detailReply->error() != QNetworkReply::NoError) { m_retryQuestions = true; emit examLoadFailed(tr("Could not load the exam questions. Check your connection and try again.")); detailReply->deleteLater(); return; }
+        auto exam = QJsonDocument::fromJson(detailReply->readAll()).object();
+        const auto plan = exam["proctoring"].toObject().toVariantMap();
+        const auto accepted = selectedExam().value("proctoring").toMap();
+        if (!accepted.isEmpty() && plan != accepted) {
+            detailReply->deleteLater();
+            emit examUpdated();
+            return;
+        }
+        m_capturePlan = plan;
+        m_recordScreen = exam["recordScreen"].toBool(true);
+        m_disconnectPolicy = exam["disconnectPolicy"].toString("Balanced");
+        m_recordQuestionActivity = exam["recordQuestionActivity"].toBool();
+        m_estimateGaze = exam["estimateGaze"].toBool();
+        m_requireDeskCamera = exam["requireDeskCamera"].toBool();
+        m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
+        m_examTitle = exam["title"].toString();
+        m_questions = exam["questions"].toArray().toVariantList();
+        if (m_questions.isEmpty()) emit examLoadFailed("There are no available questions in this exam.");
+        else emit examLoaded();
+        detailReply->deleteLater();
     });
 }
 void ExamViewModel::saveAnswers(const QVariantMap &answers) {

@@ -85,6 +85,16 @@ public class ViolationAlertService : IViolationAlertService
         }
         var session = await _db.Sessions.SingleOrDefaultAsync(s => s.Id == dto.ExamSessionId)
             ?? throw new KeyNotFoundException("Session not found.");
+        var plan = session.Proctoring();
+        bool enabled = (fromClient, dto.ViolationType) switch
+        {
+            (true, "recording_gap" or "recording_resumed") => plan.HasMedia,
+            (true, _) => plan.CheckEnvironment,
+            (false, "voice_activity") => plan.Microphone == "RecordAndFlagSpeech",
+            (false, "identity_uncertain") => plan.Identity == "VerifiedProfile",
+            _ => plan.AnalyzeFace
+        };
+        if (!enabled) throw new ArgumentException("Observation channel is disabled for this attempt.");
         if (fromClient)
         {
             var elapsed = ((session.EndTime ?? DateTime.UtcNow) - session.StartTime).TotalSeconds;

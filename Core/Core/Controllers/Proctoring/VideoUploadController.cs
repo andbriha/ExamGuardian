@@ -46,6 +46,11 @@ public class VideoUploadController(SessionAccess access, MediaLinkSigner signer,
         if (stream is not ("camera" or "screen" or "desk")) return BadRequest();
         var expires = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds();
         var showReview = (stream is "camera" or "desk") && User.IsInRole(SystemRoles.Examiner);
+        if (showReview)
+        {
+            var snapshot = await db.Sessions.Where(s => s.Id == sessionId).Select(s => s.ExamSnapshotJson).SingleAsync();
+            showReview = DataAccessLayer.Entities.ProctoringPolicy.FromSnapshot(snapshot).Analyzes(stream);
+        }
         var chunks = storage.Clips(sessionId, stream).OrderBy(clip => clip.Index)
             .Select(clip => new
             {
@@ -83,7 +88,7 @@ public class VideoUploadController(SessionAccess access, MediaLinkSigner signer,
     public async Task<IActionResult> FinalizeEvidence(int sessionId, Dictionary<string,int> manifest) {
         if (!await access.OwnsSessionAsync(User, sessionId)) return NotFound();
         if (!await access.CanCommandAsync(User, sessionId, EvidenceToken, evidence: true)) return Forbid();
-        if (!manifest.ContainsKey("camera") || manifest.Any(x => x.Key is not ("camera" or "screen" or "desk") || x.Value is < 0 or > 2048)) return BadRequest();
+        if (manifest.Any(x => x.Key is not ("camera" or "screen" or "desk") || x.Value is < 0 or > 2048)) return BadRequest();
         return Respond(await recordings.FinalizeAsync(User, EvidenceToken, sessionId, manifest));
     }
 }

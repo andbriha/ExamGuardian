@@ -8,6 +8,14 @@ QtObject {
     required property var cameraRecorder
     required property var deskRecorder
     required property var screenRecorder
+    readonly property var plan: exam.capturePlan || ({})
+    readonly property bool withCamera: plan.faceCamera !== "Off"
+    readonly property bool withMicrophone: plan.microphone !== "Off"
+    readonly property bool analyzeCamera: withCamera && plan.faceCamera !== "RecordOnly"
+    readonly property bool analyzeAudio: plan.microphone === undefined || plan.microphone === "RecordAndFlagSpeech"
+    readonly property bool withMedia: withCamera || withScreen || withDesk
+    property bool inputPrepared: false
+    readonly property bool lockdown: plan.lockdown !== false
     readonly property bool withScreen: exam.recordScreen !== false
     readonly property bool withDesk: exam.requireDeskCamera === true
     signal entered()
@@ -18,7 +26,7 @@ QtObject {
     property int phase: ExamSession.Idle
     property bool faulted: false
     readonly property bool active: phase === ExamSession.Running && !faulted
-    readonly property bool recordingDegraded: camera.degraded || (withScreen && screen.degraded) || (withDesk && desk.degraded)
+    readonly property bool recordingDegraded: (withCamera && camera.degraded) || (withScreen && screen.degraded) || (withDesk && desk.degraded)
 
     readonly property RecordingStream camera: RecordingStream {
         name: "camera"
@@ -60,9 +68,9 @@ QtObject {
     readonly property Timer rotation: Timer {
         interval: 30000
         repeat: true
-        running: session.active
+        running: session.active && session.withMedia
         onTriggered: {
-            session.camera.rotate()
+            if (session.withCamera) session.camera.rotate()
             if (session.active && session.withScreen) session.screen.rotate()
             if (session.active && session.withDesk) session.desk.rotate()
         }
@@ -76,7 +84,7 @@ QtObject {
     }
 
     function streamFor(streamName) {
-        if (streamName === "camera") return camera
+        if (streamName === "camera") return withCamera ? camera : null
         if (streamName === "screen") return withScreen ? screen : null
         if (streamName === "desk") return withDesk ? desk : null
         return null
@@ -90,9 +98,10 @@ QtObject {
     }
 
     function prepare() {
-        if (phase !== ExamSession.Idle) return
+        if (phase !== ExamSession.Idle && phase !== ExamSession.Finished) return
         phase = ExamSession.Preparing
-        media.prepareRecording(withDesk)
+        if (withMedia) media.prepareRecording(withDesk, withCamera, withScreen)
+        else begin(0, 0, 0)
     }
 
     function begin(cameraIndex, screenIndex, deskIndex) {
@@ -106,12 +115,14 @@ QtObject {
             failed(qsTr("Could not prepare desk recording. Contact your instructor."))
             return
         }
-        if (!exam.setKeyBlock(true)) {
+        if (lockdown && !inputPrepared && !exam.setKeyBlock(true)) {
             phase = ExamSession.Idle
             return
         }
-        camera.reset(cameraIndex)
-        camera.activeStream = true
+        if (withCamera) {
+            camera.reset(cameraIndex)
+            camera.activeStream = true
+        }
         if (withScreen) {
             screen.reset(screenIndex)
             screen.activeStream = true
@@ -120,10 +131,11 @@ QtObject {
             desk.reset(deskIndex)
             desk.activeStream = true
         }
-        media.startContinuousProctoring(Math.floor(exam.elapsedSeconds()))
+        if (analyzeCamera || analyzeAudio)
+            media.startContinuousProctoring(Math.floor(exam.elapsedSeconds()), analyzeCamera, analyzeAudio)
         phase = ExamSession.Running
         const startError = qsTr("Recording could not start. Check disk space and device permissions.")
-        if (!camera.openNext()) camera.markDegraded(startError)
+        if (withCamera && !camera.openNext()) camera.markDegraded(startError)
         if (withScreen && !screen.openNext()) screen.markDegraded(startError)
         if (withDesk && !desk.openNext()) desk.markDegraded(startError)
         entered()
@@ -175,8 +187,8 @@ QtObject {
     function pauseAtDeadline() {
         if (!active) return
         phase = ExamSession.Pausing
-        media.stopContinuousProctoring()
-        camera.stop()
+        if (analyzeCamera || analyzeAudio) media.stopContinuousProctoring()
+        if (withCamera) camera.stop()
         if (withScreen) screen.stop()
         if (withDesk) desk.stop()
         finalizeIfDrained()
@@ -190,7 +202,7 @@ QtObject {
         if (phase !== ExamSession.Paused || exam.durationSeconds <= 0) return
         phase = ExamSession.Preparing
         begin(camera.lastIndex + 1, screen.lastIndex + 1, desk.lastIndex + 1)
-        if (active) {
+        if (active && withMedia) {
             exam.reportEnvironmentObservation("recording_gap", "Local deadline passed while awaiting server confirmation")
             exam.reportEnvironmentObservation("recording_resumed", "Server confirmed additional time")
         }
@@ -198,13 +210,15 @@ QtObject {
 
     function stop() {
         if (phase === ExamSession.Preparing) {
+            if (lockdown && inputPrepared) exam.setKeyBlock(false)
+            exited()
             phase = ExamSession.Idle
             return
         }
         if (phase === ExamSession.Paused || phase === ExamSession.Pausing) {
             resumeRequested = false
             phase = ExamSession.Stopping
-            exam.setKeyBlock(false)
+            if (lockdown) exam.setKeyBlock(false)
             finalizeIfDrained()
             exited()
             return
@@ -212,9 +226,9 @@ QtObject {
         if (phase !== ExamSession.Running) return
         // Deactivating the screen source can synchronously stop its recorder.
         phase = ExamSession.Stopping
-        exam.setKeyBlock(false)
-        media.stopContinuousProctoring()
-        camera.stop()
+        if (lockdown) exam.setKeyBlock(false)
+        if (analyzeCamera || analyzeAudio) media.stopContinuousProctoring()
+        if (withCamera) camera.stop()
         if (withScreen) screen.stop()
         if (withDesk) desk.stop()
         finalizeIfDrained()
@@ -233,6 +247,6 @@ QtObject {
         }
         if (phase !== ExamSession.Stopping) return
         phase = ExamSession.Finished
-        media.finalizeEvidence(camera.lastIndex, withScreen ? screen.lastIndex : 0, withDesk ? desk.lastIndex : -1)
+        if (withMedia) media.finalizeEvidence(withCamera ? camera.lastIndex : -1, withScreen ? screen.lastIndex : 0, withDesk ? desk.lastIndex : -1)
     }
 }

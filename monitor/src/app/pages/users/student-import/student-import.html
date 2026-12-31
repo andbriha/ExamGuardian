@@ -8,7 +8,7 @@
       <h3>{{ r.group }} · Import complete</h3>
       <p>{{ r.created }} created · {{ r.skipped }} already in the group. Existing passwords are unchanged.</p>
       <app-group-credentials [group]="r.group" [members]="members" />
-      <p>Add a reference photo to each student profile before identity verification.</p>
+      <p>Light and Standard work without photos. Add reference photos for automatic identity checks.</p>
       <a class="secondary" routerLink="/groups" [queryParams]="{group:r.group}">Open group</a>
     </section>
   } @else {

@@ -61,7 +61,7 @@
     <div class="checkin-header">
       <div>
         <strong>Check-in requests waiting ({{ pendingAdmissions.length }})</strong>
-        <small>Students whose automated camera verification failed. Check the prompt and use an independent identity reference before approving entry.</small>
+        <small>Students waiting for examiner check-in. Check the prompt and use an independent identity reference before approving entry.</small>
       </div>
     </div>
     <ul class="checkin-list">
@@ -155,6 +155,9 @@
           <h3>{{ session.name }}</h3>
           <small>Attempt #{{ session.sessionId }} · {{ session.progress }}
             @if (session.verdict) { · {{ session.verdict }} }
+            @if (session.savedCount != null) { · {{ session.savedCount }} answers saved }
+            @if (session.answerRevision != null) { · Revision {{ session.answerRevision }} }
+            @if (!session.isFinished && session.deadlineUtc) { · Due {{ session.deadlineUtc | date:'HH:mm:ss' }} }
           </small>
         </div>
         <div class="actions">
@@ -193,9 +196,14 @@
           </button>
         }
         <details class="diagnostics">
-          <summary>{{ evidenceLabel(session.evidenceStatus) }} · Device status</summary>
-          <p>{{ session.analysisStatus }}. {{ session.audioStatus }}. {{ session.identityStatus }}.</p>
-          @if (session.correctiveGlassesAllowed != null) {
+          <summary>{{ evidenceLabel(session.evidenceStatus) }} · Attempt details</summary>
+          @if (session.proctoring; as plan) {
+            <p>{{ plan.checkIn === 'AccountOnly' ? 'Account sign-in' : 'Identity check at entry' }} · {{ plan.recordQuestionActivity ? 'Question log enabled' : 'Question log disabled' }}</p>
+          }
+          @if (session.analysisStatus || session.audioStatus || session.identityStatus) {
+            <p>{{ session.analysisStatus }} {{ session.audioStatus }} {{ session.identityStatus }}</p>
+          }
+          @if (session.proctoring?.faceCamera !== 'Off' && session.correctiveGlassesAllowed != null) {
             <p>{{ session.correctiveGlassesAllowed ? 'Corrective glasses approved' : 'No glasses approved' }} · No smart glasses · Mirrors must be removed or covered</p>
           }
           @if (!session.resumeRequested && !session.isFinished) {
@@ -211,8 +219,10 @@
       <p *ngIf="player.error || evidenceError" role="alert">{{ player.error || evidenceError }}</p>
         <app-recording-context [player]="player" [sessionId]="session.sessionId"
           [preferredView]="linkedView"
-          [screen]="exam?.recordScreen !== false" [gaze]="!!exam?.estimateGaze" [desk]="!!exam?.requireDeskCamera"
-          [logging]="!!exam?.recordQuestionActivity" [live]="!session.isFinished" [duration]="session.duration"
+          [camera]="session.proctoring?.faceCamera !== 'Off'" [screen]="(session.proctoring?.recordScreen ?? exam?.recordScreen) !== false"
+          [gaze]="!!exam?.estimateGaze" [desk]="session.proctoring ? session.proctoring.deskCamera !== 'Off' : !!exam?.requireDeskCamera"
+          [analyzeDesk]="session.proctoring?.deskCamera !== 'RecordOnly'"
+          [logging]="session.proctoring?.recordQuestionActivity ?? !!exam?.recordQuestionActivity" [live]="!session.isFinished" [duration]="session.duration"
           [expired]="session.evidenceStatus === 'Expired'" [marker]="activeViolationMarker"
           [observation]="activeViolationMarker?.violationType" [observations]="sessionViolations"
           (answerReviewed)="reloadAfterDecision()" (navigated)="activeViolationMarker = null" (review)="seekToViolation($event)" />

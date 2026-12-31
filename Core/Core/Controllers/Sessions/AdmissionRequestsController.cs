@@ -89,6 +89,8 @@ public sealed class AdmissionRequestsController(
         var exam = await access.AvailableExams(Actor).AsNoTracking().SingleOrDefaultAsync(e => e.Id == examId, Ct);
         if (exam == null) return NotFound();
         if ((body.ExpectedPolicyVersion ?? 1) != exam.PolicyVersion) return Updated(exam);
+        var plan = DataAccessLayer.Entities.ProctoringPolicy.For(exam);
+        if (plan.CheckIn != "ManualOnly" && !plan.ManualFallback) return Forbid();
         var now = DateTime.UtcNow;
         if (now < ExamSchedule.For(exam).Start.AddMinutes(-exam.LobbyMinutes))
             return Conflict(new { message = "The waiting room has not opened yet." });
@@ -196,7 +198,9 @@ public sealed class AdmissionRequestsController(
         if (!ValidChallenge(snapshot, body.Challenge) || snapshot.AdmissionId == null) return Conflict();
         var frame = await ImageSanitizer.JpegAsync(body.Photo, Ct);
         if (frame == null) return BadRequest();
-        var matched = await openingCheck.MatchesAsync(snapshot.AdmissionId, Actor, frame, Ct);
+        // A manual-only policy keeps both decisions with the examiner.
+        var matched = ProctoringPolicy.For(snapshot.Exam).CheckIn == "VerifiedProfile"
+            && await openingCheck.MatchesAsync(snapshot.AdmissionId, Actor, frame, Ct);
 
         await using var tx = await db.Database.BeginTransactionAsync(Ct);
         var r = await Locked(id, examId);

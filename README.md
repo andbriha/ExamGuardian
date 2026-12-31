@@ -10,12 +10,22 @@ Imagine an English listening exam. The teacher uploads an audio clip, adds multi
 
 | Stage | Student | Teacher |
 | --- | --- | --- |
-| Before the exam | Signs in, reads the rules and checks the camera and microphone. | Chooses a group, sets a start time and decides whether students can use paper. |
-| During the exam | Listens to the clip and answers questions. The app saves answers and records the camera. The teacher can turn off screen recording. | Sees who has started, checks connection problems and opens recent camera images. |
-| After an interruption | Can explain what happened and attach a photo. | Reviews the interruption and decides whether to allow the student to continue. |
+| Before the exam | Signs in, reads the rules and checks the devices listed on the exam card. | Chooses a group, a start time and a proctoring profile. |
+| During the exam | Plays the clip and answers questions. The app saves drafts and follows the recording agreement. | Checks progress, connections and any observations. |
+| After an interruption | Keeps the app open to reconnect. After a restart, requests permission to continue. | Reviews restart requests and decides whether to allow continuation. |
 | After the exam | Submits answers for grading. | Grades written answers, reviews flagged moments and exports approved results. |
 
 **The teacher makes the final decision.** For example, a student looking down might be writing on paper. The teacher can check the recording and the exam rules before deciding what happened. The academic score and the decision about exam integrity are recorded separately.
+
+## How much supervision does an exam need?
+
+| Profile | Entry | Recording |
+| --- | --- | --- |
+| **Light** | Account only | No video or sound |
+| **Standard** | Account only, no profile photo | One silent camera with automated observations |
+| **Verified** (default) | Photo and speech checks with an examiner fallback | Camera, microphone and screen with periodic face checks |
+
+Teachers can [customize the checks](web-site/src/pages/guide/index.mdx#choose-the-least-intrusive-setup-that-fits-the-task), including adding a desk camera for written work. Students see their requirements before starting. Automated observations go to the teacher without covering questions or stopping listening exercises.
 
 ## How many students can take an exam together?
 
@@ -92,7 +102,7 @@ These tests used simulated clients on one CPU host. They do not establish a safe
 
 | Who uses it | What it does |
 |---|---|
-| Student desktop app | Shows questions, saves answers and captures camera, microphone and optional screen data. |
+| Student desktop app | Shows questions, saves answers and captures only the media enabled for the attempt. |
 | Teacher web panel | Manages groups and exams, tracks session status and lets teachers review recordings and results. |
 | Exam server | Checks access, controls deadlines, saves answers, calculates scores and records teacher decisions. |
 | AI service | Checks identity and analyses camera frames and audio samples for moments worth reviewing. |

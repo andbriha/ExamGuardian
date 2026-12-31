@@ -16,7 +16,7 @@ public:
     bool screenReady() const { return m_screen; }
     double rmsLevel() const { return m_rms; }
     double peakLevel() const { return m_peak; }
-    Q_INVOKABLE void start(bool checkScreen);
+    Q_INVOKABLE void start(bool checkScreen, bool checkMicrophone = true);
     Q_INVOKABLE void stop();
     void processChunk(double rms, double peak, int durationMs);
 signals:

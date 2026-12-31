@@ -1,3 +1,4 @@
+import { ProctoringPolicy } from './proctoring';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -21,6 +22,7 @@ export interface QuestionDto {
 }
 
 export interface ExamDto {
+  proctoring?: ProctoringPolicy;
   isDraft?: boolean;
   policyVersion?: number;
   id: number;
@@ -72,6 +74,7 @@ export interface ActiveExamSummary {
 }
 
 export interface CreateExamDto {
+  proctoring?: ProctoringPolicy;
   isDraft?: boolean;
   expectedPolicyVersion?: number;
   glassesStudentIds?: string[];
@@ -131,6 +134,7 @@ export interface ExamAuthoringQuestionDto {
 }
 
 export interface ExamAuthoringDto {
+  proctoring?: ProctoringPolicy;
   isDraft?: boolean;
   policyVersion?: number;
   id: number;

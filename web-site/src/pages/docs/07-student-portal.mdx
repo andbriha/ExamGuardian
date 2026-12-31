@@ -18,9 +18,19 @@ Use the **student portal link from your teacher**. If you received the school’
 1. Check that the school address matches the one your teacher gave you.
 2. Open **Windows SmartScreen &amp; SHA-256 verification** on `/landing/` and compare the file’s SHA-256 hash using PowerShell (`Get-FileHash`). Self-hosted university builds may display *Windows protected your PC*; once the hash matches your school’s manifest, select **More info → Run anyway** while keeping Windows Defender enabled.
 3. Install the Windows package or extract the entire portable ZIP to a writable folder. Keep the Qt libraries and plugins beside the executable.
-4. Launch the client, sign in to the application origin supplied by the school, and select **Check my setup** to check your environment, camera lighting, microphone and connection without starting an attempt. Allow a moment for background noise measurement, then say a few words. A green microphone indicator means the app detected sound. It cannot tell whether speech is intelligible. The app also checks local screen capture by default when no exam is selected.
-5. Check the schedule, time zone and rules. For a paper exam also select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
+4. Sign in to the server your school supplied. Select your exam **before** opening **Check my setup** to test just the devices that exam needs. The general test without an exam selected also checks the camera, microphone and screen. It does not start an attempt. A green microphone indicator means the app detected sound. Listen to a test clip separately to check your headphones.
+5. Check the schedule, time zone and rules. If the exam requires a desk camera also select **Check two cameras** and confirm that the second picture shows your desk. This preview is available before the scheduled start. If the exam requires two cameras and the button is missing, check the client version with your teacher.
 6. Check audio output for listening questions. If the teacher permits headphones, use them for listening questions. Close unrelated windows and remove private material from the recording area.
+
+## Which devices do I need?
+
+Read your exam card and the agreement. Your teacher can change individual checks.
+
+- **Light** starts with sign-in only. No photo, camera, microphone or screen capture.
+- **Standard** uses one camera without sound. Centre yourself and confirm that you are visible. You do not need a profile photo.
+- **Verified** starts with a photo check, a spoken challenge and computer checks. It records your camera, microphone and screen. If you have no profile photo, check whether your teacher offers examiner check-in before exam day.
+
+You can listen to a question with your microphone off. A second camera is only needed if the card says so.
 
 ## Position two cameras for paper exams
 
@@ -53,7 +63,7 @@ The server varies the number of hands to raise. Your app checks the movement loc
 
 The app checks exposure and looks for a bright four-sided region with contrasting edges, including slightly tilted sheets on warm desk surfaces. When a page candidate is visible, the desk preview draws a live four-corner outline, estimates how much of the frame the page occupies, and gives specific guidance if the sheet is cropped at the border, too small, too tight for both wrists, steeply foreshortened, or partly covered by hands. The optional palm detector looks for open hands. The two checks can succeed in separate recent frames. A change in framing can clear a previous success. The app also compares small versions of both pictures during setup, including a mirrored view. Three consecutive close matches prompt a camera check. The automatic checks cannot verify the keyboard, pen tip, exact mounting angle or what lies outside the picture.
 
-During the exam, a warning may appear if the lens seems covered or the page and hands disappear together for several samples. Check the camera angle and lighting. The message does not pause the timer or change your score.
+Adjust the view before starting. During the exam, a hand over the page or a change in head position will not cover your questions or interrupt listening. A persistent device problem may show a small status indicator. Your teacher reviews any observations.
 
 ## If the computer check blocks entry
 
@@ -68,7 +78,7 @@ Before the exam starts, the desktop app runs a quick local check for active virt
 
 ## At the start
 
-Select the exam when it becomes available. Read the agreement, complete the equipment and identity checks and follow the prompts. If the waiting room opens early, keep the client open and your face visible after verification. The countdown ends with another camera check before questions open.
+Read the agreement and complete only the checks shown. If you enter a waiting room, keep the app open. Photo check-in requires a fresh camera view when the exam opens. With examiner-only entry, your teacher reviews the opening photo.
 
 **How much time will I have?** Check the entry rule in the exam card. For a 60-minute exam scheduled at 09:00, starting at 09:10 gives two possible outcomes.
 
@@ -79,7 +89,7 @@ Select the exam when it becomes available. Read the agreement, complete the equi
 
 Reopening the app never resets the clock. The entry window limits when you can start. It does not shorten an attempt already in progress.
 
-**If the automatic check fails**, use **Face camera &amp; request examiner check-in** when it appears. Look at the camera, then follow the gesture or code prompt. Keep documents out of view. Your examiner reviews the photos. If you were approved early, face the camera again at opening. Another review may be needed if the system cannot confirm the match. Keep the same window open.
+**If examiner check-in is offered**, use **Face camera &amp; request examiner check-in** when it appears. Look at the camera, then follow the gesture or code prompt. Keep documents out of view. Your examiner reviews the photos. If you were approved early, face the camera again at opening. Another review may be needed if the system cannot confirm the match. Keep the same window open.
 
 **If your timer reaches zero offline**, stop working and keep the app open. Answers lock immediately. Recording can continue for five more minutes, then pauses. If the server confirms you still have time, recording restarts and you can continue the same attempt. The teacher can see a recording gap. A pause does not grant extra time.
 
@@ -88,13 +98,13 @@ Reopening the app never resets the clock. The entry window limits when you can s
 | Exam missing | Check the account, server address and group with your teacher. Refresh the catalog. |
 | Two cameras listed but both show your face | Connect a separate camera that can point at the paper. Repeat the local preview. |
 | Update required | Get the matching release from your school's `/landing/` page before starting. Keep any existing profile and pending uploads intact. |
-| Network lost | Stay in view, keep the app open and check that the server confirms answers when the connection returns. See your exam's [reconnection policy](/docs/review-evidence#choose-what-happens-at-the-deadline). |
-| App closed or power lost | Sign back in, follow the continuation prompt and explain the interruption. Only your teacher can approve continuation when required. Even if the deadline passes before they respond, answers already saved on the server are preserved for review. |
+| Network lost | Keep the app open. Stay in view if a camera is required. The same running attempt reconnects without another identity check. Check that the server confirms answers when the connection returns. See your exam's [reconnection policy](/docs/review-evidence#choose-what-happens-at-the-deadline). |
+| App closed or power lost | Sign back in, follow the continuation prompt and explain the interruption. Your teacher must approve a restart. If your exam requires verification, repeat it when prompted. Approval to continue does not replace check-in. Even if the deadline passes before they respond, answers already saved on the server are preserved for review. |
 | Uploads still pending | Leave the client connected. Keep the same profile, account and server. Report the session and time to your teacher. |
 
 ## What your teacher can see
 
-The front recording includes your microphone. Screen recording is **optional** and runs only if your teacher enabled it for the exam; when enabled, it captures what appears on the recorded display, including temporary scratchpad notes. Paper exams add a desk recording. Read [Data and privacy](/docs/privacy) for what is stored and how retention works, and ask your teacher about your school's deletion schedule.
+The agreement lists what is recorded. A silent camera recording contains no microphone audio. Screen capture can include temporary scratchpad notes. The desk view has no sound. If question logging is on, your teacher can review visits and edits even without video. Read [Data and privacy](/docs/privacy) for what is stored and ask your school about its deletion schedule.
 
 Looking down to write on permitted paper can be part of the task. The software can mark a moment for review. Your teacher can look at the surrounding footage and check the exam rules. [Compare the two views of a geometry question](/docs/one-exam#the-glance).
 

@@ -336,6 +336,9 @@ namespace DataAccessLayer.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
 
+                    b.Property<string>("ProctoringJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("RawContent")
                         .IsRequired()
                         .HasColumnType("text");

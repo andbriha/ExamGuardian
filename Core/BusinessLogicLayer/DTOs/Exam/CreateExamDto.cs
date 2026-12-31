@@ -2,6 +2,7 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public class CreateExamDto
 {
+    public DataAccessLayer.Entities.ProctoringPolicy? Proctoring { get; set; }
     public int? ExpectedPolicyVersion { get; set; }
     public bool IsDraft { get; set; }
     public string Title { get; set; } = null!;

@@ -29,7 +29,7 @@ ProcessViewModel::ProcessViewModel(QObject *parent) : QObject(parent) {
     settled->setInterval(900);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, [settled] { settled->start(); });
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, [settled] { settled->start(); });
-    connect(settled, &QTimer::timeout, this, &ProcessViewModel::poll);
+    connect(settled, &QTimer::timeout, this, [this] { if (m_watchDisplays) poll(); });
 }
 
 void ProcessViewModel::runFullScan() {

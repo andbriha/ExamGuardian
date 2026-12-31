@@ -8,6 +8,8 @@ from core.episodes import observe
 
 
 def process_audio(session_id, session, pcm_bytes, sample_rate, relative_ts, analyzer, speech_provider):
+    if session.get("proctoring", {}).get("microphone", "RecordAndFlagSpeech") != "RecordAndFlagSpeech":
+        return None
     window = append_audio(session_id, pcm_bytes, sample_rate, relative_ts)
     if window is None:
         return None

@@ -37,8 +37,8 @@ public class ExamSessionsController(
         if (!await access.CanReadAsync(User, id)) return NotFound();
         var examiner = User.IsInRole(SystemRoles.Examiner);
         var session = await queries.GetByIdAsync(id, forExaminer: examiner);
-        if (examiner && session is { IsFinished: true } && session.EvidenceStatus != "Expired")
-            session.RecordingReview = checklist.Inspect(id, session.StartTime, session.IntegrityHistoryJson, session.EvidenceManifestJson);
+        if (examiner && session is { IsFinished: true } && session.EvidenceStatus is not ("Expired" or "NotRequired"))
+            session.RecordingReview = checklist.Inspect(id, session.StartTime, session.IntegrityHistoryJson, session.EvidenceManifestJson, session.Proctoring);
         return Ok(session);
     }
 
@@ -64,9 +64,14 @@ public class ExamSessionsController(
         if (dto.ConsentAccepted == false || (config.GetValue<bool>("Privacy:RequireExplicitConsent") && dto.ConsentAccepted != true))
             return BadRequest(new { message = "Explicit privacy and recording consent is required before starting the exam." });
         dto.LoginSession = User.FindFirst("sid")?.Value ?? "";
-        var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId, dto.LoginSession);
-        if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
-        dto.AdmissionId = proof.Id;
+        // Only the locked exam policy in StartSessionAsync can permit an empty proof.
+        if (!string.IsNullOrEmpty(dto.AdmissionToken))
+        {
+            var proof = admission.ValidateProof(dto.AdmissionToken, dto.StudentId, dto.ExamId, dto.LoginSession);
+            if (proof is null) return BadRequest(new { message = "A fresh identity verification is required for this exam." });
+            dto.AdmissionId = proof.Id;
+            dto.AdmissionPolicyVersion = proof.PolicyVersion;
+        }
         var active = await access.LatestAttemptAsync(User, dto.ExamId, Request.Headers["X-Session-Token"], activeOnly: true);
         dto.CurrentClientId = active?.ClientId;
         try
@@ -167,11 +172,11 @@ public class ExamSessionsController(
             var attempt = await access.VisibleSessions(User).AsNoTracking().SingleAsync(s => s.Id == id);
             if (attempt.AdmissionId?.StartsWith("dev_") == true)
                 return Conflict(new { message = "DEV attempt: identity verification was skipped. This result cannot be accepted." });
-            var review = checklist.Inspect(id, attempt.StartTime, attempt.IntegrityHistoryJson, attempt.EvidenceManifestJson);
+            var review = checklist.Inspect(id, attempt.StartTime, attempt.IntegrityHistoryJson, attempt.EvidenceManifestJson, attempt.Proctoring());
             if (!request.RecordingChecked && review.Interruption)
                 return Conflict(new { code = "check_recording", message =
                     "Review the available recordings around each interruption." });
-            if (attempt.EvidenceStatus != "Delivered")
+            if (!attempt.HasCompleteEvidence())
             {
                 if (attempt.EvidenceStatus == "Expired")
                     return Conflict(new { message = "Evidence expired before review and cannot be accepted." });

@@ -80,9 +80,10 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
                 ScoreCalculated = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut"),
                 Status = s.IsFinished && s.Status == "InProgress" ? "Completed" : s.Status,
                 s.EvidenceStatus, s.AcceptedWithGap, s.IntegrityVerdict,
-                RecordingChecks = s.IsFinished && s.EvidenceStatus != "Expired" &&
+                Proctoring = DataAccessLayer.Entities.ProctoringPolicy.Read(s.Exam.ProctoringJson),
+                RecordingChecks = s.IsFinished && s.EvidenceStatus != "Expired" && s.EvidenceStatus != "NotRequired" &&
                     s.IntegrityVerdict != "Accepted" && s.IntegrityVerdict != "Rejected" && s.IntegrityVerdict != "Retake"
-                    ? checklist.ForRoster(s.Id, s.EvidenceRevision, s.StartTime, s.IntegrityHistoryJson, s.EvidenceManifestJson)
+                    ? checklist.ForRoster(s.Id, s.EvidenceRevision, s.StartTime, s.IntegrityHistoryJson, s.EvidenceManifestJson, DataAccessLayer.Entities.ProctoringPolicy.Read(s.Exam.ProctoringJson))
                     : null,
                 IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
                 CheckInMethod = CheckInAccess.MethodForReport(s.AdmissionId, s.PreviousAdmissionIds),

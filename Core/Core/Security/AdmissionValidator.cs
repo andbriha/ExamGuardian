@@ -7,7 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Core.Security;
 
-public record AdmissionProof(string Id, bool IsManual = false);
+public record AdmissionProof(string Id, bool IsManual = false, int? PolicyVersion = null);
 
 public sealed class AdmissionValidator(IConfiguration config, IWebHostEnvironment environment)
 {
@@ -45,26 +45,26 @@ public sealed class AdmissionValidator(IConfiguration config, IWebHostEnvironmen
 
     public AdmissionProof? ValidateProof(string token, Guid studentId, int examId, string? loginSession = null)
     {
-        var normal = ValidateToken(token, studentId, examId, mode: "normal", loginSession: null);
-        if (normal is not null) return new(normal, IsManual: false);
+        var normal = ValidateToken(token, studentId, examId, mode: "normal", loginSession: loginSession);
+        if (normal is not null) return normal;
 
         if (!string.IsNullOrWhiteSpace(loginSession))
         {
             var manual = ValidateToken(token, studentId, examId, mode: "manual", loginSession: loginSession);
-            if (manual is not null) return new(manual, IsManual: true);
+            if (manual is not null) return manual;
         }
 
 #if EXAMGUARDIAN_DEVELOPMENT
         if (environment.IsDevelopment() && config.GetValue<bool>("Development:AllowIdentityBypass"))
         {
             var development = ValidateToken(token, studentId, examId, mode: "development", loginSession: null);
-            if (development is not null) return new(development, IsManual: false);
+            if (development is not null) return development;
         }
 #endif
         return null;
     }
 
-    private string? ValidateToken(string token, Guid studentId, int examId, string mode, string? loginSession)
+    private AdmissionProof? ValidateToken(string token, Guid studentId, int examId, string mode, string? loginSession)
     {
         try
         {
@@ -110,16 +110,22 @@ public sealed class AdmissionValidator(IConfiguration config, IWebHostEnvironmen
             if (mode == "manual" && principal.FindFirst("sid")?.Value != loginSession)
                 return null;
 
+            if (mode == "normal" && principal.HasClaim(c => c.Type == "policy_version") &&
+                (string.IsNullOrEmpty(loginSession) || principal.FindFirst("sid")?.Value != loginSession))
+                return null;
             var id = principal.FindFirst("jti")?.Value;
-            if (id is null || !Regex.IsMatch(id, @"^[a-zA-Z0-9_-]{16,128}$"))
+            if (id is null || id.StartsWith("account_", StringComparison.Ordinal) || !Regex.IsMatch(id, @"^[a-zA-Z0-9_-]{16,128}$"))
                 return null;
 
-            return mode switch
+            var valid = mode switch
             {
-                "development" => id.StartsWith("dev_", StringComparison.Ordinal) ? id : null,
-                "manual" => id.StartsWith("manual_", StringComparison.Ordinal) ? id : null,
-                _ => !id.StartsWith("dev_", StringComparison.Ordinal) && !id.StartsWith("manual_", StringComparison.Ordinal) ? id : null
+                "development" => id.StartsWith("dev_", StringComparison.Ordinal),
+                "manual" => id.StartsWith("manual_", StringComparison.Ordinal),
+                _ => !id.StartsWith("dev_", StringComparison.Ordinal) && !id.StartsWith("manual_", StringComparison.Ordinal)
             };
+            if (!valid) return null;
+            return new(id, mode == "manual",
+                int.TryParse(principal.FindFirst("policy_version")?.Value, out var version) ? version : null);
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException) { return null; }
     }

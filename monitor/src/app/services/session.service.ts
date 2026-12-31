@@ -1,3 +1,4 @@
+import { ProctoringPolicy } from './proctoring';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
@@ -11,6 +12,7 @@ export interface RecordingChecklist {
 }
 
 export interface ExamSessionDto {
+  proctoring?: ProctoringPolicy;
   recordingReview?: RecordingChecklist;
   recordingChecks?: { pending: number; required: number } | null;
   recordScreen?: boolean;
@@ -20,7 +22,7 @@ export interface ExamSessionDto {
   id: number;
   reviewVersion?: string;
   identityVerificationSkipped?: boolean;
-  checkInMethod?: 'ManualExaminerReview' | 'Automatic' | 'Development' | null;
+  checkInMethod?: 'AccountOnly' | 'ManualExaminerReview' | 'Automatic' | 'Development' | null;
   studentId: string;
   correctiveGlassesAllowed?: boolean | null;
   studentName: string;
@@ -73,12 +75,14 @@ export interface PendingAdmissionRequest {
 }
 
 export type LiveAttempt = Pick<ExamSessionDto,
-  'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount' | 'recordingChecks' | 'identityVerificationSkipped' | 'acceptedWithGap'
+  'proctoring' | 'checkInMethod' | 'id' | 'examId' | 'studentId' | 'studentName' | 'correctiveGlassesAllowed' | 'isFinished' | 'evidenceStatus' | 'violationCount' | 'recordingChecks' | 'identityVerificationSkipped' | 'acceptedWithGap'
 > & {
   status?: string;
   integrityVerdict?: string;
   lateAnswerCount?: number;
   deadlineUtc?: string;
+  savedCount?: number | null;
+  answerRevision?: number | null;
   startTime?: string;
   endTime?: string;
   lastSeenAt: string | null;

@@ -32,13 +32,13 @@ Both environments use the same examination logic. Neither seeds demo exams by de
 
 ### Hardware and sizing reference
 
-The numbers below reflect the current capture targets (face video 720p / 15 fps / 800 kbps, optional screen 720p / 5 fps / 500 kbps, optional desk 720p / 10 fps) and measured single-host CPU memory (~1.4 GiB for Inference). **Classroom concurrency with real faces and live identity matching still requires a local rehearsal on your hardware** — see [Capacity and test results](/docs/performance).
+Light stores answers and the question log without media files. For exams with recording, the numbers below reflect the current capture targets (face video 720p / 15 fps / 800 kbps, optional screen 720p / 5 fps / 500 kbps, optional desk 720p / 10 fps) and measured single-host CPU memory (~1.4 GiB for Inference). **Classroom concurrency with real faces and live identity matching still requires a local rehearsal on your hardware** — see [Capacity and test results](/docs/performance).
 
 | Resource | Recommended starting point (15–30 students) | Sizing notes |
 | --- | --- | --- |
 | **CPU** | 4–8 physical cores (x86_64) | Set `INFERENCE_CPU_THREADS=4` as a baseline; adaptive sampling (`1–6 s`) sheds live frame load under bursts. |
 | **RAM** | 8–16 GiB | Inference holds MediaPipe, DeepFace, YOLO and optional wav2vec2 (~1.4–2.5 GiB RSS), plus PostgreSQL and Core API. |
-| **Disk (per student, per hour)** | ~360 MB (face only) · ~585 MB (+ screen) · ~900 MB (+ screen &amp; desk) | Reserve headroom for bursts and backups; Core returns HTTP `507` if free disk falls below its guard threshold. |
+| **Disk (per student, per hour)** | 0 MB of media (Light) · ~360 MB (face only) · ~585 MB (+ screen) · ~900 MB (+ screen &amp; desk) | Reserve headroom for bursts and backups. Core returns HTTP `507` if free disk falls below its guard threshold. |
 | **Network** | ~1.0–2.5 Mbps upstream per student | Live frames are capped at 960 px (JPEG q=85); clips upload in ~30 s chunks with exponential backoff + jitter. |
 
 ```powershell
@@ -83,7 +83,7 @@ Replace the application port if you changed `APP_PORT`. Documentation and the ap
 
 ### 3. Sign in and connect a client
 
-Use `BOOTSTRAP_EXAMINER_LOGIN` and `BOOTSTRAP_EXAMINER_PASSWORD` from `.env.dev` for the initial examiner account. An empty installation needs students, reference photos, and an exam before a student can begin. Follow [Run an exam](/guide).
+Use `BOOTSTRAP_EXAMINER_LOGIN` and `BOOTSTRAP_EXAMINER_PASSWORD` from `.env.dev` for the initial examiner account. Create student accounts and publish an exam. For a quick first run, select **Light**. Add profile photos for automatic identity checks. Follow [Run an exam](/guide).
 
 ```powershell
 ./scripts/Start-Client.ps1

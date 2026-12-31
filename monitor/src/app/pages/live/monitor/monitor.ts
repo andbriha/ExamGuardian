@@ -544,7 +544,8 @@ export class MonitorComponent implements OnInit, OnDestroy {
         if (this.selectedSession?.sessionId === st.sessionId) this.context?.showJournal(true);
       });
     }
-    this.player.load(st.sessionId, this.player.stream, target?.relativeTimestampSeconds ?? start);
+    if (st.proctoring?.faceCamera === 'Off' && !st.proctoring.recordScreen) this.player.clear();
+    else this.player.load(st.sessionId, st.proctoring?.faceCamera === 'Off' ? 'screen' : 'camera', target?.relativeTimestampSeconds ?? start);
 
     this.loadObservations(st.sessionId);
   }
@@ -591,7 +592,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
     this.choose(session, alert.raw);
   }
 
-  evidenceLabel(status: string): string { return ({Pending: 'Awaiting upload',Delivered: 'Recordings delivered',Partial: 'Incomplete recordings',Unknown: 'Completeness unknown',Expired: 'Retention period expired'} as Record<string,string>)[status] || 'Completeness unknown'; }
+  evidenceLabel(status: string): string { return ({NotRequired: 'No recording required',Pending: 'Awaiting upload',Delivered: 'Recordings delivered',Partial: 'Incomplete recordings',Unknown: 'Completeness unknown',Expired: 'Retention period expired'} as Record<string,string>)[status] || 'Completeness unknown'; }
   decideAppeal(id: number, allow: boolean): void {
     const request = this.decisions.appeal;
     if (request?.id !== id) return;
@@ -610,7 +611,7 @@ export class MonitorComponent implements OnInit, OnDestroy {
     if (!student) return;
     this.confirmation.ask({
       title: 'Stop this attempt?',
-      message: `Answers and recordings for ${student.name} (#${student.sessionId}) will be kept.`,
+      message: `Answers and available evidence for ${student.name} (#${student.sessionId}) will be kept.`,
       action: 'Stop attempt', destructive: true
     }, () => {
       if (!this.rosterError && this.selectedSession?.sessionId === student.sessionId && !this.selectedSession.isFinished && !this.selectedSession?.resumeRequested)
