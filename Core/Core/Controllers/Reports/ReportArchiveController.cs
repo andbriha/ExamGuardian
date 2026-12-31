@@ -3,6 +3,7 @@ using BusinessLogicLayer.Services.Sessions;
 using BusinessLogicLayer.Services.Proctoring;
 using Core.Security;
 using Core.Services.Recordings;
+using Core.Services.Sessions;
 using DataAccessLayer.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +14,7 @@ namespace Core.Controllers.Reports;
 [ApiController, Route("api/report-archive"), Authorize(Roles = SystemRoles.Examiner)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ReportArchiveController(AppDbContext db, SessionAccess access, RosterAccess roster,
-    RecordingChecklistService checklist) : ControllerBase
+    RecordingChecklistService checklist, AttemptPolicyCache policies) : ControllerBase
 {
     [HttpGet("catalog")]
     public async Task<IActionResult> Catalog(CancellationToken ct)
@@ -72,7 +73,7 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
             .Select(u => new { u.Id, u.FullName, u.Login, u.Group, u.Role }).ToArrayAsync(ct);
         var ids = rows.Select(u => u.Id).ToArray();
         var contextual = ObservationPolicy.ContextualTypes;
-        var sessions = await attempts.Where(s => ids.Contains(s.StudentId))
+        var records = await attempts.Where(s => ids.Contains(s.StudentId))
             .OrderByDescending(s => s.StartTime).ThenByDescending(s => s.Id)
             .Select(s => new {
                 s.Id, s.StudentId, StudentName = s.Student.FullName, s.ExamId, ExamTitle = s.Exam.Title,
@@ -80,10 +81,7 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
                 ScoreCalculated = s.IsFinished && (s.Status == "Completed" || s.Status == "TimedOut"),
                 Status = s.IsFinished && s.Status == "InProgress" ? "Completed" : s.Status,
                 s.EvidenceStatus, s.AcceptedWithGap, s.IntegrityVerdict,
-                RecordingChecks = s.IsFinished && s.EvidenceStatus != "Expired" &&
-                    s.IntegrityVerdict != "Accepted" && s.IntegrityVerdict != "Rejected" && s.IntegrityVerdict != "Retake"
-                    ? checklist.ForRoster(s.Id, s.EvidenceRevision, s.StartTime, s.IntegrityHistoryJson, s.EvidenceManifestJson)
-                    : null,
+                s.EvidenceRevision, s.IntegrityHistoryJson, s.EvidenceManifestJson,
                 IntegrityNotes = s.IntegrityVerdict == "UnderReview" ? null : s.IntegrityNotes,
                 CheckInMethod = CheckInAccess.MethodForReport(s.AdmissionId, s.PreviousAdmissionIds),
                 IdentityVerificationSkipped = s.AdmissionId != null && s.AdmissionId.StartsWith("dev_"),
@@ -95,6 +93,17 @@ public sealed class ReportArchiveController(AppDbContext db, SessionAccess acces
                 ConfirmedObservationCount = s.Violations.Count(v => v.ReviewDecision == "Confirmed"),
                 ViolationCount = s.Violations.Count
             }).ToListAsync(ct);
+        var plans = await policies.ForRosterAsync(db, records.Select(s => (s.Id, s.StudentId)), ct);
+        var sessions = records.Where(s => plans.ContainsKey(s.Id)).Select(s => new
+        {
+            s.Id, s.StudentId, s.StudentName, s.ExamId, s.ExamTitle, s.StartTime, s.EndTime, s.Score,
+            s.PassingScoreAtStart, s.IsFinished, s.ScoreCalculated, s.Status, s.EvidenceStatus, s.AcceptedWithGap,
+            s.IntegrityVerdict, s.IntegrityNotes, s.CheckInMethod, s.IdentityVerificationSkipped, s.LateAnswerCount,
+            s.PendingObservationCount, s.BlockingPendingObservationCount, s.ConfirmedObservationCount, s.ViolationCount,
+            Proctoring = plans[s.Id],
+            RecordingChecks = checklist.ForRoster(s.Id, s.EvidenceRevision, s.StartTime, s.IntegrityHistoryJson,
+                s.EvidenceManifestJson, plans[s.Id], s.IsFinished, s.EvidenceStatus, s.IntegrityVerdict)
+        });
         return Ok(new { students = rows, sessions, total, matched, finished = totals?.Finished ?? 0, accepted = totals?.Accepted ?? 0 });
     }
 }

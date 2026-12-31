@@ -34,7 +34,7 @@ export function reviewItem(row: GroupResultRow): ReviewItem | undefined {
     : s.confirmedObservationCount ? 'Confirmed events · ' + s.confirmedObservationCount
     : checks?.required ? 'Recording checks · ' + checks.required
     : checks?.pending ? 'Analyzing clips'
-    : s.evidenceStatus !== 'Delivered' ? 'Check delivery'
+    : !['Delivered', 'NotRequired', 'Expired'].includes(s.evidenceStatus) ? 'Check delivery'
     : s.integrityVerdict === 'Inconclusive' ? 'Insufficient evidence' : '';
   return {
     id: s.id, name: row.student.fullName, login: row.student.login,

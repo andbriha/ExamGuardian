@@ -34,7 +34,7 @@
         </div>
         <div class="card-body evidence-player">
           <app-recording-context [player]="player" [sessionId]="currentViolation?.examSessionId"
-            [screen]="recordScreen" [gaze]="estimateGaze" [desk]="requireDeskCamera"
+            [camera]="camera" [analyzeDesk]="analyzeDesk" [screen]="recordScreen" [gaze]="estimateGaze" [desk]="requireDeskCamera"
             [logging]="logging" [expired]="expired" [live]="live" [duration]="duration"
             [marker]="activeMarker" [observation]="(activeMarker ?? currentViolation)?.violationType"
             [observations]="sessionViolations" (review)="seekToViolation($event)" (navigated)="activeMarker = null" />

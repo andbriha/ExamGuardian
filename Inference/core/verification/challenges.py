@@ -25,6 +25,8 @@ def _ensure_tables(db):
     for name, definition in {
         "lobby_start": "REAL",
         "login_session": "TEXT",
+        "policy_version": "INTEGER",
+        "verify_speech": "INTEGER DEFAULT 1",
         "sequence": "TEXT",
         "step": "INTEGER DEFAULT 0",
         "motion": "TEXT DEFAULT '{}'",
@@ -162,7 +164,7 @@ async def cleanup_loop():
         await asyncio.sleep(300)
 
 
-def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_session=None):
+def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_session=None, policy_version=None, verify_speech=True):
     challenge_id, task = secrets.token_urlsafe(32), sequence[0]
     expires = time.time() + 240
     images = Path(os.environ.get("INFERENCE_IMAGES_PATH", "images"))
@@ -178,8 +180,8 @@ def create(student_id, exam_id, sequence, phrase, lobby_start=None, login_sessio
             db.execute("DELETE FROM challenge_frames WHERE challenge=?", (old_id,))
         db.execute("DELETE FROM challenges WHERE student=? AND used=0", (student_id,))
         db.execute(
-            "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase,lobby_start,login_session) VALUES (?,?,?,?,?,?,?,?,?)",
-            (challenge_id, student_id, exam_id, task, expires, json.dumps(sequence), phrase, lobby_start, login_session),
+            "INSERT INTO challenges (id,student,exam,task,expires,sequence,phrase,lobby_start,login_session,policy_version,verify_speech) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (challenge_id, student_id, exam_id, task, expires, json.dumps(sequence), phrase, lobby_start, login_session, policy_version, int(verify_speech)),
         )
         if photo.is_file():
             (references / (challenge_id + ".jpg")).write_bytes(photo.read_bytes())

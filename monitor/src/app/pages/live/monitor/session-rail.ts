@@ -2,7 +2,7 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AlertQueue, AlertView } from './alert-queue';
-import { nextStep, sessionFilters, StudentSessionView } from './live-roster';
+import { section, nextStep, sessionFilters, StudentSessionView } from './live-roster';
 import { stamp } from '../../../services/evidence-timeline';
 import { priorityLabel, deviceContext } from '../../../services/observation-presentation';
 
@@ -28,6 +28,7 @@ export class SessionRail {
   @Output() jump = new EventEmitter<AlertView>();
   @Output() reset = new EventEmitter<void>();
 
+  readonly section = section;
   readonly nextStep = nextStep;
   readonly filters = sessionFilters;
   readonly priority = priorityLabel;

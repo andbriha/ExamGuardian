@@ -4,7 +4,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { QuestionReview } from './question-review';
 import { Journal, questionHistory } from './question-history';
-import { liveRoster, sessionFilters } from '../pages/live/monitor/live-roster';
+import { preset } from '../services/proctoring';
+import { liveRoster, sessionFilters, section } from '../pages/live/monitor/live-roster';
 
 function source(): Journal {
   return {
@@ -146,6 +147,26 @@ describe('Question review', () => {
     fixture.detectChanges();
     expect(view.textContent).toContain('logging was off');
     http.verify();
+  });
+
+  it('distinguishes missing camera observations from intentionally silent modules', () => {
+    const now = Date.now();
+    const attempts = (['Light','Standard','Verified'] as const).map((profile, index) => ({
+      id: index + 1, examId: 1, studentName: profile, studentId: String(index),
+      proctoring: preset(profile), lastSeenAt: new Date(now).toISOString(),
+      startTime: new Date(now - 120000).toISOString(), isFinished: false, evidenceStatus: 'Pending',
+      lastAnalysisAt: null, lastAudioAt: null, score: null, violationCount: 0, savedCount: 2, answerRevision: 3,
+      pendingObservationCount: 0, confirmedObservationCount: 0
+    }));
+    const [light, standard, verified] = liveRoster(attempts, 1, now);
+    expect(light.analysisStatus + light.identityStatus + light.audioStatus).toBe('');
+    expect(light.savedCount).toBe(2);
+    expect(light.answerRevision).toBe(3);
+    expect(section(light)).toBe('In progress');
+    expect(section(standard)).toBe('Technical issues');
+    expect(standard.identityStatus + standard.audioStatus).toBe('');
+    expect(verified.identityStatus).toContain('identity');
+    expect(section({...verified, resumeRequested: true})).toBe('Requires action');
   });
 
   it('filters sessions, not the number of events, and ignores ordinary live uploads', () => {

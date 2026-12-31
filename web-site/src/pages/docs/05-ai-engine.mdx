@@ -32,7 +32,7 @@ During the exam, `POST /analyze/frame` checks the attempt with Core before reser
 
 ## What a speech alert means
 
-The microphone track comes from the face camera recording. During the exam, WebRTC screens an audio window of up to ten seconds. By default, more than three seconds of estimated speech triggers a second check by Silero VAD on the server CPU. Two positive windows within 25 seconds can open one observation. The windows may overlap. A very short remark can go unmarked. If speech is allowed, neither detector runs on the live exam audio.
+When enabled, the microphone track belongs to the front camera recording. With speech observations enabled, WebRTC screens an audio window of up to ten seconds. By default, more than three seconds of estimated speech triggers a second check by Silero VAD on the server CPU. Two positive windows within 25 seconds can open one observation. The windows may overlap. A very short remark can go unmarked. If speech is allowed, neither detector runs on the live exam audio.
 
 Check `audio_confirmation` on `/health/ready` to see whether the second detector loaded. Without its model file, Inference logs a warning and uses WebRTC alone. The separate `speech_recognition` field describes the admission phoneme model. Neither field says who spoke. [See the audio test cases and limitations](/docs/ai-testing-architecture#audio-regression-checks).
 

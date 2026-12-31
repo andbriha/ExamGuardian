@@ -6,6 +6,18 @@ Item {
     required property var targetScreen
     required property bool recording
     property bool recordScreen: true
+    property bool useMic: false
+    // No audio input object exists for a silent recording.
+    Component { id: microphone; AudioInput {} }
+    property var mic: null
+    onUseMicChanged: {
+        if (useMic) mic = microphone.createObject(capture)
+        else if (mic) {
+            const previous = mic
+            mic = null
+            previous.destroy()
+        }
+    }
     property string faceId: ""
     property string deskId: ""
     property bool previewing: false
@@ -52,7 +64,7 @@ Item {
             id: camera
             cameraDevice: devices.defaultVideoInput
         }
-        audioInput: AudioInput { device: devices.defaultAudioInput; muted: false }
+        audioInput: capture.mic
         recorder: MediaRecorder {
             id: cameraWriter
             videoFrameRate: 15

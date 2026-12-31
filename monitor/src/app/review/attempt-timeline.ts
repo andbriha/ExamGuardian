@@ -45,7 +45,7 @@ export class TrackRail implements OnChanges {
   styleUrl: './attempt-timeline.css',
 })
 export class AttemptTimeline implements OnChanges {
-  @Input() camera: VideoChunkDto[] = [];
+  @Input() camera?: VideoChunkDto[];
   @Input() screen?: VideoChunkDto[];
   @Input() desk?: VideoChunkDto[];
   @Input() pairedMotion?: PairedMotion;

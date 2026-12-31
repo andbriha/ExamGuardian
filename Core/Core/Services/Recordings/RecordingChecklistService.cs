@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using DataAccessLayer.Entities;
 using System.Text.Json;
 using BusinessLogicLayer.DTOs.ExamSession;
 using Core.Services.Sessions;
@@ -14,12 +15,16 @@ public sealed class RecordingChecklistService(RecordingStorage storage) : IDispo
 
     public record Counts(int Pending, int Required);
 
-    public Counts ForRoster(int id, long revision, DateTime start, string? history, string? manifest)
+    public Counts? ForRoster(int id, long revision, DateTime start, string? history, string? manifest,
+        ProctoringPolicy plan, bool finished, string evidenceStatus, string verdict)
     {
+        if (!finished || evidenceStatus is "Expired" or "NotRequired" ||
+            verdict is "Accepted" or "Rejected" or "Retake") return null;
+
         // Finalization can publish a manifest without changing the clip revision.
         var key = (id, revision, manifest);
         if (roster.TryGetValue(key, out Counts? cached) && cached != null) return cached;
-        var checklist = Inspect(id, start, history, manifest);
+        var checklist = Inspect(id, start, history, manifest, plan);
         var counts = new Counts(checklist.Pending, checklist.Clips.Count + (checklist.Interruption ? 1 : 0));
         if (manifest == null || counts.Pending > 0) return counts;
         return roster.Set(key, counts, new MemoryCacheEntryOptions
@@ -28,9 +33,9 @@ public sealed class RecordingChecklistService(RecordingStorage storage) : IDispo
         });
     }
 
-    public RecordingChecklist Inspect(int id, DateTime start, string? history, string? manifest)
+    public RecordingChecklist Inspect(int id, DateTime start, string? history, string? manifest, ProctoringPolicy plan)
     {
-        var interruption = ApprovedInterruptions.RequiresReview(start, history);
+        var interruption = plan.HasMedia && ApprovedInterruptions.RequiresReview(start, history);
         var clips = new List<RecordingCheck>();
         var pending = 0;
         if (RecordingReview.Enabled && manifest != null)
@@ -38,6 +43,7 @@ public sealed class RecordingChecklistService(RecordingStorage storage) : IDispo
             var counts = JsonSerializer.Deserialize<Dictionary<string, int>>(manifest) ?? [];
             foreach (var stream in new[] { "camera", "desk" })
             {
+                if (!plan.Analyzes(stream)) continue;
                 for (var index = 1; index <= counts.GetValueOrDefault(stream); index++)
                 {
                     var result = RecordingReview.Read(id, index, stream);

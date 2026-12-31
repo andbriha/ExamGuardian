@@ -23,6 +23,7 @@ internal static class SessionMapping
     }
 
     public static ExamSessionDto ToDto(this ExamSession s, bool includeWritten = false, bool forExaminer = true) => new() {
+        Proctoring = forExaminer ? s.Proctoring() : null,
         ReviewVersion = forExaminer ? ReviewStateVersion.Session(s) : "",
         IdentityVerificationSkipped = s.AdmissionId?.StartsWith("dev_") == true,
         Id = s.Id,

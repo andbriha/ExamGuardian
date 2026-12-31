@@ -7,7 +7,7 @@ namespace Core.Services.Recordings;
 public sealed class VideoInspector(IConfiguration config)
 {
     private readonly SemaphoreSlim slots = new(4);
-    public async Task<double?> DurationAsync(string path, CancellationToken cancellationToken)
+    public async Task<double?> DurationAsync(string path, CancellationToken cancellationToken, bool allowAudio = true)
     {
         await slots.WaitAsync(cancellationToken);
         try
@@ -25,6 +25,8 @@ public sealed class VideoInspector(IConfiguration config)
             if (process.ExitCode != 0) return null;
             using var doc = JsonDocument.Parse(await output);
             if (!doc.RootElement.TryGetProperty("streams", out var streams) || !streams.EnumerateArray().Any(s => s.GetProperty("codec_type").GetString() == "video" && s.TryGetProperty("width", out var width) && width.GetInt32() > 0)) return null;
+            if (!allowAudio && streams.EnumerateArray().Any(s => s.GetProperty("codec_type").GetString() == "audio"))
+                return null;
             if (!doc.RootElement.GetProperty("format").TryGetProperty("duration", out var duration)) return null;
             return double.TryParse(duration.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is > 0 and <= 180 ? seconds : null;
         }

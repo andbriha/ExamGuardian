@@ -72,10 +72,12 @@ async def request_challenge(
     async with _challenge_students.slot(user_info.get("id")):
         _enforce_challenge_rate_limit(user_info["id"])
         window = await check_window(exam_id, user_info["id"])
+        if window.get("checkIn", "VerifiedProfile") != "VerifiedProfile":
+            raise HTTPException(403, "Automatic identity check-in is disabled.")
         start = None if window["open"] else window["start"] / 1000
         if start and (not lobby or client_protocol != 4):
             raise HTTPException(409, "Update the desktop client or wait for the scheduled start.")
-        return await get_challenge(exam_id, user_info, client_protocol, start)
+        return await get_challenge(exam_id, user_info, client_protocol, start, window)
 
 
 async def get_challenge(
@@ -83,17 +85,27 @@ async def get_challenge(
     user_info: dict,
     client_protocol: int | None = None,
     lobby_start: float | None = None,
+    window: dict | None = None,
 ):
     if client_protocol not in (None, 2, 3, 4):
         raise HTTPException(426, "Verification requires client protocol 2, 3 or 4")
     sequence = new_sequence()
     phrase = None
-    if client_protocol == 4 and (await run_in_threadpool(get_phoneme_analyzer)).available:
-        # Keep both a pose and expression challenge, followed by speech.
-        sequence = [secrets.choice(TASKS[:4]), secrets.choice(TASKS[4:]), "say_phrase"]
-        phrase = new_phrase()
+    window = window or {}
+    speech = window.get("verifySpeech", True)
+    # Only legacy exams may substitute visual actions for an unavailable speech model.
+    modular = window.get("proctoringVersion") is not None
+    if modular and (window["proctoringVersion"] != 1 or client_protocol != 4):
+        raise HTTPException(426, "Update the desktop client to use this exam's check-in rules.")
+    if speech and client_protocol == 4:
+        if (await run_in_threadpool(get_phoneme_analyzer)).available:
+            sequence = [secrets.choice(TASKS[:4]), secrets.choice(TASKS[4:]), "say_phrase"]
+            phrase = new_phrase()
+        elif modular:
+            raise HTTPException(503, "Spoken check-in unavailable. Request examiner review if offered.")
     challenge_id, expires = await run_in_threadpool(
-        challenges.create, user_info["id"], exam_id, sequence, phrase, lobby_start, user_info.get("sid")
+        challenges.create, user_info["id"], exam_id, sequence, phrase, lobby_start, user_info.get("sid"),
+        window.get("policyVersion"), speech
     )
     task = sequence[0]
     return {
@@ -135,6 +147,8 @@ async def verification_audio(
     row = await _verify(challenges.active, challenge_id, user_info["id"])
     if row["login_session"] and row["login_session"] != user_info["sid"]:
         raise HTTPException(409, "Please verify again after signing in.")
+    if not row["verify_speech"]:
+        raise HTTPException(403, "Voice check-in is disabled.")
     if row["task"] == "lobby":
         raise HTTPException(409, "Audio verification has ended.")
     # Up to two seconds, little-endian signed PCM16, mono, 16 kHz.

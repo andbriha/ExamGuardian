@@ -200,7 +200,7 @@ void CoreApiClient::finalizeEvidence(int sessionId, int cameraLast, int screenLa
     if (persistQueue())
         pumpUploads();
 }
-void CoreApiClient::fetchNextChunkIndex(int sessionId, bool includeDesk) {
+void CoreApiClient::fetchNextChunkIndex(int sessionId, bool includeDesk, bool camera, bool screen) {
     if (m_store.path().isEmpty())
         return;
     m_startingIndices.clear();
@@ -212,17 +212,22 @@ void CoreApiClient::fetchNextChunkIndex(int sessionId, bool includeDesk) {
         const auto stream = entry["stream"].toString();
         m_startingIndices[stream] = qMax(m_startingIndices.value(stream), entry["chunkIndex"].toInt());
     }
-    fetchStreamIndex(sessionId, "camera", includeDesk);
+    QStringList streams;
+    if (camera) streams << "camera";
+    if (screen) streams << "screen";
+    if (includeDesk) streams << "desk";
+    if (!streams.isEmpty()) fetchStreamIndex(sessionId, streams, 0);
 }
 
-void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool includeDesk) {
+void CoreApiClient::fetchStreamIndex(int sessionId, const QStringList &streams, int position) {
+    const auto stream = streams.at(position);
     QNetworkRequest req(
         QUrl(clientServerUrl() + QString("/api/video/%1/chunks?stream=%2").arg(sessionId).arg(stream)));
     req.setRawHeader("Authorization", ("Bearer " + m_authToken).toUtf8());
     req.setRawHeader("X-Evidence-Token", m_store.evidenceTokens[QString::number(sessionId)].toString().toUtf8());
     auto *reply = m_manager->get(req);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, sessionId, stream, includeDesk, attempt = m_attemptToken]() {
+            [this, reply, sessionId, stream, streams, position, attempt = m_attemptToken]() {
                 if (attempt != m_attemptToken) {
                     reply->deleteLater();
                     return;
@@ -233,9 +238,9 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool 
                     reply->deleteLater();
                     emit videoUploadFailed(tr("Could not verify the recording position. Check your connection."));
                     if (!status || status == 401 || status == 408 || status == 429 || status >= 500) {
-                        QTimer::singleShot(jitteredDelayMs(3000, 2000), this, [this, sessionId, attempt, includeDesk] {
+                        QTimer::singleShot(jitteredDelayMs(3000, 2000), this, [this, sessionId, attempt, streams, position] {
                             if (attempt == m_attemptToken)
-                                fetchNextChunkIndex(sessionId, includeDesk);
+                                fetchStreamIndex(sessionId, streams, position);
                         });
                     }
                     return;
@@ -244,14 +249,12 @@ void CoreApiClient::fetchStreamIndex(int sessionId, const QString &stream, bool 
                 for (const auto &value : clips.array())
                     last = qMax(last, value.toObject()["chunkIndex"].toInt());
                 m_startingIndices[stream] = last;
-                if (stream == "camera")
-                    fetchStreamIndex(sessionId, "screen", includeDesk);
-                else if (stream == "screen" && includeDesk)
-                    fetchStreamIndex(sessionId, "desk", true);
+                if (position + 1 < streams.size())
+                    fetchStreamIndex(sessionId, streams, position + 1);
                 else
                     emit recordingReady(m_startingIndices.value("camera") + 1,
                                         m_startingIndices.value("screen") + 1,
-                                        includeDesk ? m_startingIndices.value("desk") + 1 : 0);
+                                        streams.contains("desk") ? m_startingIndices.value("desk") + 1 : 0);
                 reply->deleteLater();
             });
 }
@@ -379,6 +382,7 @@ void CoreApiClient::sendManifest(int queueIndex, const QJsonObject &entry, const
     req.setRawHeader("X-Evidence-Token", evidenceToken);
     m_uploadInFlight = true;
     QJsonObject counts{{"camera", entry["camera"]}, {"screen", entry["screen"]}};
+    if (entry["camera"].toInt() < 0) counts.remove("camera");
     if (entry.contains("desk")) counts.insert("desk", entry["desk"]);
     auto *reply = m_manager->post(req, QJsonDocument(counts).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply, entry, queueIndex] {

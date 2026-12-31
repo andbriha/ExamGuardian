@@ -31,7 +31,10 @@ public:
     explicit ProcessViewModel(QObject *parent = nullptr);
     Q_INVOKABLE void runFullScan();
     Q_INVOKABLE void poll();
-    Q_INVOKABLE void setDeskCamera(const QString &id) { deskId = id; }
+    Q_INVOKABLE void setCameraChecks(bool enabled, const QString &deskDeviceId) {
+        cameraChecks = enabled;
+        deskId = enabled ? deskDeviceId : QString();
+    }
     Q_INVOKABLE void setTeacherOverrides(const QStringList &overrides);
     bool scanning() const { return busy; }
     bool isEnvironmentSafe() const { return safe; }
@@ -43,6 +46,7 @@ public:
     bool incomplete() const { return !result.processes.complete; }
     QStringList virtualCameras() const { return cameras; }
     bool multipleMonitors() const { return displays; }
+    Q_INVOKABLE void watchDisplays(bool enabled) { m_watchDisplays = enabled; }
     QString pauseReason() const { return pause; }
     QString advice() const { return warning; }
     QStringList teacherOverrides() const { return m_teacherOverrides; }
@@ -59,8 +63,10 @@ private:
     QFutureWatcher<EnvironmentScan> watcher;
     QElapsedTimer hardwareAge;
     EnvironmentScan result;
+    bool cameraChecks = true;
     QStringList cameras;
     QStringList m_teacherOverrides;
+    bool m_watchDisplays = false;
     QString deskId, pause, warning;
     bool safe = false;
     bool busy = false;

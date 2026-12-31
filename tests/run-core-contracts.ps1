@@ -3,7 +3,7 @@ param([switch]$OpeningIdentity, [switch]$RestartCore, [switch]$NativeOnly, [swit
       [ValidateRange(1,500)][int]$Questions=1, [ValidateRange(0,600)][int]$CooldownSeconds=0,
       [ValidateRange(1,10)][int]$Cohorts=1, [switch]$RestartInference,
       [ValidateRange(1,64)][int]$AiMallocArenas, [ValidateRange(1,256)][int]$QueueLimit,
-      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [ValidateRange(1,15)][int]$ReplayMinutes, [switch]$QtAudio, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
+      [ValidateRange(1,3)][int]$FrameInterval=1, [switch]$AdaptiveFrames, [ValidateRange(1,15)][int]$ReplayMinutes, [ValidateSet('Light','Standard','Verified')][string]$ReplayProfile, [switch]$QtAudio, [switch]$FaceTransitions, [switch]$Gpu, [switch]$DeskCamera, [switch]$PaperActivity,
       [ValidateRange(1024,65535)][int]$ApiPort=55111, [ValidateRange(1024,65535)][int]$AiPort=55112,
       [ValidateRange(1024,65535)][int]$NativeHttpsPort=55113)
 $ErrorActionPreference='Stop'
@@ -37,6 +37,7 @@ if ($PaperActivity) {
     $DeskCamera = $true
     $Questions = [Math]::Max(3, $Questions)
 }
+if ($ReplayProfile -and !$ReplayMinutes) { throw 'A profile replay requires -ReplayMinutes.' }
 if ($ReplayMinutes) {
     if (!$Students -or $RestartInference -or $RestartCore -or $FaceTransitions -or $PaperActivity -or
         $Cohorts -gt 1 -or $CooldownSeconds -or ($PSBoundParameters.ContainsKey("ChunkSeconds") -and $ChunkSeconds -ne 60)) {
@@ -211,7 +212,7 @@ try {
             return
         }
         if ($ReplayMinutes) {
-            & $PythonExecutable (Join-Path $PSScriptRoot 'classroom_replay.py') $ReplayMinutes
+            & $PythonExecutable (Join-Path $PSScriptRoot 'classroom_replay.py') $ReplayMinutes $ReplayProfile
             Check-Exit 'Classroom replay'
             return
         }
@@ -228,6 +229,9 @@ try {
         Check-Exit 'Native Qt login, consent and recovery contracts'
         if ($NativeOnly) { return }
     }
+    docker run --rm @fixtureUser --entrypoint ffmpeg --mount "type=bind,source=$media,target=/test" examguardian-core-contract:local -loglevel error -f lavfi -i color=c=gray:s=160x120:d=1 -f lavfi -i anullsrc=r=16000:cl=mono -t 1 -c:a aac -c:v libx264 -pix_fmt yuv420p -y /test/with-audio.mp4
+    Check-Exit 'Silent audio track fixture'
+    & $PythonExecutable (Join-Path $PSScriptRoot 'test_proctoring_contract.py'); Check-Exit 'Modular proctoring contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_entry_window.py'); Check-Exit 'Entry window contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_manual_checkin_contract.py'); Check-Exit 'Manual check-in contracts'
     & $PythonExecutable (Join-Path $PSScriptRoot 'test_pilot_operations_contract.py'); Check-Exit 'Pilot operations contracts'

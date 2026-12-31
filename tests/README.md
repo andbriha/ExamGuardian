@@ -107,6 +107,10 @@ $env:INFERENCE_STAGGER_CAMERA_START = 'true'
 pwsh -NoProfile -File tests/run-core-contracts.ps1 -ProductionEnvironment -Students 30 -ReplayMinutes 10 -QueueLimit 50 -PythonExecutable Inference/venv/Scripts/python.exe
 ```
 
+To compare presets, add `-ReplayProfile Light`, `-ReplayProfile Standard` or `-ReplayProfile Verified` to the command above. Run each separately with the same duration and student count. Start with `-ReplayMinutes 1` to check delivery. Without a profile the runner exercises all streams including the desk camera.
+
+The `profile` line reports mean CPU cores by service, sampled peak anonymous memory across the three containers, aggregate incoming traffic (including internal requests) and uploaded clip sizes. The AI service stays warm even for Light. The generated clips and separate audio windows test routing and throughput. They cannot predict disk use on physical devices or the time to finish background review.
+
 The replay uses 30 questions by default. A shorter control with `-Students 2 -ReplayMinutes 4` covers every scene type. Use `-Questions` to override this. Run for 1–15 minutes with fixed 60-second clips. Repeat with `-Students 50` after the first run has finished. A failed coverage check is an actionable result. The runner emits the metrics before failing. It never disables admission checks in the service. It creates fixture admission proofs and reference files, then exercises the real periodic face comparison, live video and speech detection, recording uploads, answer snapshots, grading and teacher read APIs. It does not measure the lobby, TLS, physical clients or an Angular rendering session.
 
 - `sample` reports Docker memory and CPU in Inference, Core, PostgreSQL order. The Inference cgroup also reports anonymous and file-backed memory separately, OOM kills and unfinished review jobs.

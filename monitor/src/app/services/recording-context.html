@@ -1,9 +1,12 @@
+@if (mediaEnabled) {
+@if (camera && (screen || gaze || desk)) {
 <div class="stream-selector">
   <button [attr.aria-pressed]="view === 'camera'" (click)="select('camera')">Face only</button>
   @if (screen) { <button [attr.aria-pressed]="view === 'screen'" (click)="select('screen')">Screen</button> }
   @if (gaze) { <button [attr.aria-pressed]="view === 'gaze'" (click)="select('gaze')">Gaze</button> }
   @if (desk) { <button [attr.aria-pressed]="view === 'desk'" (click)="select('desk')">Desk</button> }
 </div>
+}
 <div class="pair" [class.split]="view !== 'camera'">
   <div>
   <div class="video-player-wrap">
@@ -17,12 +20,12 @@
         @if (marker && time != null && Math.abs(time - marker.relativeTimestampSeconds) < 2) {
           <span class="video-overlay">{{ observationLabel(marker.violationType) }}</span>
         }
-        <span class="video-timestamp">Face · {{ time == null ? 'Timing unknown' : stamp(time) }}</span>
+        <span class="video-timestamp">{{ camera ? 'Face' : 'Screen' }} · {{ time == null ? 'Timing unknown' : stamp(time) }}</span>
       </div>
     } @else {
       <div class="video-placeholder">
         <svg aria-hidden="true"><use href="ui.svg#live"/></svg>
-        <p>{{ expired ? 'Recording expired' : player.loading ? 'Loading recording…' : player.inGap ? 'No face clip at this time' : 'Waiting for a recording' }}</p>
+        <p>{{ expired ? 'Recording expired' : player.loading ? 'Loading recording…' : player.inGap ? 'No clip at this time' : 'Waiting for a recording' }}</p>
         <span>{{ expired ? 'The retention period has ended.' : 'Check the tracks below or refresh after upload.' }}</span>
       </div>
     }
@@ -94,9 +97,9 @@
         [value]="player.currentTime" (input)="player.seekToSeconds(+$any($event.target).value, false)">
     }
     @if (listError) { <p role="status">{{ listError }}</p> }
-    <app-attempt-timeline [time]="time" [duration]="duration" [camera]="player.chunks"
+    <app-attempt-timeline [time]="time" [duration]="duration" [camera]="camera ? player.chunks : undefined"
       [pairedMotion]="desk ? pairedMotion : undefined"
-      [desk]="desk ? deskClips : undefined" [screen]="screen ? screenClips : undefined"
+      [desk]="desk ? deskClips : undefined" [screen]="screen ? (camera ? screenClips : player.chunks) : undefined"
       [observations]="observations" [questions]="questions" [logging]="logging"
       (seek)="seek($event)" (review)="review.emit($event)" />
     @if (availableView; as other) {
@@ -106,7 +109,7 @@
     }
     @if (player.chunks.length > 1 || (player.chunks.length && time == null)) {
       <details>
-        <summary>Face clips · {{ player.chunks.length }}</summary>
+        <summary>{{ camera ? 'Face' : 'Screen' }} clips · {{ player.chunks.length }}</summary>
         <div class="cs-list">
           @for (clip of player.chunks; track clip.chunkIndex) {
             <button class="cs-btn" [class.active]="!player.inGap && player.index === clip.chunkIndex"
@@ -118,11 +121,14 @@
       </details>
     }
   </div>
+}
+}
+@if (sessionId && !expired) {
   <app-question-review (reviewed)="answerReviewed.emit()" [sessionId]="sessionId" [finished]="!live" [logging]="logging"
-    [playbackQuestion]="currentQuestion" (history)="setHistory($event)"
+    [playback]="mediaEnabled" [playbackQuestion]="currentQuestion" (history)="setHistory($event)"
     (seek)="seek({time: $event, play: true})" />
 }
-@if (!expired && view === 'desk' && !loading) {
+@if (analyzeDesk && !expired && view === 'desk' && !loading) {
   <div class="tools">
     <span>Review both hands and the page alongside the face video. Only selected frames are checked for phones.</span>
     @if (incompleteDeskReview) { <small>Desk analysis or timing is incomplete.</small> }

@@ -4,6 +4,7 @@ export function verdictLabel(verdict?: string): string { return ({ManualCheckInA
 
 export function checkInLabel(s: Pick<ExamSessionDto, 'checkInMethod' | 'identityVerificationSkipped'>): string {
   if (s.identityVerificationSkipped || s.checkInMethod === 'Development') return 'DEV: skipped, test attempt';
+  if (s.checkInMethod === 'AccountOnly') return 'Account sign-in (no biometric check)';
   if (s.checkInMethod === 'ManualExaminerReview') return 'Manual examiner review';
   if (s.checkInMethod === 'Automatic') return 'Automatic identity check';
   return 'Check-in method unavailable';
@@ -103,9 +104,9 @@ export function printAttempt(s: ExamSessionDto): boolean {
             </span>
           </div>
           <div class="row"><span class="label">Identity verification:</span><span>${report.checkIn}</span></div>
-          <div class="row"><span class="label">Proctoring verdict:</span><span>${escapeHtml(report.integrityVerdict === 'Accepted' && (report.acceptedWithGap || !['Delivered', 'Expired'].includes(report.evidenceStatus)) ? 'Reviewed: accepted (recording gap documented)' : verdictLabel(report.integrityVerdict))}</span></div>
+          <div class="row"><span class="label">Proctoring verdict:</span><span>${escapeHtml(report.integrityVerdict === 'Accepted' && (report.acceptedWithGap || !['Delivered', 'Expired', 'NotRequired'].includes(report.evidenceStatus)) ? 'Reviewed: accepted (recording gap documented)' : verdictLabel(report.integrityVerdict))}</span></div>
           <div class="row"><span class="label">Verdict rationale:</span><span>${escapeHtml(report.integrityNotes || 'No verdict provided yet')}</span></div>
-          <div class="row"><span class="label">Evidence delivery:</span><span>${escapeHtml(report.evidenceStatus || 'Unknown')}</span></div>
+          <div class="row"><span class="label">Evidence delivery:</span><span>${escapeHtml(report.evidenceStatus === 'NotRequired' ? 'No recording required' : report.evidenceStatus || 'Unknown')}</span></div>
           <div class="row"><span class="label">Validation status:</span>
             <span>${isAborted ? 'Not credited (session interrupted or not passed)' : (report.violationsCount ?? 0) === 0 ? 'No automated signals. Monitoring completeness and verdict require review' : 'Requires another examiner review'}</span>
           </div>

@@ -37,6 +37,10 @@ def _identity_interval(relative_ts: int, sample_interval: int) -> int:
 
 def process_frame(contents, session, session_id, relative_ts, liveness, detector, identity, faces, sample_interval=1, virtual_now=None, identity_queue=None):
     """Keep codecs, model inference, SQLite and file I/O off the event loop."""
+    policy = session.get("proctoring", {})
+    if policy.get("faceCamera", "RecordAndAnalyze") != "RecordAndAnalyze":
+        return {"status": "disabled"}
+    match_identity = policy.get("identity", "VerifiedProfile") == "VerifiedProfile"
     decoded = decode_frame(contents)
     storage = FrameStorage(decoded)
 
@@ -107,7 +111,10 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
     id_interval = _identity_interval(relative_ts, sample_interval)
     identity_checked = False
     identity_verified = False
-    if has_clean_face:
+    if not match_identity:
+        evaluated.discard("identity_uncertain")
+        unknown.discard("identity_uncertain")
+    if match_identity and has_clean_face:
         coverage["face_frames"] += 1
         yaw0 = float(baseline_state.get("yaw0", 0.0)) if baseline_state.get("ready") else 0.0
         pose_ready = identity_pose_ready(face_analysis)
@@ -146,6 +153,8 @@ def process_frame(contents, session, session_id, relative_ts, liveness, detector
 
     def update_meta(state):
         state["_pose_baseline"] = baseline_state
+        if not match_identity:
+            return
         if identity_queue is None:
             state["_identity_coverage"] = coverage
             return

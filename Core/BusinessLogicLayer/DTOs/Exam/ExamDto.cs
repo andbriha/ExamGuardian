@@ -2,6 +2,10 @@ namespace BusinessLogicLayer.DTOs.Exam;
 
 public class ExamDto
 {
+    public DataAccessLayer.Entities.ProctoringPolicy? Proctoring { get; set; }
+    public string? ProctoringSummary => Proctoring?.Summary();
+    public bool RequiresPolicyClient { get; set; }
+    public bool? HasReferencePhoto { get; set; }
     public bool? CorrectiveGlassesAllowed { get; set; }
     public bool IsDraft { get; set; }
     public int PolicyVersion { get; set; } = 1;

@@ -20,6 +20,7 @@ internal static class SessionSnapshot
 
         return JsonSerializer.Serialize(new
         {
+            Proctoring = ProctoringPolicy.For(exam),
             exam.Title,
             exam.Description,
             exam.DurationMinutes,

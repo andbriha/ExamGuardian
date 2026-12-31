@@ -6,6 +6,7 @@ describe('Attempt check-in history', () => {
     expect(verdictLabel('ManualCheckInApproved')).toBe('Manual check-in approved');
     expect(checkInLabel({checkInMethod:'Automatic'})).toBe('Automatic identity check');
     expect(checkInLabel({identityVerificationSkipped:true})).toContain('DEV');
+    expect(checkInLabel({checkInMethod:'AccountOnly'})).toContain('no biometric check');
     expect(checkInLabel({})).toContain('unavailable');
   });
 });

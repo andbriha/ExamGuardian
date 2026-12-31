@@ -7,6 +7,8 @@ public sealed record RecordingChecklist(int Pending, bool Interruption, List<Rec
 
 public class ExamSessionDto
 {
+    public DataAccessLayer.Entities.ProctoringPolicy? Proctoring { get; set; }
+    public string? ProctoringSummary => Proctoring?.Summary();
     [JsonIgnore] public string? EvidenceManifestJson { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RecordingChecklist? RecordingReview { get; set; }

@@ -68,9 +68,30 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
         if (now < schedule.Start) throw new InvalidOperationException("The exam has not started yet.");
         if (session is null && !schedule.AllowsStart(now)) throw new InvalidOperationException("The exam window has ended.");
-        if (string.IsNullOrWhiteSpace(dto.AdmissionId))
-            throw new InvalidOperationException("A fresh identity verification is required.");
+        var plan = session?.ExamSnapshotJson is null ? ProctoringPolicy.For(exam) : session.Proctoring();
+        if (exam.ProctoringJson != null && (dto.ProctoringVersion != plan.Version ||
+            dto.ExpectedPolicyVersion == null || dto.ConsentAccepted != true ||
+            string.IsNullOrWhiteSpace(dto.ConsentPolicyVersion) || string.IsNullOrWhiteSpace(dto.LoginSession)))
+            throw new ArgumentException("Update the student app and review this exam's requirements.");
         var admissionId = dto.AdmissionId;
+        if (plan.AccountOnly)
+        {
+            if (admissionId.Length != 0)
+                throw new ArgumentException("This exam uses account sign-in only.");
+            // Server-owned audit identifier. Never issue or accept this as a bearer credential.
+            admissionId = "account_" + Guid.NewGuid().ToString("N");
+        }
+        else if (string.IsNullOrWhiteSpace(admissionId))
+            throw new ArgumentException("A fresh identity verification is required.");
+        else if (admissionId.StartsWith("manual_", StringComparison.Ordinal))
+        {
+            if (plan.CheckIn != "ManualOnly" && !plan.ManualFallback)
+                throw new ArgumentException("Examiner check-in is not enabled.");
+        }
+        else if (plan.CheckIn == "ManualOnly" ||
+            (exam.ProctoringJson != null && !admissionId.StartsWith("dev_", StringComparison.Ordinal)
+                && dto.AdmissionPolicyVersion != exam.PolicyVersion))
+            throw new ArgumentException("Repeat the check-in for the current exam rules.");
         if (await db.ConsumedAdmissions.AnyAsync(a => a.AdmissionId == admissionId)
             || await db.Sessions.AnyAsync(s => s.AdmissionId == admissionId))
             throw new InvalidOperationException("This verification has already been used.");
@@ -96,14 +117,15 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
                 throw new InvalidOperationException("The attempt limit has been reached.");
             if (exam.DurationMinutes is < 1 or > 480 || exam.Questions.Count == 0) throw new InvalidOperationException("The exam is not ready.");
             session = new ExamSession { Student = student, StudentId = student.Id, Exam = exam, ExamId = exam.Id,
-                CorrectiveGlassesAllowed = exam.GlassesStudentIds.Contains(student.Id),
-                PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = schedule.DeadlineFor(now), AdmissionId = dto.AdmissionId,
+                EvidenceStatus = plan.HasMedia ? "Pending" : "NotRequired",
+                CorrectiveGlassesAllowed = plan.AllowGlasses || exam.GlassesStudentIds.Contains(student.Id),
+                PassingScoreAtStart = exam.PassingScore, StartTime = now, DeadlineUtc = schedule.DeadlineFor(now), AdmissionId = admissionId,
                 ExamSnapshotJson = SessionSnapshot.Create(exam), LastSeenAt = now };
             if (dto.ConsentAccepted == true)
             {
                 session.ConsentAcceptedAtUtc = now;
                 session.ConsentPolicyVersion = consentPolicyVersion;
-                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!, manualRequest != null);
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, plan, consentPolicyVersion!, manualRequest != null);
             }
             if (activeOverride is not null)
             {
@@ -135,7 +157,7 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
             {
                 session.ConsentAcceptedAtUtc = now;
                 session.ConsentPolicyVersion = consentPolicyVersion;
-                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, consentPolicyVersion!, manualRequest != null);
+                session.ConsentSummaryJson = BuildConsentSummaryJson(exam, plan, consentPolicyVersion!, manualRequest != null);
             }
         }
         session.LastSeenAt = now;
@@ -182,17 +204,23 @@ public class ExamSessionService(AppDbContext db) : IExamSessionService
         await tx.CommitAsync();
         var startedDto = session.ToDto(includeWritten: true, forExaminer: false);
         startedDto.EnvironmentOverrides = overrideScopes;
+        startedDto.Proctoring = plan;
         return startedDto;
     }
 
-    private static string BuildConsentSummaryJson(Exam exam, string policyVersion, bool manual) =>
+    private static string BuildConsentSummaryJson(Exam exam, ProctoringPolicy plan, string policyVersion, bool manual) =>
         JsonSerializer.Serialize(new
         {
             policyVersion,
             examPolicyVersion = exam.PolicyVersion,
-            checkInMethod = manual ? "ManualExaminerReview" : "Automatic",
-            biometricVerification = !manual,
-            faceCameraAndMicrophone = true,
+            proctoring = plan,
+            requirements = plan.Summary(),
+            periodicFaceMatching = plan.Identity != "Off",
+            checkInMethod = plan.AccountOnly ? "AccountOnly" : manual ? "ManualExaminerReview" : "Automatic",
+            biometricVerification = !plan.AccountOnly && !manual,
+            faceCameraAndMicrophone = plan.Camera && plan.Microphone != "Off",
+            faceCamera = plan.Camera,
+            microphone = plan.Microphone != "Off",
             screenRecording = exam.RecordScreen,
             deskCamera = exam.RequireDeskCamera,
             questionActivityLog = exam.RecordQuestionActivity,

@@ -13,10 +13,10 @@ Before choosing exam settings, read [Why ExamGuardian works this way](/why) and 
 
 1. Open `/login` on the **application origin**, and sign in with your teacher account.
 2. Open **Students → Import list**. Select an existing group or enter a new one, paste cells from Excel/Google Sheets or upload CSV UTF-8, TSV or TXT. Review every row before confirming. Individual account creation remains available; the group page also moves existing students when no attempt is active.
-3. Enroll a JPEG reference photograph for each student. Identity checks compare the student against this enrolled reference.
+3. For automatic photo check-in, add a JPEG reference photo to the student account. Skip photo collection for **Light**, **Standard** and examiner-only entry.
 4. Provide students with their credentials, the correct server origin, and the matching client installer from `/landing/` on that origin.
 
-**Ready to continue:** the student exists in the intended environment, has a reference photograph, and belongs to the group that will receive the exam. Development and production have separate accounts.
+**Ready to continue** means each student has an account in the right group and can meet the entry rule you will choose. Development and production use separate accounts.
 
 <figure class="guide-example">
   <a href="/guides/group-members.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Groups page with a group selected and a searchable class list in a new tab">
@@ -27,9 +27,25 @@ Before choosing exam settings, read [Why ExamGuardian works this way](/why) and 
 
 ## 2. Configure the exam
 
+### Choose the least intrusive setup that fits the task
+
+Open **Exams → Create exam**, select the group and choose a starting profile under **Proctoring**. Switching cards resets the checks to that profile. Read the summary before publishing.
+
+| Starting profile | Good fit | What happens |
+| --- | --- | --- |
+| **Light** | Practice quiz or open-book assignment | Students sign in and work in a normal window. No photo, camera, microphone, screen capture or automated observations. |
+| **Standard** | Supervised test without collecting portraits | Students sign in and check their camera view. One silent camera records. The system can flag visible objects and face presence. It does not compare faces or record the screen. |
+| **Verified** (default) | Exam requiring an identity check | Students complete photo and speech checks, or request examiner review. The app checks the environment, restricts shortcuts and records the front camera, sound and screen. Periodic face checks are enabled. |
+
+All three presets save answers and log question visits and edit times. No preset requires a desk camera. Listening questions still play when the microphone is off.
+
+Open **Customize recording and analysis** for exceptions. For example, a supervised language test can use **Standard** with **Record only** for the microphone. You can hear the recording without automatic speech observations. For written work, allow scratch paper and select a desk camera mode separately. Choose paper analysis only if you will review changes to the page. A camera in **Record only** mode provides playback without live analysis of that stream.
+
+Check portrait readiness for the selected group if automatic verification is on. With examiner fallback enabled, keep someone available at opening. Without it, arrange a photo for every participant before the exam. An account-only entry establishes who signed in. It cannot establish who sat at the computer.
+
 ### Eyewear and mirrors
 
-Ask students about corrective glasses before scheduling. Select the participant group, choose **Approve corrective glasses** under **Exam rules**, and add each student by name and login. Changing the group clears selections. Confirm the list before the first attempt starts — you can update approvals with **Edit** on the Exams page until any student begins an attempt.
+Ask students about corrective glasses before scheduling. Allow corrective glasses for everyone in **Customize recording and analysis** or select the participant group, choose **Approve corrective glasses** under **Exam rules**, and add each student by name and login. Changing the group clears selections. Confirm the list before the first attempt starts — you can update approvals with **Edit** on the Exams page until any student begins an attempt.
 
 Smart glasses are prohibited even with prescription lenses. Students must remove or cover mirrors in the exam area. The desktop client shows the individual rule and asks students to confirm before verification. If approval is missing, resolve it before starting the attempt.
 
@@ -40,10 +56,10 @@ Live monitoring and observation review show the permission saved when the attemp
 Open **Exams → Create exam**. Enter the subject and choose the participant group. Check these settings before you add questions.
 
 <figure class="guide-example">
-  <a href="/guides/exam-builder.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Create exam screen showing reconnection policy, desk camera and shuffling options in a new tab">
-    <img src="/guides/exam-builder.png" width="1366" height="1600" loading="lazy" alt="Create exam form showing waiting room, Balanced reconnection policy, desk camera requirement, and question/option shuffling" />
+  <a href="/guides/exam-builder.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot of the Create exam screen showing the proctoring profiles in a new tab">
+    <img src="/guides/exam-builder.png" width="1366" height="1600" loading="lazy" alt="Create exam form showing the schedule, entry window and Verified profile selected" />
   </a>
-  <figcaption>Example with test data. Freeze the reconnection policy, recording streams and shuffling options before the attempt opens. <a href="/guides/exam-builder.png">View full size</a></figcaption>
+  <figcaption>Example with test data. Check the entry and recording summary under the selected profile. <a href="/guides/exam-builder.png">View full size</a></figcaption>
 </figure>
 
 | Setting | Why it matters |
@@ -56,8 +72,8 @@ Open **Exams → Create exam**. Enter the subject and choose the participant gro
 | Passing score | Determines the academic outcome from answers. |
 | Reconnection policy | Chooses what happens if a student loses Wi-Fi near the deadline: **Strict**, **Balanced** or **Lenient** (see table below). |
 | Shuffle questions &amp; options | Off by default. When enabled, Core stores a deterministic per-attempt order in the session snapshot so nearby students see different layouts while reconnects keep the same order. |
-| Record the screen | On by default. Turn it off to save bandwidth and disk space. Face recording remains required. |
-| Log question activity | Off by default. Review question visits, edits and save times even with just the face camera. Students see the setting before entry. Automatically enabled in **Balanced** mode and paper exams. |
+| Record screen | On in Verified. Turn it off to save bandwidth and disk space. Only enable it if you need to see what was displayed. |
+| Log question activity | On in each preset. Review question visits, edits and save times, even without video. Required for Balanced recovery, gaze and desk playback. |
 | Estimate gaze direction | Off by default. Offers optional calibration and a synchronized question activity view. |
 | Built-in text scratchpad | Lets students type temporary notes and calculations during the attempt. Off by default. |
 | Speech, objects, and head-movement policy | Determines which observations are relevant to this exam. |
@@ -127,15 +143,15 @@ The desktop client saves text as the student writes. If the local draft and serv
 
 ### Paper and a second camera
 
-In the exam builder, enable **Allow paper and require a second camera to record the desk** for exams that allow handwritten work. Screen recording is a separate setting. Apply the **DeskCameraPolicy** migration and deploy the updated client, API, monitor and inference worker together.
+In **Customize recording and analysis**, select **Allow scratch paper**. To review the desk, set **Desk camera** to **Record only** or **Record and analyze paper**. Keep the front camera on and confirm that students have a second device connected to the same computer. Screen recording is independent.
 
 Before the start time, open **Check two cameras** in the desktop app. Use the default camera for your face and a different camera for the whole sheet and both hands. Move private items and phones out of the picture. Start the preview and select **Use these cameras for paper exams** when both images are live. The local preview does not save or upload video and does not consume an attempt. If either device changes, repeat the check.
 
-During a paper exam the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. If a desk or screen recorder hits a hardware error during an exam, the client logs a `recording_gap` and retries automatically without ending the exam; contact the teacher if the warning persists.
+With a desk camera enabled the app records the desk without a second audio track. It requests 720p at 10 frames per second and rotates clips about every 30 seconds. Actual capture depends on hardware and drivers. Test both devices together before scheduling the exam. If a desk or screen recorder hits a hardware error during an exam, the client logs a `recording_gap` and retries automatically without ending the exam; contact the teacher if the warning persists.
 
 In the monitor, select **Desk** to compare the desk and face views. If screen recording was enabled, switch to **Screen** to check the display at the same moment. The player uses elapsed time because chunk boundaries can differ. Missing desk coverage prevents full delivery even if the other required recordings arrived.
 
-With recording review enabled, the worker checks roughly one frame per second of uploaded desk video for possible phones. It uses the existing object detector. The desk view does not require a face. Check flagged intervals and the surrounding footage before deciding. A brief or obscured phone can be missed, and other objects can be mistaken for a phone. Neither a detection nor a downward glance establishes misconduct. The system does not verify what is written on the sheet.
+With **Record and analyze paper** and server recording review enabled, the worker checks roughly one frame per second of uploaded desk video for possible phones. It uses the existing object detector. The desk view does not require a face. Check flagged intervals and the surrounding footage before deciding. A brief or obscured phone can be missed, and other objects can be mistaken for a phone. Neither a detection nor a downward glance establishes misconduct. The system does not verify what is written on the sheet.
 
 ### Open a waiting room
 
@@ -146,20 +162,22 @@ In **Live monitoring**, expand **Verified and present** to see students who comp
 ### Start the exam
 
 1. Launch the native client and select the application origin. Use HTTPS for production.
-2. Sign in and optionally select **Check my setup** before exam day to rehearse your computer environment, webcam framing and lighting, live microphone speech level (filtering out steady background noise), local screen capture (when screen recording is enabled) and a three-upload server connection test without recording video or consuming an attempt.
-3. Review the recording/privacy information, agree to the policy, close prohibited applications and resolve environment checks. DEV overrides are development tools, not production admission procedures. The optional identity bypass creates a marked test attempt that cannot be approved or exported.
-4. The client lists published upcoming and currently available exams and refreshes every five seconds. Check the displayed start/end time (in the device timezone), select an available exam, and complete the identity and timed pose challenge. Upcoming exams are visible but cannot be started early.
-5. If automatic verification fails repeatedly or the AI service is unavailable, select **Face camera &amp; request examiner check-in**. The app captures a front-facing photo, then a second photo with the requested gesture or code. Keep identity documents out of view. Wait for the examiner in the same window.
-6. If you finish early, keep the app open and stay in view. The waiting room shows a countdown. The microphone stops after the challenge and the client sends periodic camera samples. If verification is busy, wait for the automatic retry. Repeat the phrase only when prompted.
-7. Face the camera again when the exam opens. An automatic check-in needs a fresh match. If the examiner approved you early, the system compares a new photo with the reference they reviewed. If the match is uncertain or the service is busy, wait for the examiner to compare the photos. The app opens the questions once admission is complete. Restarting the app in the waiting room requires a new check. Automatic verification also expires after 35 seconds without confirmed presence.
+2. Sign in, select the exam and choose **Check my setup**. This rehearses the requested device checks and tests the connection without starting an attempt. With no exam selected, the general test also checks the camera, microphone and screen.
+3. Read the agreement and complete any required computer checks before starting. Development overrides produce marked attempts that cannot be approved or exported when identity verification is bypassed.
+4. Check the schedule in local time. Account-only exams open after agreement, any required camera preview and the scheduled start. If photo verification is enabled, follow the timed pose prompts and speak only if asked.
+5. If examiner check-in is offered, select **Face camera &amp; request examiner check-in**. The app captures a front-facing photo, then a second photo with the requested gesture or code. Keep identity documents out of view. Wait for the examiner in the same window.
+6. In the waiting room, keep the app open. During automatic verification, stay in camera view. The microphone stops after the challenge. If verification is busy, wait for the automatic retry.
+7. At opening, automatic verification needs a fresh match. An early manual approval also needs a new photo. In examiner-only mode the examiner checks it again. With automatic verification enabled, a failed or unavailable match goes back to the examiner. Restarting in the waiting room requires a new check.
 
-**If the internet drops**, keep the app open and stay in view of the camera. The app keeps a local draft and queues clips from all required streams while recording is possible. Check that the server confirms your answers before time runs out. The deadline stays the same.
+**If the internet drops**, keep the app open. Stay in view if a camera is required. The running app keeps local drafts and queues enabled recordings when possible. It resumes synchronization without a fresh check-in. Watch for server confirmation of your answers. Losing Wi-Fi alone does not add time.
 
-**If the app closes during an attempt**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve continuation for the requesting login or close access to the exam. If the deadline passes while an interruption request is still waiting for a teacher response, Core preserves and scores the answers already saved on the server and moves the attempt to `UnderReview` so an honest student does not lose graded work. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers unless **Lenient** extra time is approved.
+**If the app closes during an attempt**, sign back in to the same server with the same account. Explain what happened and attach a photo if useful. The teacher can approve continuation for the requesting login or close access to the exam. Approval applies to that login. A photo or examiner check-in still needs valid proof under the original rules. Refresh expired verification when prompted. If the deadline passes while an interruption request is still waiting for a teacher response, Core preserves and scores the answers already saved on the server and moves the attempt to `UnderReview` so an honest student does not lose graded work. A separate upload window lets the app deliver queued evidence after the exam. It cannot extend the time for answers unless **Lenient** extra time is approved.
 
 ## 4. Monitor the attempt
 
-> **Optional step — you do not have to watch live webcams.** In **Strict** and **Balanced** modes, Core enforces the deadline, scores objective questions and collects clips automatically. You can skip this step during the exam and go straight to [5. Review and record the outcome](#5-review-and-record-the-outcome) afterwards. Open **Live monitoring** only if you want to check waiting-room entry, approve a mid-exam restart or device override, or run a **Lenient** exam where students may request extra time.
+**During an attempt**, a device change or an automated observation does not hide the questions, stop listening playback or demand a new calibration. Review these signals in the monitor. A persistent recording problem may show a small status indicator. The deadline and an explicit teacher stop still end editing.
+
+**When to be online.** A teacher needs to be available for examiner check-in, interrupted attempts, environment exceptions and time requests. For a simple account-only quiz, you can [review work afterwards](#5-review-and-record-the-outcome). **No recording required** means no media was expected. A missing required clip needs a separate review.
 
 ### Who needs a response?
 

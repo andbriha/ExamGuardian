@@ -6,6 +6,20 @@ import "../../qml/session"
 TestCase {
     name: "ExamRecording"
 
+    Component {
+        id: silentCapture
+        ExamCapture { targetScreen: null; recording: false; recordScreen: false }
+    }
+
+    function test_silentCaptureHasNoAudioInput() {
+        const capture = createTemporaryObject(silentCapture, this)
+        verify(capture !== null)
+        compare(capture.mic, null)
+        verify(!capture.previewing)
+        compare(capture.cameraRecorder.recorderState, MediaRecorder.StoppedState)
+        compare(capture.screenRecorder.recorderState, MediaRecorder.StoppedState)
+    }
+
     component Recorder: QtObject {
         property int recorderState: MediaRecorder.StoppedState
         property int duration: 1750
@@ -26,6 +40,7 @@ TestCase {
         id: fixture
         ExamSession {
             id: attempt
+            property var capturePlan: ({})
             property int requests: 0
             property bool locked: false
             property int proctoring: 0
@@ -56,6 +71,52 @@ TestCase {
             }
             function finalizeEvidence(cam, display, deskLast) { events.push(deskLast < 0 ? ["final", cam, display] : ["final", cam, display, deskLast]) }
         }
+    }
+
+    function test_verifiedThenLightReleasesCaptureAndKeys() {
+        const a = prepared()
+        a.recordingReady(1, 1, 0)
+        verify(a.locked && a.withMicrophone)
+        a.stop()
+        verify(!a.locked && a.camera.drained && a.screen.drained)
+        const count = a.events.length
+        a.capturePlan = { faceCamera: "Off", microphone: "Off", lockdown: false }
+        a.recordScreen = false
+        a.prepare()
+        verify(a.active && !a.locked && !a.withMicrophone)
+        compare(a.requests, 1)
+        compare(a.proctoring, 0)
+        a.stop()
+        compare(a.events.length, count)
+    }
+
+    function test_accountOnlyNeedsNoHardware() {
+        const a = createTemporaryObject(fixture, this)
+        a.recordScreen = false
+        a.capturePlan = { faceCamera: "Off", microphone: "Off", lockdown: false }
+        a.prepare()
+        verify(a.active && !a.locked)
+        compare(a.requests, 0)
+        compare(a.cameraRecorder.starts, 0)
+        compare(a.screenRecorder.starts, 0)
+        compare(a.proctoring, 0)
+        a.stop()
+        compare(a.events, [])
+        compare(a.phase, ExamSession.Finished)
+    }
+
+    function test_silentRecordingWithoutAnalysis() {
+        const a = createTemporaryObject(fixture, this)
+        a.recordScreen = false
+        a.capturePlan = { faceCamera: "RecordOnly", microphone: "Off", lockdown: false }
+        a.prepare()
+        a.recordingReady(1, 1, 0)
+        verify(a.active && !a.locked && !a.withMicrophone)
+        compare(a.cameraRecorder.starts, 1)
+        compare(a.screenRecorder.starts, 0)
+        compare(a.proctoring, 0)
+        a.stop()
+        compare(a.events[1], ["final", 1, 0])
     }
 
     function prepared() {

@@ -299,13 +299,14 @@ class ManualCheckInContract(ExamFixture):
         self.assertIsNone(c.request(req, token=token)[1]["admissionToken"])
         self.assertIn(self.start(0, admissionToken=old)[0], (400, 409))
 
-    def prepare_waiting_room(self, reference=SAMPLE_JPEG_B64):
+    def prepare_waiting_room(self, reference=SAMPLE_JPEG_B64, **rules):
         _, student_token, _, _ = self.students[0]
         future_start = datetime.now(timezone.utc) + timedelta(minutes=3)
         status, future_exam = c.request(
             "/api/Exams",
             "POST",
             {
+                **rules,
                 "title": "Lobby manual check-in",
                 "durationMinutes": 60,
                 "entryWindowMinutes": 15,
@@ -360,7 +361,14 @@ class ManualCheckInContract(ExamFixture):
         return exam_id, req_id, url, ready, student_token
 
     def test_manual_checkin_waiting_room_approval_remains_valid_until_open(self):
-        exam_id, req_id, url, ready, student_token = self.prepare_waiting_room()
+        self.assert_opening_review()
+
+    def test_examiner_only_entry_can_start_without_a_profile_photo(self):
+        from test_proctoring_contract import exam_body
+        self.assert_opening_review(proctoring=exam_body("Standard", checkIn="ManualOnly")["proctoring"])
+
+    def assert_opening_review(self, **rules):
+        exam_id, req_id, url, ready, student_token = self.prepare_waiting_room(**rules)
         self.assertEqual(c.request(url, "POST", {"challenge": "stale", "photo": SAMPLE_JPEG_B64}, student_token)[0], 409)
         status, ready = c.request(url, "POST", {"challenge": ready["challenge"], "photo": SAMPLE_JPEG_B64}, student_token)
         self.assertEqual(status, 200, ready)
@@ -383,10 +391,15 @@ class ManualCheckInContract(ExamFixture):
         status, started = c.request(
             "/api/ExamSessions/start",
             "POST",
-            {"examId": exam_id, "admissionToken": ready["admissionToken"], "questionFormatVersion": 1, "consentAccepted": True, "consentPolicyVersion": "2026-12-v2"},
+            {"examId": exam_id, "admissionToken": ready["admissionToken"], "questionFormatVersion": 1,
+             "consentAccepted": True, "consentPolicyVersion": "2026-12-v2",
+             **(dict(expectedPolicyVersion=1, proctoringVersion=1, supportsRecordingOptions=True) if rules else {})},
             student_token,
         )
         self.assertEqual(status, 200, started)
+        self.assertEqual(started["checkInMethod"], "ManualExaminerReview")
+        if rules:
+            self.assertEqual(started["proctoring"], rules["proctoring"])
 
 
 if __name__ == "__main__":

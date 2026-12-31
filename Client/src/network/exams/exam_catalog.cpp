@@ -22,6 +22,7 @@ void ExamCatalog::refresh(const QString &token) {
     m_loading = true;
     emit loadingChanged();
     QNetworkRequest req(QUrl(clientServerUrl() + "/api/Exams"));
+    req.setRawHeader("X-Proctoring-Version", "1");
     req.setRawHeader("Authorization", ("Bearer " + token).toUtf8());
     auto *reply = m_network.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {

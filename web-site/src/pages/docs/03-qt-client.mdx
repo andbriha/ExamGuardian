@@ -11,12 +11,20 @@ The student app handles equipment checks, identity verification, answers and rec
 
 ## Before entering an exam
 
-The catalog polls every five seconds while visible. The app uses server time to decide when the start button is available and displays dates in the device timezone. Students can rehearse the two-camera setup in advance. When the waiting room opens, the client allows identity checks and shows a countdown after verification. The countdown never authorizes an attempt. Inference checks the Core clock and requires a fresh face match before issuing admission.
+The catalog polls every five seconds while visible. The app uses server time to decide when the start button is available and displays dates in the device timezone. When the waiting room opens, students can complete the required checks. The countdown shows when the exam opens. Core authorizes entry.
 
-1. Select the exam and read the equipment requirements. For a paper exam, open **Check two cameras**. Put the whole sheet and both hands in the second view.
+- **Light and Standard** use the signed-in account. Standard also needs a working face camera. Neither preset requires a profile photo.
+- **Verified** requires a fresh identity check. If automatic verification fails and the examiner has enabled manual fallback, the student can request review.
+- **Examiner-only check-in** is a custom option. The examiner decides on the live photos. An early approval requires another look at opening.
+
+A brief connection loss with the same app running keeps the current attempt. Leave the app open to synchronize pending work when the connection returns. After closing or restarting the app, request permission from the examiner to resume. The original check-in rule still applies. Permission alone cannot replace a required identity check. The deadline stays the same unless the examiner extends it.
+
+### Equipment and consent
+
+1. Select the exam and read the equipment requirements. If the exam requires a second camera, open **Check two cameras**. Put the whole sheet and both hands in the second view.
 2. **Start preview** opens two local capture sessions. The default input is identified by device ID because some drivers mark every input as non-default. The second input must have a different ID. The check also applies the virtual camera filter.
 3. Each preview needs at least three frames and a frame within the last two seconds. Confirm the pair with **Use these cameras for paper exams**. Closing the dialog releases its previews. A device list change clears the selection.
-4. Review device checks, agree to the displayed rules and complete verification. When the attempt starts, Qt submits `consentAccepted` and `consentPolicyVersion`. Selecting an exam resets this choice. For a paper exam the app checks that the selected desk input is still supplying frames before proceeding.
+4. Review device checks, agree to the displayed rules and follow the selected check-in rule. When the attempt starts, Qt submits `consentAccepted` and `consentPolicyVersion`. Selecting an exam resets this choice. For a two-camera exam the app checks that the selected desk input is still supplying frames before proceeding.
 
 A laptop can expose two inputs that point in the same direction. The check cannot tell whether a camera actually shows the desk. If the second view shows a face or infrared image, connect a movable camera and repeat the check.
 
@@ -24,11 +32,13 @@ A laptop can expose two inputs that point in the same direction. The check canno
 
 | View | Source | Audio | When required |
 | --- | --- | --- | --- |
-| Face | Default camera | Microphone | Every recorded attempt |
-| Screen | Screen containing the exam window | No separate audio input | When screen recording is enabled (default) |
-| Desk | Confirmed second camera | No separate audio input | Paper mode only |
+| Face | Default camera | Only if the microphone is enabled | Standard and Verified, or a custom camera rule |
+| Screen | Screen containing the exam window | No separate audio input | Verified or custom screen recording |
+| Desk | Confirmed second camera | No separate audio input | Only if a desk camera is required |
 
-The screen recorder requests 5 frames per second. The desk recorder requests 1280 × 720 at 10 frames per second. Drivers and encoders determine what they can deliver. The desk source monitors frame freshness and reports a failure if frames stop for five seconds. If a recording stream fails during an exam, the client logs a `recording_gap` and retries that stream automatically without ending the exam; tell your teacher if the warning persists and keep any pending files.
+Light loads no recorder. Standard records silent camera video. Allowing paper and requiring a desk camera are separate choices. A listening question can play even when the microphone is off.
+
+The screen recorder requests 5 frames per second. The desk recorder requests 1280 × 720 at 10 frames per second. Drivers and encoders determine what they can deliver. The desk source monitors frame freshness and reports a failure if frames stop for five seconds. If a recording stream fails during an exam, the client logs a `recording_gap` and retries that stream automatically without ending the exam. Tell your teacher if the warning persists and keep any pending files. Observations go to the examiner without covering questions or pausing listening tasks.
 
 ## Answers, scratchpad and listening
 
@@ -76,6 +86,6 @@ Development adds the local controls window, which can be reopened with `Ctrl+Shi
 
 ## Recording sequence
 
-Each stream has its own index and start offset. An index alone cannot identify the same moment across cameras. A shared timer requests rotation every 30 seconds. The app waits for pending recorder callbacks before sending final counts. See [delivery and recovery](/docs/08-runtime-view).
+Each enabled stream has its own index and start offset. An index alone cannot identify the same moment across cameras. A shared timer requests rotation every 30 seconds. The app waits for pending recorder callbacks before sending final counts. See [delivery and recovery](/docs/08-runtime-view).
 
 <Mermaid source={"sequenceDiagram\nparticipant Qt as Qt session\nparticipant Disk as Local queue\nparticipant API as Core\nQt->>API: List uploaded chunks for each required stream\nQt->>Disk: Compare with queued indices\nloop Each active stream\nQt->>Disk: Reserve path and record start offset\nQt->>Disk: Close clip on rotation or stop\nDisk->>API: Upload completed clip\nAPI-->>Disk: Acknowledge stream, index and hash\nDisk->>Disk: Remove confirmed local copy\nend\nQt->>API: Submit answers\nDisk->>API: Finalize counts after pending uploads\nAPI-->>Qt: Delivered or Partial"} />

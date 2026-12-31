@@ -1,3 +1,5 @@
+import { preset } from '../../../services/proctoring';
+import { ProctoringSettings } from './proctoring-settings';
 import { AnswerKeyComponent } from './answer-key';
 import { examAudioLimit, prepareAudio } from './listening-audio';
 import { Component, ChangeDetectorRef, OnInit, Optional } from '@angular/core';
@@ -13,7 +15,7 @@ import { DraftQuestion as Question, QuestionKind, interactionError, interactionK
 @Component({
   selector: 'app-exam-builder',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, AnswerKeyComponent],
+  imports: [CommonModule, FormsModule, RouterLink, AnswerKeyComponent, ProctoringSettings],
   templateUrl: './exam-builder.html',
   styleUrls: ['../../../../styles/fields.css', './exam-builder.css'],
 })
@@ -57,7 +59,13 @@ export class ExamBuilderComponent implements OnInit {
     this.approvedStudents = [];
     this.unresolvedGlassesIds = [];
     this.missingGlassesCount = 0;
-    this.loadedEyewearRoster = undefined;
+    this.loadedEyewearRoster = this.eyewearRoster;
+    this.checkGroupPhotos();
+  }
+
+  checkGroupPhotos() {
+    if (this.exam.allowedGroup && this.exam.proctoring.checkIn === 'VerifiedProfile' && !this.eyewearError)
+      this.loadEyewearRoster();
   }
 
   dismissMissingGlasses() {
@@ -158,7 +166,12 @@ export class ExamBuilderComponent implements OnInit {
         this.loadingExam = false;
         this.policyVersion = data.policyVersion ?? 1;
         this.lockedByAttempts = data.hasAttempts;
+        const plan = { ...(data.proctoring ?? preset('Verified')), recordScreen: data.recordScreen,
+          recordQuestionActivity: data.recordQuestionActivity || data.estimateGaze || data.requireDeskCamera };
+        if (data.requireDeskCamera && plan.deskCamera === 'Off') plan.deskCamera = 'RecordAndAnalyzePaper';
+        if (data.allowSpeech && plan.microphone === 'RecordAndFlagSpeech') plan.microphone = 'RecordOnly';
         this.exam = {
+          proctoring: plan,
           title: data.title,
           description: data.description ?? '',
           startTime: data.scheduledStartLocal,
@@ -170,10 +183,7 @@ export class ExamBuilderComponent implements OnInit {
           allowedGroup: data.allowedGroup ?? '',
           maxAttempts: data.maxAttempts,
           passingScore: data.passingScore,
-          recordScreen: data.recordScreen,
           estimateGaze: data.estimateGaze,
-          recordQuestionActivity: data.recordQuestionActivity,
-          requireDeskCamera: data.requireDeskCamera,
           allowDigitalScratchpad: data.allowDigitalScratchpad,
           allowSpeech: data.allowSpeech,
           flagHeadMovement: data.flagHeadMovement,
@@ -189,6 +199,7 @@ export class ExamBuilderComponent implements OnInit {
         this.approvedStudents = [];
         this.unresolvedGlassesIds = data.glassesStudentIds ?? [];
         if (this.unresolvedGlassesIds.length) this.loadEyewearRoster();
+        else this.checkGroupPhotos();
         this.cdr.markForCheck();
       },
       error: (err) => {
@@ -229,10 +240,19 @@ export class ExamBuilderComponent implements OnInit {
     });
   }
   ifBalancedEnableLog(policy: string) {
-    if (policy === 'Balanced') this.exam.recordQuestionActivity = true;
+    if (policy === 'Balanced') this.exam.proctoring.recordQuestionActivity = true;
+  }
+
+  get participantCount() {
+    return this.loadedEyewearRoster?.filter(s => this.inParticipantGroup(s)).length ?? 0;
+  }
+
+  get missingPortraits(): number | undefined {
+    return this.loadedEyewearRoster?.filter(s => this.inParticipantGroup(s) && !s.photoUrl).length;
   }
 
   exam = {
+    proctoring: preset('Verified'),
     title: '',
     description: '',
     startTime: '',
@@ -241,7 +261,7 @@ export class ExamBuilderComponent implements OnInit {
     lobbyMinutes: 15,
     entryWindowMinutes: 0,
     disconnectPolicy: 'Strict' as 'Strict' | 'Balanced' | 'Lenient',
-    allowedGroup: '', maxAttempts: 1, passingScore: 60, recordScreen: true, estimateGaze: false, recordQuestionActivity: false, requireDeskCamera: false, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, shuffleQuestions: false, shuffleOptions: false, allowBook: false, allowLaptop: false,
+    allowedGroup: '', maxAttempts: 1, passingScore: 60, estimateGaze: false, allowDigitalScratchpad: false, allowSpeech: false, flagHeadMovement: true, shuffleQuestions: false, shuffleOptions: false, allowBook: false, allowLaptop: false,
   };
 
   questions: Question[] = [];
@@ -368,6 +388,7 @@ export class ExamBuilderComponent implements OnInit {
     this.errorMsg = '';
 
     const payload = {
+      proctoring: { ...this.exam.proctoring },
       isDraft, expectedPolicyVersion: this.policyVersion,
       title:           this.exam.title,
       description:     this.exam.description,
@@ -377,12 +398,12 @@ export class ExamBuilderComponent implements OnInit {
       lobbyMinutes: this.exam.lobbyMinutes,
       entryWindowMinutes: this.exam.entryWindowMinutes,
       allowedGroup: this.exam.allowedGroup.trim() || undefined, maxAttempts: this.exam.maxAttempts, passingScore: this.exam.passingScore,
-      recordScreen: this.exam.recordScreen,
+      recordScreen: this.exam.proctoring.recordScreen,
       estimateGaze: this.exam.estimateGaze,
       glassesStudentIds: this.approvedStudents.map(s => s.id),
       disconnectPolicy: this.exam.disconnectPolicy,
-      recordQuestionActivity: this.exam.recordQuestionActivity,
-      requireDeskCamera: this.exam.requireDeskCamera,
+      recordQuestionActivity: this.exam.proctoring.recordQuestionActivity,
+      requireDeskCamera: this.exam.proctoring.deskCamera !== 'Off',
       allowDigitalScratchpad: this.exam.allowDigitalScratchpad,
       allowSpeech: this.exam.allowSpeech, flagHeadMovement: this.exam.flagHeadMovement, shuffleQuestions: this.exam.shuffleQuestions, shuffleOptions: this.exam.shuffleOptions, allowedObjects: [...(this.exam.allowBook ? ["book"] : []), ...(this.exam.allowLaptop ? ["laptop"] : [])],
       questions:       this.questions.map((q, i) => ({

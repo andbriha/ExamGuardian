@@ -3,7 +3,12 @@ import { attemptLength } from '../../../services/evidence-timeline';
 import { LiveAttempt } from '../../../services/session.service';
 
 export interface StudentSessionView {
+  proctoring?: LiveAttempt['proctoring'];
   sessionId: number;
+  deadlineUtc?: string;
+  savedCount?: number | null;
+  answerRevision?: number | null;
+  delayedCamera?: boolean;
   duration: number;
   lateAnswerCount?: number;
   correctiveGlassesAllowed?: boolean | null;
@@ -48,10 +53,14 @@ export type SessionFilter = keyof typeof sessionFilters;
 // Sort once per roster refresh. A new request never replaces the open attempt.
 function priority(s: StudentSessionView) {
   if (sessionFilters.resume(s)) return 0;
-  if (sessionFilters.connection(s)) return 1;
+  if (sessionFilters.connection(s) || sessionFilters.delivery(s) || s.delayedCamera) return 1;
   if (sessionFilters.review(s)) return 2;
   if (!s.isFinished) return 3;
   return sessionFilters.decision(s) ? 4 : 5;
+}
+
+export function section(s: StudentSessionView): string {
+  return ['Requires action', 'Technical issues', 'Review later', 'In progress', 'Ready for review', 'Reviewed'][priority(s)];
 }
 
 export function compareSessions(a: StudentSessionView, b: StudentSessionView) {
@@ -62,6 +71,7 @@ export function compareSessions(a: StudentSessionView, b: StudentSessionView) {
 
 export function nextStep(s: StudentSessionView): string {
   if (sessionFilters.resume(s) || sessionFilters.connection(s)) return s.progress;
+  if (s.delayedCamera) return 'Check camera connection';
   if (s.lateAnswerCount) return 'Review late answers';
   if (s.pending) return s.pending === 1 ? '1 open observation' : s.pending + ' open observations';
   if (s.recordingChecks?.required) return 'Check recordings';
@@ -101,6 +111,12 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
   const relevant = examId > 0 ? sessions.filter(s => s.examId === examId) : sessions;
   return relevant.map(s => ({
     sessionId: s.id,
+    deadlineUtc: s.deadlineUtc,
+    savedCount: s.savedCount,
+    answerRevision: s.answerRevision,
+    delayedCamera: !s.isFinished && s.proctoring?.faceCamera === 'RecordAndAnalyze'
+      && now - Date.parse(s.lastAnalysisAt || s.startTime || '') > 2 * freshnessMs,
+    proctoring: s.proctoring,
     lateAnswerCount: s.lateAnswerCount,
     duration: attemptLength(s.startTime, s.endTime),
     correctiveGlassesAllowed: s.correctiveGlassesAllowed,
@@ -123,18 +139,18 @@ export function liveRoster(sessions: LiveAttempt[], examId: number, now = Date.n
     pending: s.pendingObservationCount,
     recordingChecks: s.recordingChecks,
     violationCount: s.violationCount,
-    analysisStatus: s.isFinished && s.lastAnalysisAt
+    analysisStatus: s.proctoring && s.proctoring.faceCamera !== 'RecordAndAnalyze' ? '' : s.isFinished && s.lastAnalysisAt
       ? "Frames received. Check the recordings"
       : s.lastAnalysisAt && now - Date.parse(s.lastAnalysisAt) < freshnessMs
         ? "Camera analysis active"
         : "Camera analysis unconfirmed",
     evidenceStatus: s.evidenceStatus,
-    audioStatus: s.isFinished && s.lastAudioAt
+    audioStatus: s.proctoring && s.proctoring.microphone !== 'RecordAndFlagSpeech' ? '' : s.isFinished && s.lastAudioAt
       ? "Audio received. Check the recordings"
       : s.lastAudioAt && now - Date.parse(s.lastAudioAt) < freshnessMs
         ? "Audio analysis active"
         : "Audio analysis unconfirmed",
-    identityStatus: identityVerificationStatus(s, now),
+    identityStatus: s.proctoring?.identity === 'Off' ? '' : identityVerificationStatus(s, now),
     isFinished: s.isFinished,
     verdict: s.isFinished && (s.identityVerificationSkipped || (s.integrityVerdict && s.integrityVerdict !== 'UnderReview'))
       ? resultVerdict({...s, integrityVerdict: s.integrityVerdict ?? 'UnderReview'}) : undefined,

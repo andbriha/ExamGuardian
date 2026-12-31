@@ -7,6 +7,28 @@ import { EvidencePlayer } from './evidence-player';
 import { ViolationService } from './violation.service';
 
 describe('Recording context', () => {
+  it('keeps question review available without loading video for a Light attempt', () => {
+    TestBed.configureTestingModule({providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()]});
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(RecordingContext);
+    const player = new EvidencePlayer(TestBed.inject(ViolationService), () => undefined, () => undefined);
+    fixture.componentRef.setInput('sessionId', 12);
+    fixture.componentRef.setInput('player', player);
+    fixture.componentRef.setInput('camera', false);
+    fixture.componentRef.setInput('screen', false);
+    fixture.componentRef.setInput('logging', true);
+    fixture.detectChanges();
+    http.expectOne('/api/video/12/timeline/questions').flush({
+      sessionId: 12, enabled: true, isFinished: true, questions: [], events: [],
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('video')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Waiting for a recording');
+    expect(fixture.nativeElement.textContent).toContain('Review by question');
+    http.verify();
+    fixture.destroy();
+  });
+
   it('distinguishes missing page coverage from zero changes on a visible page', () => {
     TestBed.configureTestingModule({providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()]});
     const http = TestBed.inject(HttpTestingController);

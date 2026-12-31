@@ -2,6 +2,7 @@ namespace DataAccessLayer.Entities;
 
 public class Exam
 {
+    public string? ProctoringJson { get; set; }
     public bool IsDraft { get; set; }
     public int PolicyVersion { get; set; } = 1;
     public int Id { get; set; }
