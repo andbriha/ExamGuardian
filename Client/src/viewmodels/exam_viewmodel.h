@@ -49,6 +49,7 @@ public:
     ListeningPlayer *listening() { return &m_listening; }
     Q_INVOKABLE void playQuestionAudio(int questionId);
     Q_INVOKABLE void loadExam();
+    Q_INVOKABLE bool retryingQuestions() const { return m_retryQuestions && m_sessionId > 0 && !m_submitted; }
     Q_INVOKABLE void requestResume(int sessionId, const QString &reason, const QUrl &photo);
     Q_INVOKABLE void loadAvailableExams();
     Q_INVOKABLE double catalogTimeMs() const { return m_catalog.serverTimeMs(); }

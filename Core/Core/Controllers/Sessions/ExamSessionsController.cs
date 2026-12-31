@@ -37,8 +37,8 @@ public class ExamSessionsController(
         if (!await access.CanReadAsync(User, id)) return NotFound();
         var examiner = User.IsInRole(SystemRoles.Examiner);
         var session = await queries.GetByIdAsync(id, forExaminer: examiner);
-        if (examiner && session is { IsFinished: true } && session.EvidenceStatus is not ("Expired" or "NotRequired"))
-            session.RecordingReview = checklist.Inspect(id, session.StartTime, session.IntegrityHistoryJson, session.EvidenceManifestJson, session.Proctoring);
+        if (examiner && session is { IsFinished: true, Proctoring: { } plan } && session.EvidenceStatus is not ("Expired" or "NotRequired"))
+            session.RecordingReview = checklist.Inspect(id, session.StartTime, session.IntegrityHistoryJson, session.EvidenceManifestJson, plan);
         return Ok(session);
     }
 

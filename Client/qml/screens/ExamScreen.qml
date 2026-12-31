@@ -9,6 +9,9 @@ Page {
     background: Rectangle { color: "#f3f6fa" }
     signal examFinished()
     signal returnToExams()
+    signal repeatEntry()
+    signal reconnectRequested()
+    property bool loadingAttempt: true
     palette.windowText: "#233f59"
 
     QuestionTimeline {
@@ -200,6 +203,7 @@ Page {
             else root.totalSeconds = ExamVM.durationSeconds
         }
         function onExamLoaded() {
+            root.loadingAttempt = false
             root.interruptedSession = 0
             root.loadError = ""
             root.questions    = ExamVM.questions
@@ -245,7 +249,7 @@ Page {
             resultMessage = message
             root.showDelivery()
         }
-        function onExamLoadFailed(message) { root.loadError = message }
+        function onExamLoadFailed(message) { root.loadingAttempt = false; root.loadError = message }
         function onAnswersSaving() {
             root.saveStatus = qsTr("Saving answers…")
             if (!saveDelay.running) saveDelay.start()
@@ -298,7 +302,7 @@ Page {
 
         // Proctoring observations are reviewed by the examiner without interrupting the student.
         ColumnLayout {
-            visible: root.interruptedSession > 0 && !root.isLoaded
+            visible: root.interruptedSession > 0 && !root.isLoaded && !root.loadingAttempt
             Layout.fillWidth: true
             TextField {
                 id: reason
@@ -321,22 +325,21 @@ Page {
                 }
                 Button {
                     text: ExamVM.selectedExam.proctoring?.checkIn === "AccountOnly" ? qsTr("Return to rules") : qsTr("Repeat verification")
-                    onClicked: {
-                        const stack = root.StackView.view
-                        mainWindow.releaseLock()
-                        stack.pop(stack.get(stack.depth - 3))
-                    }
+                    objectName: "repeatEntryButton"
+                    onClicked: root.repeatEntry()
                 }
             }
         }
         Label { text: root.loadError; visible: text.length > 0; color: "#b91c1c"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         RowLayout {
-            visible: root.loadError.length > 0 && !root.isLoaded
+            visible: root.loadError.length > 0 && !root.isLoaded && !root.loadingAttempt
             Button {
                 text: qsTr("Reconnect")
-                onClicked: if (mainWindow.prepareInput()) {
+                objectName: "reconnectButton"
+                onClicked: {
+                    root.loadingAttempt = true
                     root.loadError = ""
-                    ExamVM.loadExam()
+                    root.reconnectRequested()
                 }
             }
             Button {

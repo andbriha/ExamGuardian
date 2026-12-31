@@ -146,7 +146,7 @@ void ExamViewModel::playQuestionAudio(int questionId) {
 void ExamViewModel::loadExam() {
     m_listening.stop();
     // Admission has already succeeded if only the question request failed.
-    if (m_retryQuestions && m_sessionId > 0 && !m_submitted) {
+    if (retryingQuestions()) {
         loadQuestions();
         return;
     }
@@ -235,7 +235,10 @@ void ExamViewModel::loadQuestions() {
         m_allowDigitalScratchpad = exam["allowDigitalScratchpad"].toBool(false);
         m_examTitle = exam["title"].toString();
         m_questions = exam["questions"].toArray().toVariantList();
-        if (m_questions.isEmpty()) emit examLoadFailed("There are no available questions in this exam.");
+        if (m_questions.isEmpty()) {
+            m_retryQuestions = true;
+            emit examLoadFailed("There are no available questions in this exam.");
+        }
         else emit examLoaded();
         detailReply->deleteLater();
     });

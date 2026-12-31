@@ -48,11 +48,6 @@ ApplicationWindow {
         }
         return true
     }
-    function startAttempt() {
-        if (!prepareInput()) return
-        ExamVM.setDeskCameraReady(capture?.deskReady === true)
-        stackView.push(examComponent)
-    }
     function releaseLock() {
         if (inputLocked) ExamVM.setKeyBlock(false)
         inputLocked = false
@@ -166,7 +161,7 @@ ApplicationWindow {
         mainWindow.height = 768
     }
 
-    function returnToCatalog(changed = true) {
+    function resetEntry() {
         releaseLock()
         gazeModel = null
         MediaVM.cancelManualCheckIn()
@@ -174,9 +169,16 @@ ApplicationWindow {
         mainWindow.flags = Qt.Window
         mainWindow.showNormal()
         MediaVM.setVideoSink(null)
-        if (stackView.depth > 2)
-            stackView.pop(stackView.get(1), StackView.Immediate)
+        stackView.resetToCatalog()
         captureLoader.active = false
+        ExamVM.setAdmissionToken("")
+    }
+    function restartEntry(page) {
+        resetEntry()
+        stackView.push(page, StackView.Immediate)
+    }
+    function returnToCatalog(changed = true) {
+        resetEntry()
         mainWindow.uploadStatus = ""
         mainWindow.faceDeviceId = mainWindow.deskDeviceId = ""
         ExamVM.selectExam(0)
@@ -197,11 +199,20 @@ ApplicationWindow {
         standardButtons: Dialog.Ok
         Label { text: qsTr("Select the exam again to review the updated rules and schedule.") }
     }
-    StackView {
+    ExamEntryStack {
         id: stackView
         anchors.fill: parent
+        processes: ProcessVM
+        checksEnvironment: mainWindow.checksEnvironment
+        onBlocked: mainWindow.restartEntry(processCheckComponent)
+        onReady: function(retry) {
+            if (!mainWindow.prepareInput()) return
+            ExamVM.setDeskCameraReady(mainWindow.deskCameraLive)
+            if (retry) ExamVM.loadExam()
+            else stackView.push(examComponent)
+        }
         initialItem: LoginScreen {
-            onLoginSuccess: stackView.push(examSelectionComponent)
+            onLoginSuccess: stackView.openCatalog(examSelectionComponent)
         }
     }
 
@@ -211,7 +222,8 @@ ApplicationWindow {
             onExamSelected: function(faceId, deskId) {
                 mainWindow.faceDeviceId = faceId
                 mainWindow.deskDeviceId = deskId
-                ProcessVM.setDeskCamera(deskId)
+                ProcessVM.setCameraChecks(mainWindow.policy.faceCamera !== "Off", deskId)
+                ProcessVM.setTeacherOverrides(ExamVM.environmentOverrides)
                 stackView.push(mainWindow.checksEnvironment ? processCheckComponent : agreementComponent)
             }
         }
@@ -257,7 +269,7 @@ ApplicationWindow {
                 repeat: true
                 onTriggered: {
                     waitingPage.remaining = Math.max(0, Date.parse(ExamVM.selectedExam.scheduledStartTime) - ExamVM.catalogTimeMs())
-                    if (waitingPage.remaining <= 0) { stop(); mainWindow.startAttempt() }
+                    if (waitingPage.remaining <= 0) { stop(); stackView.requestStart() }
                 }
             }
         }
@@ -265,24 +277,11 @@ ApplicationWindow {
     Component {
         id: mediaCheckComponent
         MediaCheckScreen {
-            id: verification
             preview: capture
-            property bool finalCheck: false
             onMediaCheckPassed: {
-                if (!mainWindow.checksEnvironment) { mainWindow.startAttempt(); return }
-                finalCheck = true
-                progressHint = qsTr("Checking your device before starting…")
-                ProcessVM.runFullScan()
-            }
-            Connections {
-                target: ProcessVM
-                function onScanCompleted() {
-                    if (!verification.finalCheck) return
-                    verification.finalCheck = false
-                    if (verification.StackView.status !== StackView.Active) return
-                    if (!ProcessVM.isEnvironmentSafe) { stackView.push(processCheckComponent); return }
-                    mainWindow.startAttempt()
-                }
+                if (mainWindow.checksEnvironment)
+                    progressHint = qsTr("Checking your device before starting…")
+                stackView.requestStart()
             }
         }
     }
@@ -290,6 +289,13 @@ ApplicationWindow {
     Component {
         id: examComponent
         ExamScreen {
+            onRepeatEntry: mainWindow.restartEntry(agreementComponent)
+            onReconnectRequested: {
+                // Once admitted, retry only the questions. A new start still needs a fresh scan.
+                if (ExamVM.retryingQuestions()) {
+                    if (mainWindow.prepareInput()) ExamVM.loadExam()
+                } else stackView.requestStart(true)
+            }
             onExamFinished: mainWindow.closeAfterExam()
             onReturnToExams: mainWindow.returnToCatalog(false)
         }

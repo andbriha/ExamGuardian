@@ -9,7 +9,11 @@ namespace Core.Security;
 
 public record AdmissionProof(string Id, bool IsManual = false, int? PolicyVersion = null);
 
+#if EXAMGUARDIAN_DEVELOPMENT
 public sealed class AdmissionValidator(IConfiguration config, IWebHostEnvironment environment)
+#else
+public sealed class AdmissionValidator(IConfiguration config)
+#endif
 {
     private byte[] ManualSigningKey() =>
         HMACSHA256.HashData(Encoding.UTF8.GetBytes(config["Jwt:Key"]!), Encoding.UTF8.GetBytes("manual-admission:v1"));

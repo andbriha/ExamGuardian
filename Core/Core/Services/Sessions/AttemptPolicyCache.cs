@@ -66,5 +66,33 @@ public sealed class AttemptPolicyCache : IDisposable
         return plan;
     }
 
+    // The controllers supply only attempts already scoped to the examiner. Avoid loading
+    // the full question snapshot on every poll, or doing one query per student.
+    public async Task<Dictionary<int, ProctoringPolicy>> ForRosterAsync(AppDbContext db,
+        IEnumerable<(int Id, Guid StudentId)> attempts, CancellationToken ct)
+    {
+        var result = new Dictionary<int, ProctoringPolicy>();
+        var missing = new Dictionary<int, Guid>();
+        foreach (var key in attempts)
+        {
+            if (cache.TryGetValue(key, out ProctoringPolicy? plan) && plan != null)
+                result[key.Id] = plan;
+            else
+                missing[key.Id] = key.StudentId;
+        }
+        if (missing.Count == 0) return result;
+
+        var ids = missing.Keys.ToArray();
+        var snapshots = db.Sessions.Where(s => ids.Contains(s.Id))
+            .Select(s => new { s.Id, s.StudentId, s.ExamSnapshotJson });
+        await foreach (var row in snapshots.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (missing[row.Id] != row.StudentId) continue;
+            var plan = ProctoringPolicy.FromSnapshot(row.ExamSnapshotJson);
+            result[row.Id] = cache.Set((row.Id, row.StudentId), plan, Expiration());
+        }
+        return result;
+    }
+
     public void Dispose() => cache.Dispose();
 }

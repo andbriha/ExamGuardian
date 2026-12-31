@@ -134,16 +134,58 @@ class ModularContracts(ExamFixture):
         self.assertEqual(request(f"/api/Exams/{self.exam['id']}/admission-requests/prepare",
                                  "POST", {}, self.token)[0], 403)
 
+    def teacher_rows(self, attempt):
+        exam_id = self.exam["id"]
+        login = self.students[0][2]
+        status, live = request(f"/api/Exams/{exam_id}/live-attempts", token=self.teacher)
+        self.assertEqual(status, 200, live)
+        archive_path = f"/api/report-archive?examId={exam_id}&group=TEST&search={login}"
+        status, archive = request(archive_path, token=self.teacher)
+        self.assertEqual(status, 200, archive)
+        for rows in (live, archive["sessions"]):
+            row, = [row for row in rows if row["id"] == attempt["id"]]
+            for private in ("examSnapshotJson", "integrityHistoryJson", "evidenceManifestJson", "questions"):
+                self.assertNotIn(private, row)
+            yield row
+
+    def test_teacher_views_reconstruct_legacy_settings_from_the_attempt(self):
+        for legacy in ({"RecordScreen": False, "RequireDeskCamera": True, "RecordQuestionActivity": True}, [], None):
+            with self.subTest(snapshot=legacy):
+                self.create("Standard")
+                attempt = self.enter()
+                # Simulate the previous object, question-array and missing snapshot formats.
+                value = "NULL" if legacy is None else "'" + json.dumps(legacy) + "'"
+                self.execute_fixture_sql(f"""UPDATE "Sessions" SET "ExamSnapshotJson"={value}
+                    WHERE "Id"={int(attempt['id'])}""")
+                expected = exam_body("Verified", recordScreen=not bool(legacy),
+                                     deskCamera="RecordAndAnalyzePaper" if legacy else "Off",
+                                     allowPaper=bool(legacy), recordQuestionActivity=bool(legacy))["proctoring"]
+                for row in self.teacher_rows(attempt):
+                    self.assertEqual(row["proctoring"], expected)
+
     def test_record_only_and_policy_snapshot(self):
         self.create("Standard", faceCamera="RecordOnly")
         attempt = self.enter()
         self.execute_fixture_sql(f"""UPDATE "Exams" SET "ProctoringJson"=NULL WHERE "Id"={self.exam['id']}""")
+        # Exercise both examiner views before the inference endpoint can warm its cache.
+        for row in self.teacher_rows(attempt):
+            self.assertEqual(row["proctoring"], attempt["proctoring"])
+            self.assertIsNone(row.get("recordingChecks"))
         for query in (self.analysis_session(attempt), request(f"/api/Exams/{self.exam['id']}", token=self.token)):
             code, data = query
             self.assertEqual(code, 200, data)
             self.assertEqual(data["proctoring"], attempt["proctoring"])
         self.assertEqual(upload_video(attempt["id"], 1, self.token)[0], 200)
         self.assertEqual(upload_video(attempt["id"], 1, self.token, "screen")[0], 403)
+
+        sid = attempt["id"]
+        self.assertEqual(request(f"/api/Exams/{self.exam['id']}/submit", "POST",
+                                 {"sessionId": sid, "answers": {}}, self.token)[0], 200)
+        status, result = request(f"/api/video/{sid}/finalize", "POST", {"camera": 1}, self.token)
+        self.assertEqual(status, 200, result)
+        for row in self.teacher_rows(attempt):
+            self.assertEqual(row["proctoring"], attempt["proctoring"])
+            self.assertEqual(row["recordingChecks"], {"pending": 0, "required": 0})
 
     def test_verified_is_bound_to_rules_and_login(self):
         self.create("Verified")

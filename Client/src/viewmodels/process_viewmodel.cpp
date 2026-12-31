@@ -76,8 +76,8 @@ void ProcessViewModel::start(bool full) {
 void ProcessViewModel::apply() {
     displays = QGuiApplication::screens().size() > 1;
     cameras.clear();
-    const auto primary = QMediaDevices::defaultVideoInput();
-    if (isRestrictedCamera(primary.description())) cameras << tr("Face camera");
+    if (cameraChecks && isRestrictedCamera(QMediaDevices::defaultVideoInput().description()))
+        cameras << tr("Face camera");
     if (!deskId.isEmpty()) {
         for (const auto &device : QMediaDevices::videoInputs())
             if (QString::fromUtf8(device.id()) == deskId && isRestrictedCamera(device.description()))
@@ -85,7 +85,7 @@ void ProcessViewModel::apply() {
     }
     bool checkPrograms = !m_teacherOverrides.contains("programs");
     bool checkVm = !m_teacherOverrides.contains("vm");
-    bool checkCamera = !m_teacherOverrides.contains("camera");
+    bool checkCamera = cameraChecks && !m_teacherOverrides.contains("camera");
     bool checkDisplays = !m_teacherOverrides.contains("displays");
 #ifdef EXAMGUARDIAN_DEVELOPMENT
     if (auto *dev = DevelopmentViewModel::current) {

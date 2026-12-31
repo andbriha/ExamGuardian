@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 Page {
     id: checkPage
+    readonly property bool checkCamera: ExamVM.selectedExam.proctoring?.faceCamera !== "Off"
     signal proceedToExam(var detectedApps)
 
     background: Rectangle { color: "#f3f6fa" }
@@ -40,7 +41,9 @@ Page {
             StageHeading { step: 2; title: qsTr("System checks"); symbol: "shield" }
 
             Label {
-                text: "We check running apps, virtual machines, selected cameras and displays. Your full list of programs stays off disk and is never sent to the teacher."
+                text: checkPage.checkCamera
+                    ? qsTr("We check running apps, virtual machines, selected cameras and displays. Your full list of programs stays on this device.")
+                    : qsTr("We check running apps, virtual machines and displays. Your full list of programs stays on this device.")
                 font.pixelSize: 13
                 color: "#64748B"
                 wrapMode: Text.Wrap
@@ -131,6 +134,7 @@ Page {
 
                     // 4. Virtual cameras
                     RowLayout {
+                        visible: checkPage.checkCamera
                         spacing: 10
                         AppIcon {
                             readonly property bool clear: ProcessVM.virtualCameras.length === 0
@@ -346,7 +350,7 @@ Page {
                     spacing: 8
                     AppIcon { symbol: "check" }
                     Label {
-                        text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "All checks passed! You can proceed to the camera check."
+                        text: (typeof DevVM !== "undefined" && DevVM.active.length) ? "DEV — blocking overridden. Review the detected findings above." : "Environment checks passed. Continue to the exam rules."
                         color: "#047857"
                         font.bold: true
                         font.pixelSize: 14

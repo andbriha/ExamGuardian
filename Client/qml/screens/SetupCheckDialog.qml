@@ -83,6 +83,7 @@ Dialog {
     }
 
     function runAllChecks() {
+        ProcessVM.setCameraChecks(checkCamera, "")
         ProcessVM.setTeacherOverrides(dialog.environmentOverrides || [])
         scanFinishedOnce = false
         if (checkEnvironment) ProcessVM.runFullScan()
@@ -356,6 +357,8 @@ Dialog {
                     }
                     Button {
                         Layout.fillWidth: true
+                        objectName: "checkCameraPairButton"
+                        visible: dialog.needsDesk
                         text: dialog.deskReady ? qsTr("Two cameras checked") : qsTr("Check two cameras")
                         Accessible.name: text
                         onClicked: { dialog.close(); dialog.checkPair() }
